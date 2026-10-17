@@ -128,11 +128,11 @@ func set_layers(doc: AssetDocument, current: Array[int] = []) -> void:
 			if doc.layers.has(id):
 				names.append(doc.layers.get_layer(id).name)
 		_add_dest("Mixed: %s" % ", ".join(names), {"layer": -1, "parent": -1})
-	_add_dest("New layer", {"layer": LayerMenu.NEW_LAYER, "parent": -1})
-	var rows := LayerMenu.rows(doc)
+	_add_dest("New layer", {"layer": LayerTargets.NEW_LAYER, "parent": -1})
+	var rows := LayerTargets.rows(doc)
 	for r in rows:
 		if int(r["depth"]) == 0:
-			_add_dest("New sub-layer in %s" % r["label"], {"layer": LayerMenu.NEW_SUB_LAYER, "parent": int(r["id"])})
+			_add_dest("New sub-layer in %s" % r["label"], {"layer": LayerTargets.NEW_SUB_LAYER, "parent": int(r["id"])})
 	for r in rows:
 		_add_dest(("      " if int(r["depth"]) > 0 else "") + String(r["label"]), {"layer": int(r["id"]), "parent": -1})
 	_dest.select(0)

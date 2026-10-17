@@ -285,4 +285,4 @@ func test_a_hand_over_between_collinear_sources_clipper_dropped_is_restored() ->
 	var sp := st.build(tr)
 	assert_not_null(sp)
 	assert_true(sp.anchors.has(Vector2(2, 1.5)))
-	assert_lt(absf(absf(TopologyOps.signed_area(RingRefit.sample_ring(sp))) - 8.0), 1e-5)
+	assert_lt(absf(absf(PolyMath.signed_area(RingRefit.sample_ring(sp))) - 8.0), 1e-5)

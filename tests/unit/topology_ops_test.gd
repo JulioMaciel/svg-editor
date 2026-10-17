@@ -2914,18 +2914,18 @@ func test_merge_vertices_drops_edges_that_collapse() -> void:
 
 
 ## signed_area was promoted from private (_signed_area) to public for GridFilter -- the same
-## promotion SvgFlatten.signed_area got for SvgFilter's sake. Guards the shoelace maths itself, plus
+## promotion PolyMath.signed_area got for SvgFilter's sake. Guards the shoelace maths itself, plus
 ## that the promotion didn't silently change its own two in-file callers (_inset_loop's winding
 ## check, enclosing_loop's smallest-containing-loop area comparison).
 func test_signed_area_shoelace_of_a_known_square() -> void:
 	var square := PackedVector2Array([Vector2(0, 0), Vector2(4, 0), Vector2(4, 4), Vector2(0, 4)])
-	assert_true(is_equal_approx(absf(TopologyOps.signed_area(square)), 16.0))
+	assert_true(is_equal_approx(absf(PolyMath.signed_area(square)), 16.0))
 
 
 func test_signed_area_sign_flips_with_winding() -> void:
 	var ccw := PackedVector2Array([Vector2(0, 0), Vector2(4, 0), Vector2(4, 4), Vector2(0, 4)])
 	var cw := PackedVector2Array([Vector2(0, 0), Vector2(0, 4), Vector2(4, 4), Vector2(4, 0)])
-	assert_true(TopologyOps.signed_area(ccw) * TopologyOps.signed_area(cw) < 0.0)
+	assert_true(PolyMath.signed_area(ccw) * PolyMath.signed_area(cw) < 0.0)
 
 
 # --- split_face / split_candidate_face --------------------------------------
@@ -4555,8 +4555,8 @@ func test_split_edge_exact_changes_no_geometry_and_threads_every_loop() -> void:
 	var c := e.abs_controls(doc.vertices.get_pos(e.a), doc.vertices.get_pos(e.b))
 	var p0 := doc.vertices.get_pos(e.a)
 	var p1 := doc.vertices.get_pos(e.b)
-	var area_f := TopologyOps.signed_area(_dense(doc, fx["f"]))
-	var area_g := TopologyOps.signed_area(_dense(doc, fx["g"]))
+	var area_f := PolyMath.signed_area(_dense(doc, fx["f"]))
+	var area_g := PolyMath.signed_area(_dense(doc, fx["g"]))
 	var ts := [0.0, 0.3, 0.7, 1.0]
 	var curves: Array[PackedVector2Array] = []
 	var points := PackedVector2Array()
@@ -4569,8 +4569,8 @@ func test_split_edge_exact_changes_no_geometry_and_threads_every_loop() -> void:
 	assert_eq(doc.faces.get_face(fx["f"]).loop.size(), 6)
 	assert_eq(doc.faces.get_face(fx["g"]).loop.size(), 5)
 	assert_eq(doc.edges.find_between(ids[0], ids[1]), -1)
-	assert_lt(absf(TopologyOps.signed_area(_dense(doc, fx["f"])) - area_f), 2e-3)
-	assert_lt(absf(TopologyOps.signed_area(_dense(doc, fx["g"])) - area_g), 2e-3)
+	assert_lt(absf(PolyMath.signed_area(_dense(doc, fx["f"])) - area_f), 2e-3)
+	assert_lt(absf(PolyMath.signed_area(_dense(doc, fx["g"])) - area_g), 2e-3)
 	for i in 3:
 		var chain := [ids[0], mids[0], mids[1], ids[1]]
 		var piece := doc.edges.get_edge(doc.edges.find_between(chain[i], chain[i + 1]))

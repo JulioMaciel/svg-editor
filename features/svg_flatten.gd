@@ -429,7 +429,7 @@ static func _ring_depth_and_container(rings: Array[PackedVector2Array]) -> Dicti
 				continue
 			if Geometry2D.is_point_in_polygon(probe, rings[j]):
 				depth[i] += 1
-				var area := absf(signed_area(rings[j]))
+				var area := absf(PolyMath.signed_area(rings[j]))
 				if area < best_area:
 					best_area = area
 					container[i] = j
@@ -545,7 +545,7 @@ static func bridged_polygon(outer: PackedVector2Array, holes: Array) -> PackedVe
 		if Geometry2D.is_polygon_clockwise(ring) == Geometry2D.is_polygon_clockwise(result):
 			ring.reverse()
 		# Shoelace sign = which side of each directed edge the interior is on (positive: the left).
-		var side := 1.0 if signed_area(result) > 0.0 else -1.0
+		var side := 1.0 if PolyMath.signed_area(result) > 0.0 else -1.0
 		var later := ordered.slice(h + 1)
 		var hi := _max_x_index(ring)
 		var oi := _bridge_ray_vertex(result, ring[hi], side)
@@ -653,7 +653,7 @@ static func _bridge_ray_vertex(result: PackedVector2Array, m: Vector2, side: flo
 ## `later` is the holes not yet bridged -- a channel must not cross those either.
 static func _bridge_pair(result: PackedVector2Array, ring: PackedVector2Array, later: Array) -> Vector2i:
 	# Shoelace sign = which side of each directed edge the interior is on (positive: the left).
-	var side := 1.0 if signed_area(result) > 0.0 else -1.0
+	var side := 1.0 if PolyMath.signed_area(result) > 0.0 else -1.0
 	var best := INF
 	var ties: Array[Vector2i] = []
 	for i in result.size():
@@ -780,15 +780,3 @@ static func planarize_regions(ring: PackedVector2Array) -> Array[Dictionary]:
 static func _is_clockwise(poly: PackedVector2Array) -> bool:
 	return Geometry2D.is_polygon_clockwise(poly)
 
-
-## Shoelace formula -- public so SvgFilter can measure a node's area without another
-## copy of this same maths (topology_ops.gd's own copy, TopologyOps.signed_area, was promoted public
-## too for GridFilter's identical reason).
-static func signed_area(poly: PackedVector2Array) -> float:
-	var total := 0.0
-	var n := poly.size()
-	for i in n:
-		var a := poly[i]
-		var b := poly[(i + 1) % n]
-		total += a.x * b.y - b.x * a.y
-	return total * 0.5

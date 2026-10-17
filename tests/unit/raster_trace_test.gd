@@ -147,8 +147,8 @@ func test_single_pixel_ring_is_its_four_corners_outer() -> void:
 	assert_eq(layers[0].size(), 1)
 	var ring: PackedVector2Array = layers[0][0]
 	assert_eq(ring.size(), 4)
-	assert_true(RasterContour.signed_area(ring) < 0.0)
-	assert_eq(absf(RasterContour.signed_area(ring)), 1.0)
+	assert_true(PolyMath.signed_area(ring) < 0.0)
+	assert_eq(absf(PolyMath.signed_area(ring)), 1.0)
 
 
 func test_square_with_a_hole_gives_an_outer_and_a_hole_ring() -> void:
@@ -161,7 +161,7 @@ func test_square_with_a_hole_gives_an_outer_and_a_hole_ring() -> void:
 	assert_eq(layers[0].size(), 2)
 	var signs: Array[bool] = []
 	for r: PackedVector2Array in layers[0]:
-		signs.append(RasterContour.signed_area(r) < 0.0)
+		signs.append(PolyMath.signed_area(r) < 0.0)
 	assert_true(signs.has(true) and signs.has(false))
 
 
@@ -177,8 +177,8 @@ func test_stacked_layers_include_everything_above() -> void:
 	var layers := RasterContour.trace_levels(rank, w, w, 2)
 	assert_eq(layers[0].size(), 1)
 	assert_eq(layers[1].size(), 1)
-	assert_eq(absf(RasterContour.signed_area(layers[0][0])), 64.0)
-	assert_eq(absf(RasterContour.signed_area(layers[1][0])), 9.0)
+	assert_eq(absf(PolyMath.signed_area(layers[0][0])), 64.0)
+	assert_eq(absf(PolyMath.signed_area(layers[1][0])), 9.0)
 
 
 func test_diagonal_pixels_are_two_rings() -> void:

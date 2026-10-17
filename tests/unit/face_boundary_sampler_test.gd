@@ -247,5 +247,5 @@ func test_hole_polygons_samples_each_hole_ring() -> void:
 	var d := preload("res://tests/framework/holes_fixture.gd").donut(doc, doc.layers.order()[0], Vector2i(0, 0), 10, 3)
 	var holes := FaceBoundarySampler.hole_polygons(doc, doc.faces.get_face(int(d["face"])))
 	assert_size(holes, 1)
-	assert_eq(absf(TopologyOps.signed_area(holes[0])), 16.0)
+	assert_eq(absf(PolyMath.signed_area(holes[0])), 16.0)
 	assert_empty(FaceBoundarySampler.hole_polygons(doc, FaceData.new(PackedInt32Array([0, 1, 2]), 0, Color.RED)))

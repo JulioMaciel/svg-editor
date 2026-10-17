@@ -2928,7 +2928,7 @@ func test_shape_row_move_to_layer_submenu_lists_layers_and_grays_out_the_source(
 	var item_idx := panel._shape_popup.get_item_index(LayersPanel._ShapeMenuId.MOVE_TO_LAYER)
 	assert_false(panel._shape_popup.is_item_disabled(item_idx))  # two other layers to move onto
 	assert_eq(panel._move_menu.item_count, 5)  # "New Layer" + its separator + the three layers
-	assert_false(panel._move_menu.is_item_disabled(panel._move_menu.get_item_index(LayerMenu.NEW_LAYER)))
+	assert_false(panel._move_menu.is_item_disabled(panel._move_menu.get_item_index(LayerTargets.NEW_LAYER)))
 	assert_true(panel._move_menu.is_item_disabled(panel._move_menu.get_item_index(src)))  # already there
 	assert_false(panel._move_menu.is_item_disabled(panel._move_menu.get_item_index(other)))
 	assert_false(panel._move_menu.is_item_disabled(panel._move_menu.get_item_index(sub)))
@@ -2952,7 +2952,7 @@ func test_shape_row_move_to_layer_item_stays_enabled_when_document_has_one_layer
 	shape_row._gui_input(_right_click(Vector2(shape_row._name_x() + 5.0, 13.0)))
 	var item_idx := panel._shape_popup.get_item_index(LayersPanel._ShapeMenuId.MOVE_TO_LAYER)
 	assert_false(panel._shape_popup.is_item_disabled(item_idx))
-	assert_false(panel._move_menu.is_item_disabled(panel._move_menu.get_item_index(LayerMenu.NEW_LAYER)))
+	assert_false(panel._move_menu.is_item_disabled(panel._move_menu.get_item_index(LayerTargets.NEW_LAYER)))
 	assert_true(panel._move_menu.is_item_disabled(panel._move_menu.get_item_index(only)))  # already there
 
 
@@ -2993,10 +2993,10 @@ func test_move_menu_new_layer_pick_emits_every_selected_shape_with_the_sentinel(
 	assert_eq(panel._selected_shape_keys.size(), 2)
 	var got: Array = []
 	panel.shapes_move_to_layer_requested.connect(func(seed_ids: Array[int], lid: int) -> void: got.append([seed_ids, lid]))
-	panel._on_move_menu_action(LayerMenu.NEW_LAYER)
+	panel._on_move_menu_action(LayerTargets.NEW_LAYER)
 	assert_eq(got.size(), 1)
 	assert_size(got[0][0], 2)
-	assert_eq(got[0][1], LayerMenu.NEW_LAYER)
+	assert_eq(got[0][1], LayerTargets.NEW_LAYER)
 	assert_eq(panel._selected_shape_keys.size(), 0)  # one-shot, same as every other row action
 
 
@@ -3481,8 +3481,8 @@ func test_line_move_menu_new_layer_pick_emits_the_sentinel() -> void:
 	panel._selected_line_keys[panel._line_key(s["layer_id"], s["line_id"])] = {"layer_id": s["layer_id"], "line_id": s["line_id"]}
 	var got: Array = []
 	panel.line_move_to_layer_requested.connect(func(line_id: int, target_layer_id: int) -> void: got.append([line_id, target_layer_id]))
-	panel._on_line_move_menu_action(LayerMenu.NEW_LAYER)
-	assert_eq(got, [[s["line_id"], LayerMenu.NEW_LAYER]])
+	panel._on_line_move_menu_action(LayerTargets.NEW_LAYER)
+	assert_eq(got, [[s["line_id"], LayerTargets.NEW_LAYER]])
 
 
 ## "New Layer" is a destination in a one-layer document too, so the Line menu's parent item stays on.
@@ -4651,8 +4651,8 @@ func test_line_multi_move_new_layer_emits_every_selected_line_with_the_sentinel(
 	await _right_click_two_lines(panel)
 	var got: Array = []
 	panel.lines_move_to_layer_requested.connect(func(ids: Array[int], target: int) -> void: got.append([ids.size(), target]))
-	panel._on_line_move_menu_action(LayerMenu.NEW_LAYER)
-	assert_eq(got, [[2, LayerMenu.NEW_LAYER]])
+	panel._on_line_move_menu_action(LayerTargets.NEW_LAYER)
+	assert_eq(got, [[2, LayerTargets.NEW_LAYER]])
 
 
 # --- Layer Outline settings / style clipboard / remove / per-shape exclusion -----------------------

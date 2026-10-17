@@ -73,12 +73,12 @@ Index-parallel, exactly `SvgFlatten.split_outers_and_holes`' own contract (`hole
 hole rings belonging to `outers[i]`). Plural on purpose: a pinched or self-crossing loop can
 legitimately resolve to several disjoint bands.
 
-**Winding is normalized once**, at the top of `resolve`, against `TopologyOps.signed_area`'s own
+**Winding is normalized once**, at the top of `resolve`, against `PolyMath.signed_area`'s own
 convention (screen Y-down: clockwise loops are positive — this repo's canonical grid winding):
 
 ```gdscript
 var r := ring.duplicate()
-if TopologyOps.signed_area(r) < 0.0:
+if PolyMath.signed_area(r) < 0.0:
     r.reverse()
 ```
 

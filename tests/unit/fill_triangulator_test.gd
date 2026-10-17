@@ -60,7 +60,7 @@ func test_carved_pieces_keeps_a_failing_holes_area_cut_out() -> void:
 	var area := 0.0
 	for piece in pieces:
 		assert_not_empty(Geometry2D.triangulate_polygon(piece))
-		area += absf(SvgFlatten.signed_area(piece))
+		area += absf(PolyMath.signed_area(piece))
 	assert_lt(absf(area - (1600.0 - 380.0)), 1.0)
 
 

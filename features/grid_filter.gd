@@ -130,7 +130,7 @@ static func stats(doc: AssetDocument, scope: PackedInt32Array = PackedInt32Array
 			"has_outline": f.has_outline(),
 			"outline": f.outline_color,
 			"hidden": f.hidden,
-			"bbox": _bbox_of(poly),
+			"bbox": PolyMath.bounds(poly),
 		})
 	return out
 
@@ -138,9 +138,9 @@ static func stats(doc: AssetDocument, scope: PackedInt32Array = PackedInt32Array
 ## The face's filled area, in cells^2. Approximates the bake's own math by sampling each edge's curve
 ## the same way FaceBoundarySampler already does for export -- not a third area implementation.
 static func _face_area(poly: PackedVector2Array, holes: Array[PackedVector2Array] = []) -> float:
-	var area := absf(TopologyOps.signed_area(poly))
+	var area := absf(PolyMath.signed_area(poly))
 	for hole in holes:
-		area -= absf(TopologyOps.signed_area(hole))
+		area -= absf(PolyMath.signed_area(hole))
 	return maxf(area, 0.0)
 
 
@@ -202,15 +202,6 @@ static func _sides_of(f: FaceData) -> PackedStringArray:
 static func side_label(token: String) -> String:
 	var bare := token.substr(2)
 	return bare.capitalize()
-
-
-static func _bbox_of(poly: PackedVector2Array) -> Rect2:
-	if poly.is_empty():
-		return Rect2()
-	var r := Rect2(poly[0], Vector2.ZERO)
-	for p in poly:
-		r = r.expand(p)
-	return r
 
 
 ## Distinct colours across `rows[color_key]` ("fill" or "outline"), clustered greedily under

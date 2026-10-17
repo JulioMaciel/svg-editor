@@ -13,12 +13,12 @@ func _notched(opening: float, apex_y: float = 3.4) -> PackedVector2Array:
 
 
 func _area(ring: PackedVector2Array) -> float:
-	return absf(TopologyOps.signed_area(ring))
+	return absf(PolyMath.signed_area(ring))
 
 
 func test_a_v_crack_is_bridged_across_its_opening() -> void:
 	var ring := _notched(0.3)
-	assert_gt(TopologyOps.signed_area(ring), 0.0)
+	assert_gt(PolyMath.signed_area(ring), 0.0)
 	var res := CrackSeal.seal_counted(ring, MOUTH, DEPTH)
 	var sealed: PackedVector2Array = res["ring"]
 	assert_eq(res["bridges"], 1)
@@ -26,7 +26,7 @@ func test_a_v_crack_is_bridged_across_its_opening() -> void:
 	assert_lt(absf(_area(sealed) - 16.0), 1e-6)  # the full square
 	assert_false(Geometry2D.is_point_in_polygon(Vector2(2.0, 3.7), ring))
 	assert_true(Geometry2D.is_point_in_polygon(Vector2(2.0, 3.7), sealed))
-	assert_gt(TopologyOps.signed_area(sealed), 0.0)  # the winding is kept
+	assert_gt(PolyMath.signed_area(sealed), 0.0)  # the winding is kept
 
 
 func test_a_crack_wider_than_the_mouth_is_left_alone() -> void:
@@ -98,7 +98,7 @@ func test_a_spike_of_a_hole_is_sealed_from_the_holes_side() -> void:
 	var holes: Array = sealed["holes"]
 	var h: PackedVector2Array = holes[0]
 	assert_lt(absf(_area(h) - 16.0), 1e-6)
-	assert_lt(TopologyOps.signed_area(h), 0.0)  # still wound as a hole
+	assert_lt(PolyMath.signed_area(h), 0.0)  # still wound as a hole
 
 
 func test_densify_gives_a_v_between_long_straight_sides_a_chord() -> void:

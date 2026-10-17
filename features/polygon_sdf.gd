@@ -250,21 +250,10 @@ static func _in_any_hole(p: Vector2, holes: Array) -> bool:
 	return false
 
 
-## Axis-aligned bounding box of `poly` — pure per-pixel-culling helper (see
-## `_bbox_distance_lower_bound`), not persisted or exposed beyond this file's own bake functions.
-static func _bbox(poly: PackedVector2Array) -> Rect2:
-	if poly.is_empty():
-		return Rect2()
-	var r := Rect2(poly[0], Vector2.ZERO)
-	for i in range(1, poly.size()):
-		r = r.expand(poly[i])
-	return r
-
-
 static func _bboxes_of(polygons: Array[PackedVector2Array]) -> Array[Rect2]:
 	var out: Array[Rect2] = []
 	for poly in polygons:
-		out.append(_bbox(poly))
+		out.append(PolyMath.bounds(poly))
 	return out
 
 

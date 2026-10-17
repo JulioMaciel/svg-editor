@@ -81,17 +81,17 @@ static func plan(doc: AssetDocument, vids: Array[int], keep: int) -> Dictionary:
 	var poly_g := FaceBoundarySampler.face_polygon(doc, fg)
 	var overlap := 0.0
 	for piece in Geometry2D.intersect_polygons(poly_k, poly_g):
-		overlap += absf(TopologyOps.signed_area(piece))
+		overlap += absf(PolyMath.signed_area(piece))
 	if overlap > GAP_EPS:
 		return _refuse("the shapes overlap")
 
-	var wind := signf(TopologyOps.signed_area(poly_k))
+	var wind := signf(PolyMath.signed_area(poly_k))
 	var la := fk.loop
 	var lb := fg.loop
-	if signf(TopologyOps.signed_area(poly_g)) != wind:  # walk `gone` the way `keep` winds
+	if signf(PolyMath.signed_area(poly_g)) != wind:  # walk `gone` the way `keep` winds
 		lb = lb.duplicate()
 		lb.reverse()
-	var area_in := absf(TopologyOps.signed_area(poly_k)) + absf(TopologyOps.signed_area(poly_g))
+	var area_in := absf(PolyMath.signed_area(poly_k)) + absf(PolyMath.signed_area(poly_g))
 	var ka: PackedInt32Array = _indices(la, picks[keep])
 	var kb: PackedInt32Array = _indices(lb, picks[gone])
 
@@ -198,8 +198,8 @@ static func _combo(doc: AssetDocument, la: PackedInt32Array, lb: PackedInt32Arra
 	var gap_ring := FaceBoundarySampler.loop_polygon(doc, gap)
 	if not RingRefit.is_simple_ring(ring) or not RingRefit.is_simple_ring(gap_ring):
 		return {}
-	var merged := TopologyOps.signed_area(ring)
-	var gap_area := absf(TopologyOps.signed_area(gap_ring))
+	var merged := PolyMath.signed_area(ring)
+	var gap_area := absf(PolyMath.signed_area(gap_ring))
 	if signf(merged) != wind or gap_area <= GAP_EPS:
 		return {}
 	if absf(absf(merged) - (area_in + gap_area)) > AREA_TOL * maxf(1.0, absf(merged)):

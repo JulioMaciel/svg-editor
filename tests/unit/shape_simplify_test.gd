@@ -213,10 +213,10 @@ func test_the_committed_boundary_matches_the_planned_ring() -> void:
 	var doc: AssetDocument = d["doc"]
 	var fid := int(d["fid"])
 	var p := ShapeSimplify.plan(doc, [fid], 60.0)
-	var planned_area := absf(TopologyOps.signed_area((p["faces"] as Array)[0]["ring"]))
+	var planned_area := absf(PolyMath.signed_area((p["faces"] as Array)[0]["ring"]))
 	ShapeSimplify.apply(doc, p)
 	var actual := FaceBoundarySampler.face_polygon(doc, doc.faces.get_face(fid))
-	var actual_area := absf(TopologyOps.signed_area(actual))
+	var actual_area := absf(PolyMath.signed_area(actual))
 	assert_lt(absf(actual_area - planned_area) / planned_area, 0.02)
 
 
@@ -225,10 +225,10 @@ func test_the_form_survives_the_reduction() -> void:
 	var d := _circle_doc(48)
 	var doc: AssetDocument = d["doc"]
 	var fid := int(d["fid"])
-	var before := absf(TopologyOps.signed_area(
+	var before := absf(PolyMath.signed_area(
 		FaceBoundarySampler.face_polygon(doc, doc.faces.get_face(fid))))
 	ShapeSimplify.apply(doc, ShapeSimplify.plan(doc, [fid], 60.0))
-	var after := absf(TopologyOps.signed_area(
+	var after := absf(PolyMath.signed_area(
 		FaceBoundarySampler.face_polygon(doc, doc.faces.get_face(fid))))
 	assert_lt(absf(after - before) / before, 0.05)
 

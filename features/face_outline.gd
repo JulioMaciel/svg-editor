@@ -60,10 +60,10 @@ static func resolve(ring: PackedVector2Array, width: float, align: int, join: in
 	if width <= MIN_WIDTH or ring.size() < 3:
 		return {"outers": [] as Array[PackedVector2Array], "holes": [] as Array}
 	# Winding normalized once, here, so +-width means the same thing for every caller regardless
-	# of the input ring's own winding -- TopologyOps.signed_area's own convention (screen Y-down:
+	# of the input ring's own winding -- PolyMath.signed_area's own convention (screen Y-down:
 	# clockwise loops are positive), this repo's grid loops are always authored in.
 	var r := ring.duplicate()
-	if TopologyOps.signed_area(r) < 0.0:
+	if PolyMath.signed_area(r) < 0.0:
 		r.reverse()
 	var jt := geometry_join(join)
 	var detail := _detail(width)

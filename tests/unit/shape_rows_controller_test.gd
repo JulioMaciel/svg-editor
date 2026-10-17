@@ -252,7 +252,7 @@ func test_shapes_move_to_layer_refuses_a_shape_instance() -> void:
 	assert_false(shell._history.can_undo())                # and no dead undo step
 
 
-## --- "Move to Layer > New Layer" (LayerMenu.NEW_LAYER, resolved by EditorShell._layers_svc.move_target) ----
+## --- "Move to Layer > New Layer" (LayerTargets.NEW_LAYER, resolved by EditorShell._layers_svc.move_target) ----
 
 ## The layer is minted INSIDE the move's undo step: one Ctrl+Z puts the shapes back and removes it.
 func test_shapes_move_to_new_layer_mints_it_and_is_one_undo_step() -> void:
@@ -262,7 +262,7 @@ func test_shapes_move_to_new_layer_mints_it_and_is_one_undo_step() -> void:
 	var f2 := TopologyOps.add_default_shape(shell._doc, Vector2i(20, 20), 2, src, Color.BLUE)
 	shell._history.clear()
 	var layers_before: int = shell._doc.layers.count()
-	shell._shape_rows.on_shapes_move_to_layer([f1, f2], LayerMenu.NEW_LAYER)
+	shell._shape_rows.on_shapes_move_to_layer([f1, f2], LayerTargets.NEW_LAYER)
 	assert_eq(shell._doc.layers.count(), layers_before + 1)  # ONE layer for the whole batch
 	var created: int = shell._doc.layers.order().back()
 	assert_ne(created, src)
@@ -282,7 +282,7 @@ func test_shapes_move_to_new_layer_makes_it_the_active_layer() -> void:
 	var src: int = shell._doc.layers.order()[0]
 	var fid := TopologyOps.add_default_shape(shell._doc, Vector2i(4, 4), 2, src, Color.RED)
 	shell._set_active_layer(src)
-	shell._shape_rows.on_shapes_move_to_layer([fid], LayerMenu.NEW_LAYER)
+	shell._shape_rows.on_shapes_move_to_layer([fid], LayerTargets.NEW_LAYER)
 	var created: int = shell._doc.layers.order().back()
 	assert_eq(shell._active_layer, created)
 	shell._undo()
@@ -298,7 +298,7 @@ func test_shapes_move_to_new_layer_refusal_leaves_no_layer_behind() -> void:
 	var inst := ShapeComponentOps.add_shape_instance(shell._doc, master)
 	var layers_before: int = shell._doc.layers.count()
 	shell._history.clear()
-	shell._shape_rows.on_shapes_move_to_layer([inst], LayerMenu.NEW_LAYER)
+	shell._shape_rows.on_shapes_move_to_layer([inst], LayerTargets.NEW_LAYER)
 	assert_eq(shell._doc.layers.count(), layers_before)
 	assert_false(shell._history.can_undo())
 
@@ -311,7 +311,7 @@ func test_shapes_move_to_new_layer_skips_a_shape_instance_but_moves_the_rest() -
 	ShapeComponentOps.set_shape_component_master(shell._doc, master, true)
 	var inst := ShapeComponentOps.add_shape_instance(shell._doc, master)
 	var plain := TopologyOps.add_default_shape(shell._doc, Vector2i(30, 30), 2, src, Color.BLUE)
-	shell._shape_rows.on_shapes_move_to_layer([inst, plain], LayerMenu.NEW_LAYER)
+	shell._shape_rows.on_shapes_move_to_layer([inst, plain], LayerTargets.NEW_LAYER)
 	var created: int = shell._doc.layers.order().back()
 	assert_eq(shell._doc.faces.get_face(plain).layer, created)
 	assert_eq(shell._doc.faces.get_face(inst).layer, src)
@@ -398,7 +398,7 @@ func test_on_line_move_to_new_layer_mints_it_and_is_one_undo_step() -> void:
 	var s := _shell_with_line(shell)
 	var lid: int = s["line_id"]
 	shell._history.clear()
-	shell._shape_rows.on_line_move_to_layer(lid, LayerMenu.NEW_LAYER)
+	shell._shape_rows.on_line_move_to_layer(lid, LayerTargets.NEW_LAYER)
 	var created: int = shell._doc.layers.order().back()
 	assert_ne(created, s["layer_id"])
 	assert_eq(shell._doc.lines.get_line(lid).layer, created)
@@ -422,7 +422,7 @@ func test_on_lines_move_to_new_layer_puts_every_line_on_one_new_layer() -> void:
 	var lid2 := shell._doc.lines.add(PackedInt32Array([v3, v4]), layer_id)
 	var layers_before: int = shell._doc.layers.count()
 	shell._history.clear()
-	shell._shape_rows.on_lines_move_to_layer([lid1, lid2], LayerMenu.NEW_LAYER)
+	shell._shape_rows.on_lines_move_to_layer([lid1, lid2], LayerTargets.NEW_LAYER)
 	assert_eq(shell._doc.layers.count(), layers_before + 1)
 	var created: int = shell._doc.layers.order().back()
 	assert_eq(shell._doc.lines.get_line(lid1).layer, created)

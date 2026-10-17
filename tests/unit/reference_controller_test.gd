@@ -1,5 +1,5 @@
 extends "res://tests/framework/shell_test_case.gd"
-## ReferenceController (.claude/docs/SCALE.md): the tracing reference image's edits -- each discrete edit is one undo step,
+## ReferenceController (.claude/docs/REFERENCE_IMAGE.md): the tracing reference image's edits -- each discrete edit is one undo step,
 ## an opacity drag collapses to one on release, and a refused edit pushes nothing.
 
 

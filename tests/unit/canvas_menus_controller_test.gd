@@ -87,7 +87,7 @@ func test_canvas_move_menu_new_layer_moves_the_selection_and_is_one_undo_step() 
 	var fid := TopologyOps.add_default_shape(shell._doc, Vector2i(4, 4), 2, src, Color.RED)
 	shell._selection.add(SelectionModel.Kind.FACE, fid)
 	shell._history.clear()
-	shell._canvas_menus._on_canvas_move_menu_action(LayerMenu.NEW_LAYER)
+	shell._canvas_menus._on_canvas_move_menu_action(LayerTargets.NEW_LAYER)
 	var created: int = shell._doc.layers.order().back()
 	assert_ne(created, src)
 	assert_eq(shell._doc.faces.get_face(fid).layer, created)
@@ -102,7 +102,7 @@ func test_canvas_move_menu_new_layer_ignores_an_empty_selection() -> void:
 	var shell := await _mount_shell()
 	var layers_before: int = shell._doc.layers.count()
 	shell._history.clear()
-	shell._canvas_menus._on_canvas_move_menu_action(LayerMenu.NEW_LAYER)
+	shell._canvas_menus._on_canvas_move_menu_action(LayerTargets.NEW_LAYER)
 	assert_eq(shell._doc.layers.count(), layers_before)  # no stray layer
 	assert_false(shell._history.can_undo())
 

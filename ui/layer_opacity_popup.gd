@@ -48,16 +48,7 @@ func edit(start: float, at: Vector2 = Vector2(-1, -1)) -> void:
 
 
 func _popup_sized(at: Vector2) -> void:
-	var want := Vector2i(220, 48)
-	var room := get_tree().root.size
-	var size := Vector2i(mini(want.x, room.x), mini(want.y, room.y))
-	if at.x < 0.0 and at.y < 0.0:
-		popup_centered(size)
-		return
-	var pos := Vector2i(at) + Vector2i(16, 16)
-	pos.x = clampi(pos.x, 0, maxi(0, room.x - size.x))
-	pos.y = clampi(pos.y, 0, maxi(0, room.y - size.y))
-	popup(Rect2i(pos, size))
+	PopupPlacement.popup_at(self, at, Vector2i(220, 48))
 
 
 func _on_value_changed(v: float) -> void:

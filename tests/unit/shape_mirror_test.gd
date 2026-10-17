@@ -321,7 +321,7 @@ func test_compound_parts_pair_copy_and_remove() -> void:
 	var copy_pts := _positions(doc, copy)
 	for p: Vector2 in [Vector2(16, 12), Vector2(18, 12), Vector2(18, 14), Vector2(16, 14)]:
 		assert_true(_has_pos(copy_pts, p))
-	assert_true(TopologyOps.signed_area(PackedVector2Array(copy_pts)) > 0.0, "copy lost its winding")
+	assert_true(PolyMath.signed_area(PackedVector2Array(copy_pts)) > 0.0, "copy lost its winding")
 	_assert_integrity(doc)
 
 
@@ -714,6 +714,6 @@ func test_the_preview_leaves_the_holes_unfilled() -> void:
 	var idx: PackedInt32Array = (pv["indices"] as Array)[0]
 	var area := 0.0
 	for t in range(0, idx.size(), 3):
-		area += absf(TopologyOps.signed_area(PackedVector2Array([world[idx[t]], world[idx[t + 1]], world[idx[t + 2]]])))
+		area += absf(PolyMath.signed_area(PackedVector2Array([world[idx[t]], world[idx[t + 1]], world[idx[t + 2]]])))
 	assert_true(absf(area - (60.0 - 8.0)) < 1e-3, "60 minus two 2x2 holes, got %s" % area)
 	assert_eq(doc.faces.get_face(fid).holes.size(), 1, "the preview never touches the document")

@@ -56,7 +56,7 @@ static func needs_target(tab: int) -> bool:
 ## A request with every key `plan` reads; the controller fills what a tab owns.
 ## operands: shape ids; target: shape id (-1 none); verts: Bridge corners; option: Grow/Hull delete flag;
 ## tol_px: Simplify drift in export px; min_area / z: Subtract; width_cells (grid cells)/color/align/join: Outline;
-## layer / parent: Move (`LayerMenu.NEW_LAYER` / `NEW_SUB_LAYER` + the top-level parent).
+## layer / parent: Move (`LayerTargets.NEW_LAYER` / `NEW_SUB_LAYER` + the top-level parent).
 static func request() -> Dictionary:
 	return {"operands": [] as Array[int], "target": -1, "verts": [] as Array[int], "option": false,
 		"tol_px": 1.0, "min_area": 0.0, "z": false, "width_cells": 0.1, "color": Color.BLACK,
@@ -208,12 +208,12 @@ static func _plan_select(doc: AssetDocument, ops: Array[int], req: Dictionary, p
 			if layer == -1:
 				_guide(p, "Pick a layer to move to")
 				return
-			if layer == LayerMenu.NEW_SUB_LAYER:
+			if layer == LayerTargets.NEW_SUB_LAYER:
 				var parent := int(req["parent"])
 				if not doc.layers.has(parent) or doc.layers.is_sub_layer(parent):
 					p["refusal"] = "a sub-layer needs a top-level layer"
 					return
-			elif layer != LayerMenu.NEW_LAYER:
+			elif layer != LayerTargets.NEW_LAYER:
 				if not doc.layers.has(layer):
 					p["refusal"] = "that layer no longer exists"
 					return
@@ -258,9 +258,9 @@ static func _apply_select(doc: AssetDocument, ops: Array[int], p: Dictionary, ou
 
 ## The real layer id behind a Move destination: a new layer / sub-layer is minted here (inside the caller's undo step).
 static func resolve_layer(doc: AssetDocument, layer: int, parent: int) -> int:
-	if layer == LayerMenu.NEW_LAYER:
+	if layer == LayerTargets.NEW_LAYER:
 		return doc.layers.add()
-	if layer == LayerMenu.NEW_SUB_LAYER:
+	if layer == LayerTargets.NEW_SUB_LAYER:
 		return doc.layers.add_sub_layer(parent)
 	return layer
 

@@ -5,7 +5,7 @@ extends RefCounted
 ## show are dropped first (ShapeSimplify), then everything is scaled onto the frame. Pure static
 ## logic, no UI, no history; `plan()` drives both the live canvas ghost and `apply()`, the same
 ## discipline ShapeSubtract/ShapeSimplify use so a preview and its commit can never disagree.
-## See .claude/docs/FIT_CANVAS.md (the successor of SCALE.md's wheel-driven Scale).
+## See .claude/docs/FIT_CANVAS.md (it replaced the wheel-driven Scale button).
 ##
 ## WHY THE FRAME IS THE UNIT. The atlas bake is `bake_longest = clamp(longest_cells * 8, 1, 256)`
 ## (GamePreviewRenderer.sdf_bake_dims), so an asset's longest side in cells decides its texture size
@@ -530,7 +530,7 @@ static func _face_draws(doc: AssetDocument, f: FaceData) -> bool:
 static func _fill_areas(doc: AssetDocument, faces: Dictionary[int, bool]) -> Dictionary[int, float]:
 	var out: Dictionary[int, float] = {}
 	for fid in faces:
-		out[fid] = absf(TopologyOps.signed_area(FaceBoundarySampler.face_polygon(doc, doc.faces.get_face(fid))))
+		out[fid] = absf(PolyMath.signed_area(FaceBoundarySampler.face_polygon(doc, doc.faces.get_face(fid))))
 	return out
 
 

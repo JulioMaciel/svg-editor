@@ -825,7 +825,7 @@ call `_append_fill` itself makes, skipping clip — `node_geometry`'s own output
 polygons into one flat array with nothing marking which entry is which, and re-deriving is simpler
 than duplicating `_apply_clip`'s (private) logic for a UI filter's "roughly how big is this" reading.
 Not the export bake's own math — an accepted approximation, documented on `_node_area` itself.
-`SvgFlatten.signed_area` was promoted from private to public for this (see its own doc comment)
+`PolyMath.signed_area` was promoted from private to public for this (see its own doc comment)
 rather than adding a third copy; the colour distance is `ColorMetric.distance`, the one every
 colour-tolerance control shares.
 

@@ -63,7 +63,7 @@ func test_a_regions_holes_become_hole_rings_of_its_face() -> void:
 	assert_eq(f.holes[0].size(), 4)
 	assert_eq(f.part_of, -1)
 	var hole_poly := FaceBoundarySampler.hole_polygons(doc, f)[0]
-	assert_lt(absf(absf(TopologyOps.signed_area(hole_poly)) - 4.0), 1e-6)
+	assert_lt(absf(absf(PolyMath.signed_area(hole_poly)) - 4.0), 1e-6)
 	for v in f.holes[0]:
 		assert_false((f.loop as PackedInt32Array).has(v), "a hole shares no vertex with the outer")
 

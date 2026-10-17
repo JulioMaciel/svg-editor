@@ -219,7 +219,7 @@ func test_overlapping_cut_shrinks_the_target() -> void:
 	var entry: Dictionary = p["faces"][0]
 	assert_eq(entry["fid"], target_fid)
 	assert_eq((entry["outers"] as Array).size(), 1)
-	var area := absf(TopologyOps.signed_area(entry["outer_rings"][0]))
+	var area := absf(PolyMath.signed_area(entry["outer_rings"][0]))
 	assert_true(area > 7.0 and area < 9.0)  # ~8.0 (16 - 8), snap/dedupe tolerated
 
 
@@ -242,7 +242,7 @@ func test_loops_are_stored_cw_positive() -> void:
 		var pts := PackedVector2Array()
 		for v in f.loop:
 			pts.append(doc.vertices.get_pos(int(v)))
-		assert_true(TopologyOps.signed_area(pts) > 0.0)
+		assert_true(PolyMath.signed_area(pts) > 0.0)
 
 
 # --- threshold -----------------------------------------------------------------
@@ -283,7 +283,7 @@ func test_enclosed_cutter_cuts_a_real_hole() -> void:
 	assert_eq(nf.fill, Color.BLUE)
 	assert_null(doc.faces.get_face(target_fid))
 	var hole := FaceBoundarySampler.hole_polygons(doc, nf)[0]
-	assert_lt(absf(absf(TopologyOps.signed_area(hole)) - 4.0), 1e-6, "the hole is the cutter's own 2x2")
+	assert_lt(absf(absf(PolyMath.signed_area(hole)) - 4.0), 1e-6, "the hole is the cutter's own 2x2")
 	assert_lt(absf(_union_area(doc, news) - 32.0), 1e-3)  # 36 minus the 2x2 cut
 	_assert_no_overlap(doc, news, [cutter] as Array[int])
 	assert_eq(TopologyOps.layer_shapes(doc, layer).size(), 2)  # the holed shape and the cutter
@@ -567,8 +567,8 @@ func test_a_thin_cutter_leaves_a_slot_exactly_its_size() -> void:
 	var entry: Dictionary = p["faces"][0]
 	assert_eq((entry["outers"] as Array).size(), 1)
 	assert_eq((entry["holes"][0] as Array).size(), 1, "the slot is a hole ring")
-	var area := absf(TopologyOps.signed_area(entry["outer_rings"][0])) \
-		- absf(TopologyOps.signed_area(entry["hole_rings"][0][0]))
+	var area := absf(PolyMath.signed_area(entry["outer_rings"][0])) \
+		- absf(PolyMath.signed_area(entry["hole_rings"][0][0]))
 	assert_lt(absf(area - (64.0 - 0.06)), 1e-4)
 
 
@@ -645,7 +645,7 @@ func test_a_bowed_cutter_cuts_along_its_own_bulge() -> void:
 		layer, Color.RED, ShapeTypes.circle_edge_curves(3))
 	var p := ShapeSubtract.plan(doc, cutter, [target], 0.1)
 	assert_true(p["changed"])
-	var area := absf(TopologyOps.signed_area(p["faces"][0]["outer_rings"][0]))
+	var area := absf(PolyMath.signed_area(p["faces"][0]["outer_rings"][0]))
 	# A circle of radius 3 centered on the target's top edge removes ~half its area (~14.1), which a
 	# STRAIGHT-edged reading of the same 6-gon would under-remove by several cells.
 	assert_true(area > 47.0 and area < 52.0)
@@ -665,7 +665,7 @@ func test_the_cutter_keeps_its_shape_and_gains_only_junctions() -> void:
 	var verts_before: Dictionary[int, Vector2] = {}
 	for v in cutter_loop_before:
 		verts_before[int(v)] = doc.vertices.get_pos(int(v))
-	var area_before := TopologyOps.signed_area(_face_poly(doc, cutter_fid))
+	var area_before := PolyMath.signed_area(_face_poly(doc, cutter_fid))
 	var p := ShapeSubtract.plan(doc, cutter_fid, [target], 0.1)
 	var res := ShapeSubtract.apply(doc, p)
 	assert_eq(int(res["split"]), 2)  # the two points where its sides cross the target's top edge
@@ -674,7 +674,7 @@ func test_the_cutter_keeps_its_shape_and_gains_only_junctions() -> void:
 	for vid in verts_before:
 		assert_eq(doc.vertices.get_pos(vid), verts_before[vid])
 		assert_true(loop.has(vid))
-	assert_lt(absf(TopologyOps.signed_area(_face_poly(doc, cutter_fid)) - area_before), 1e-5)
+	assert_lt(absf(PolyMath.signed_area(_face_poly(doc, cutter_fid)) - area_before), 1e-5)
 	for v in loop:
 		if not verts_before.has(int(v)):
 			var pos := doc.vertices.get_pos(int(v))
@@ -788,7 +788,7 @@ func test_a_sub_grid_trim_is_exact() -> void:
 	assert_true(p["changed"])
 	var entry: Dictionary = p["faces"][0]
 	assert_eq((entry["outers"] as Array).size(), 1)
-	var area := absf(TopologyOps.signed_area(entry["outer_rings"][0]))
+	var area := absf(PolyMath.signed_area(entry["outer_rings"][0]))
 	assert_lt(absf(area - 3.97 * 4.0), 1e-4)
 
 
@@ -912,7 +912,7 @@ func test_z_accumulates_every_shape_in_front_not_just_the_nearest() -> void:
 	# Both b and c are gone from a -- only the 2x2 middle between them is left, flush against both.
 	var rings: Array[PackedVector2Array] = entry["outer_rings"]
 	assert_eq(rings.size(), 1)
-	assert_lt(absf(absf(TopologyOps.signed_area(rings[0])) - 4.0), 1e-5)
+	assert_lt(absf(absf(PolyMath.signed_area(rings[0])) - 4.0), 1e-5)
 	var box := RegionBool.bbox(rings[0])
 	assert_true(box.is_equal_approx(Rect2(2, 0, 2, 2)))
 	assert_eq((entry["holes"][0] as Array).size(), 0)  # one plain region
@@ -1182,7 +1182,7 @@ func test_z_a_thin_front_shape_cuts_too() -> void:
 	var entry := _entry_for(p, bar)
 	var area := 0.0
 	for r: PackedVector2Array in (entry["outer_rings"] as Array):
-		area += absf(TopologyOps.signed_area(r))
+		area += absf(PolyMath.signed_area(r))
 	assert_lt(absf(area - (40.0 - 2.0 * 0.14 * 1.98)), 1e-4)
 	var before_union := _union_area(doc, picked)
 	var res := ShapeSubtract.apply(doc, p)

@@ -61,17 +61,7 @@ func edit(start: Color, at: Vector2 = Vector2(-1, -1)) -> void:
 ## Sizes the popup to fit the picker with no scrollbar, up to screen height. Falls back to
 ## scrolling only if the content genuinely can't fit the screen.
 func _popup_sized(at: Vector2) -> void:
-	var content_h := int(_box.get_combined_minimum_size().y) + 16  # PopupPanel content margins (8 top + 8 bottom)
-	var want := Vector2i(320, content_h)
-	var room := get_tree().root.size
-	var size := Vector2i(mini(want.x, room.x), mini(want.y, room.y))
-	if at.x < 0.0 and at.y < 0.0:
-		popup_centered(size)
-		return
-	var pos := Vector2i(at) + Vector2i(16, 16)
-	pos.x = clampi(pos.x, 0, maxi(0, room.x - size.x))
-	pos.y = clampi(pos.y, 0, maxi(0, room.y - size.y))
-	popup(Rect2i(pos, size))
+	PopupPlacement.popup_at(self, at, Vector2i(320, int(_box.get_combined_minimum_size().y) + 16))  # 16 = PopupPanel content margins (8 top + 8 bottom)
 
 
 func current() -> Color:

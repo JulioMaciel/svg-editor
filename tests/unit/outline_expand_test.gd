@@ -46,7 +46,7 @@ func _area(doc: AssetDocument, fid: int) -> float:
 	var pts := PackedVector2Array()
 	for v in doc.faces.get_face(fid).loop:
 		pts.append(doc.vertices.get_pos(int(v)))
-	return absf(TopologyOps.signed_area(pts))
+	return absf(PolyMath.signed_area(pts))
 
 
 # --- legality -----------------------------------------------------------------------------
@@ -141,9 +141,9 @@ func test_the_expanded_area_equals_the_shape_plus_the_outline_band() -> void:
 	var band := FaceOutline.resolve(ring, 1.0, OUT, FaceData.OutlineJoin.MITER)
 	var band_area := 0.0
 	for i in (band["outers"] as Array).size():
-		band_area += absf(TopologyOps.signed_area((band["outers"] as Array)[i]))
+		band_area += absf(PolyMath.signed_area((band["outers"] as Array)[i]))
 		for h: PackedVector2Array in ((band["holes"] as Array)[i] as Array):
-			band_area -= absf(TopologyOps.signed_area(h))
+			band_area -= absf(PolyMath.signed_area(h))
 	var made := OutlineExpand.apply(doc, OutlineExpand.plan(doc, _ids([fid])))
 	assert_lt(absf(_area(doc, made[0]) - (4.0 + band_area)), 0.05)
 

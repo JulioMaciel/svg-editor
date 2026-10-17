@@ -67,7 +67,7 @@ func _positions(doc: AssetDocument, fid: int) -> Array[Vector2]:
 
 
 func _area(doc: AssetDocument, fid: int) -> float:
-	return absf(TopologyOps.signed_area(FaceBoundarySampler.face_polygon(doc, doc.faces.get_face(fid))))
+	return absf(PolyMath.signed_area(FaceBoundarySampler.face_polygon(doc, doc.faces.get_face(fid))))
 
 
 func _curve(doc: AssetDocument, a: Vector2, b: Vector2, cp1: Vector2, cp2: Vector2) -> int:

@@ -54,7 +54,7 @@ static func overlap_area(a: PackedVector2Array, b: PackedVector2Array) -> float:
 static func outside_area(inner: PackedVector2Array, outer: PackedVector2Array) -> float:
 	if inner.size() < 3:
 		return 0.0
-	return absf(TopologyOps.signed_area(inner)) - overlap_area(inner, outer)
+	return absf(PolyMath.signed_area(inner)) - overlap_area(inner, outer)
 
 
 ## True when `holes` still describe a region of `outer`: every hole lies inside it and no two holes overlap.

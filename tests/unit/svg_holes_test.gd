@@ -50,7 +50,7 @@ func test_nonzero_reverses_the_ring_so_it_reads_as_a_hole() -> void:
 	var rings: Array[PackedVector2Array] = []
 	for sp in t.get_node(big).subpaths:
 		rings.append(sp.sample(SvgHoles.UNIT))
-	assert_ne(SvgFlatten.signed_area(rings[0]) > 0.0, SvgFlatten.signed_area(rings[1]) > 0.0)
+	assert_ne(PolyMath.signed_area(rings[0]) > 0.0, PolyMath.signed_area(rings[1]) > 0.0)
 	var region := SvgFlatten.classify_rings(rings, SvgNode.FillRule.NONZERO)
 	assert_eq((region["outers"] as Array).size(), 1)
 	assert_eq(((region["holes"] as Array)[0] as Array).size(), 1)

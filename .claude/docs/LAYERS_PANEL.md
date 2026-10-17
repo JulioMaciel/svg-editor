@@ -189,7 +189,7 @@ move at all (its geometry is resynced from its master's layer every tick) and fl
 
 **"New Layer" leads every one of these lists** (user decision, 2026-10-01): `LayerMenu.populate` adds it
 first, then a separator, so the shape rows, the Line rows and the canvas arrange menu all offer it. Its id
-is `LayerMenu.NEW_LAYER` (`1 << 30`), deliberately NOT negative: `PopupMenu` reports an item whose id is
+is `LayerTargets.NEW_LAYER` (`1 << 30`), deliberately NOT negative: `PopupMenu` reports an item whose id is
 below 0 on `id_pressed` as its INDEX, which would read as a layer id. It is never grayed out, so the
 parent "Move to Layer" item is never disabled either (a one-layer document used to gray it). A pick
 rides the same signals as a real layer id (`shapes_move_to_layer_requested`, `line_move_to_layer_requested`,

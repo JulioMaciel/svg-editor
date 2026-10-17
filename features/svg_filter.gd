@@ -119,9 +119,9 @@ static func _node_area(n: SvgNode, xf: Transform2D, unit: float,
 static func _polys_area(polys: Array, holes: Array) -> float:
 	var total := 0.0
 	for i in polys.size():
-		total += absf(SvgFlatten.signed_area(polys[i]))
+		total += absf(PolyMath.signed_area(polys[i]))
 		for hole: PackedVector2Array in (holes[i] as Array):
-			total -= absf(SvgFlatten.signed_area(hole))
+			total -= absf(PolyMath.signed_area(hole))
 	return maxf(total, 0.0)
 
 

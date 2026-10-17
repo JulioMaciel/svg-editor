@@ -586,7 +586,7 @@ static func _kept_regions(pieces: Array[Dictionary], hole_floor: float) -> Array
 	for piece in pieces:
 		var holes: Array[PackedVector2Array] = []
 		for h: PackedVector2Array in (piece["holes"] as Array):
-			if h.size() >= 3 and absf(TopologyOps.signed_area(h)) > hole_floor:
+			if h.size() >= 3 and absf(PolyMath.signed_area(h)) > hole_floor:
 				holes.append(h)
 		out.append(RegionBool.make(piece["outer"], holes))
 	return out
@@ -602,7 +602,7 @@ static func _trace_job(st: BoundaryStitch.Stitcher, regions_in: Array[Dictionary
 	var discarded := 0
 	for region in regions_in:
 		var outer: PackedVector2Array = region["outer"]
-		var outer_area := absf(TopologyOps.signed_area(outer))
+		var outer_area := absf(PolyMath.signed_area(outer))
 		if RegionBool.net_area(region) < min_area:
 			discarded += 1
 			continue
@@ -615,7 +615,7 @@ static func _trace_job(st: BoundaryStitch.Stitcher, regions_in: Array[Dictionary
 		var holes: Array[Dictionary] = []
 		var hole_areas := PackedFloat64Array()
 		for h: PackedVector2Array in (region["holes"] as Array):
-			var area := absf(TopologyOps.signed_area(h))
+			var area := absf(PolyMath.signed_area(h))
 			var htr := st.untangle(st.trace(h, allowed))
 			if htr.is_empty():
 				if area <= drop:
@@ -747,7 +747,7 @@ static func _own_piece(own_pieces: Dictionary[Vector4i, Array], c: PackedVector2
 static func _cw(sp: SvgSubpath) -> SvgSubpath:
 	if sp == null:
 		return null
-	if TopologyOps.signed_area(RingRefit.sample_ring(sp)) < 0.0:
+	if PolyMath.signed_area(RingRefit.sample_ring(sp)) < 0.0:
 		return sp.reversed()
 	return sp
 
@@ -838,12 +838,12 @@ static func _finish_regions(regions: Array[Dictionary], min_area: float, curved_
 		if outer.size() < 3:
 			continue
 		var kept: Array[Dictionary] = []
-		var net := absf(TopologyOps.signed_area(outer))
+		var net := absf(PolyMath.signed_area(outer))
 		for h: PackedVector2Array in (region["holes"] as Array):
 			var hole_norm := _normalize_simple(h)
 			if (hole_norm["ring"] as PackedVector2Array).size() >= 3:
 				kept.append(hole_norm)
-				net -= absf(TopologyOps.signed_area(hole_norm["ring"]))
+				net -= absf(PolyMath.signed_area(hole_norm["ring"]))
 		if net < min_area:
 			plan_out["discarded"] = int(plan_out["discarded"]) + 1
 			continue
@@ -931,7 +931,7 @@ static func _normalize_simple(raw: PackedVector2Array) -> Dictionary:
 ## Snap every point to 1/`per_cell` of a cell (snap_decimal at the default 10.0; `per_cell <= 0`
 ## skips snapping entirely), then drop consecutive (and wrap-around) near-duplicates at `eps` --
 ## RingRefit.drop_near_duplicates' shape at a grid-appropriate tolerance -- then normalize winding to
-## this repo's CW-positive convention (TopologyOps.signed_area > 0).
+## this repo's CW-positive convention (PolyMath.signed_area > 0).
 static func _normalize_ring(ring: PackedVector2Array, eps: float,
 		per_cell: float = 10.0) -> PackedVector2Array:
 	var snapped := PackedVector2Array()
@@ -940,9 +940,9 @@ static func _normalize_ring(ring: PackedVector2Array, eps: float,
 	var deduped := RingRefit.drop_near_duplicates(snapped, eps)
 	if deduped.size() < 3:
 		return deduped
-	if absf(TopologyOps.signed_area(deduped)) <= 0.0:
+	if absf(PolyMath.signed_area(deduped)) <= 0.0:
 		return PackedVector2Array()
-	if TopologyOps.signed_area(deduped) < 0.0:
+	if PolyMath.signed_area(deduped) < 0.0:
 		deduped.reverse()
 	return deduped
 

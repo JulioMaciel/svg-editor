@@ -1,6 +1,6 @@
 class_name ReferenceController
 extends Node
-## The tracing reference image's panel and edits (.claude/docs/SCALE.md): paste from the clipboard, opacity, scale, Move /
+## The tracing reference image's panel and edits (.claude/docs/REFERENCE_IMAGE.md): paste from the clipboard, opacity, scale, Move /
 ## Crop toggles into the Reference tool, move to origin, clear. Each discrete edit is one undo step; the opacity slider's
 ## drag collapses to one on release. Reads the document through `ToolContext`.
 

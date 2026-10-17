@@ -36,7 +36,7 @@ const ANGLE_EPS := 1e-9
 const DEDUPE_EPS := 0.001
 
 
-## `ring` (wound `TopologyOps.signed_area` > 0, material on the left of every directed side) with every concave
+## `ring` (wound `PolyMath.signed_area` > 0, material on the left of every directed side) with every concave
 ## run whose chord is at most `mouth` long, whose dip is at least `min_depth` and whose sharpest corner turns at least
 ## `min_turn` replaced by that chord. `ring` itself when nothing qualifies.
 static func seal(ring: PackedVector2Array, mouth: float, min_depth: float,
@@ -108,7 +108,7 @@ static func seal_region(r: Dictionary, mouth: float, min_depth: float, densify: 
 ## winding it came in; `ring` itself when nothing was bridged. `count[0]` adds the bridges made.
 static func _sealed(ring: PackedVector2Array, material_left: bool, mouth: float, min_depth: float, densify: float,
 		min_turn: float, count: Array[int]) -> PackedVector2Array:
-	var was_positive := TopologyOps.signed_area(ring) > 0.0
+	var was_positive := PolyMath.signed_area(ring) > 0.0
 	var work := RingRefit.drop_near_duplicates(_wound(ring, material_left), DEDUPE_EPS)
 	if densify > 0.0:
 		work = RingRefit.densify(work, densify)
@@ -122,7 +122,7 @@ static func _sealed(ring: PackedVector2Array, material_left: bool, mouth: float,
 
 ## `ring` wound so its signed area is positive (`positive`) or negative.
 static func _wound(ring: PackedVector2Array, positive: bool) -> PackedVector2Array:
-	if (TopologyOps.signed_area(ring) > 0.0) == positive:
+	if (PolyMath.signed_area(ring) > 0.0) == positive:
 		return ring
 	var rev := ring.duplicate()
 	rev.reverse()

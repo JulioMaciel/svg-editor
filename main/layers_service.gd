@@ -57,11 +57,11 @@ func panel_mirror_mode() -> int:
 	return tools.edit_mode() if tools.active_id() == ToolController.Id.EDIT else EditTool.Mode.SHAPE
 
 
-## The layer a "Move to Layer" pick lands on. `LayerMenu.NEW_LAYER` mints a fresh top-level layer and makes it
+## The layer a "Move to Layer" pick lands on. `LayerTargets.NEW_LAYER` mints a fresh top-level layer and makes it
 ## active; any other id passes through. Call INSIDE the caller's begin_change/end_change (the layer and the move
 ## are ONE undo step) and only once there is something to move -- a refused move must not leave an empty layer.
 func move_target(target_layer_id: int) -> int:
-	if target_layer_id != LayerMenu.NEW_LAYER:
+	if target_layer_id != LayerTargets.NEW_LAYER:
 		return target_layer_id
 	var id := ctx.doc.layers.add()
 	set_active(id)

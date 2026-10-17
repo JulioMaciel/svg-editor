@@ -119,7 +119,7 @@ func test_the_primary_is_flagged_named_colored_and_sits_behind_the_art() -> void
 	assert_eq(f.fill, Color.YELLOW)
 	assert_eq(f.name, "outline")
 	assert_eq(doc.faces.ids_in_layer(layer), [primary, art])
-	assert_gt(TopologyOps.signed_area(_loop_points(doc, primary)), 0.0)  # CW-positive like every loop
+	assert_gt(PolyMath.signed_area(_loop_points(doc, primary)), 0.0)  # CW-positive like every loop
 
 
 ## A grid shape is one connected piece: separate pieces of art get one outline SHAPE each -- all
@@ -217,9 +217,9 @@ func _rect_ring(x0: float, y0: float, x1: float, y1: float) -> PackedVector2Arra
 func _outline_area(doc: AssetDocument, layer: int) -> float:
 	var a := 0.0
 	for fid in LayerOutline.outline_faces(doc, layer):
-		a += absf(TopologyOps.signed_area(_loop_points(doc, fid)))
+		a += absf(PolyMath.signed_area(_loop_points(doc, fid)))
 		for hole in FaceBoundarySampler.hole_polygons(doc, doc.faces.get_face(fid)):
-			a -= absf(TopologyOps.signed_area(hole))
+			a -= absf(PolyMath.signed_area(hole))
 	return a
 
 
@@ -540,7 +540,7 @@ func test_an_outline_around_a_gap_keeps_its_hole_inside_the_outer_ring() -> void
 	var outer := _loop_points(doc, members[0])
 	var hole := FaceBoundarySampler.hole_polygons(doc, f)[0]
 	assert_eq(Geometry2D.clip_polygons(hole, outer).size(), 0, "no part of the hole lies outside the outer ring")
-	assert_gt(absf(TopologyOps.signed_area(outer)), absf(TopologyOps.signed_area(hole)))
+	assert_gt(absf(PolyMath.signed_area(outer)), absf(PolyMath.signed_area(hole)))
 
 
 # --- recipe parameters (.claude/docs/LAYER_OUTLINES.md "Recipe") -------------------

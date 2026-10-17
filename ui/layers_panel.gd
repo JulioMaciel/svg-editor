@@ -159,7 +159,7 @@ signal shape_move_to_layer_requested(seed_id: int, target_layer_id: int)
 ## `target_layer_id` in one undo step. The menu counterpart of the drag-and-drop
 ## shape_move_to_layer_requested above, which stays single-shape; the destination list is built by
 ## LayerMenu.populate so it mirrors this panel's own layer/sub-layer tree. Unlike "Group", the
-## selected rows need NOT share a source layer. `target_layer_id` is `LayerMenu.NEW_LAYER` for the
+## selected rows need NOT share a source layer. `target_layer_id` is `LayerTargets.NEW_LAYER` for the
 ## menu's "New Layer" entry -- the shell mints that layer inside the same undo step.
 signal shapes_move_to_layer_requested(seed_ids: Array[int], target_layer_id: int)
 ## Right-click "Group" on ≥2 multi-selected same-layer shape rows -- creates a sub-layer of
@@ -2138,7 +2138,7 @@ func _on_line_popup_action(id: int) -> void:
 
 
 ## A destination was picked from the Line row's own "Move to Layer" submenu (`id` IS the layer id, or
-## `LayerMenu.NEW_LAYER`, see LayerMenu.populate) -- the _on_move_menu_action twin. Lines already on
+## `LayerTargets.NEW_LAYER`, see LayerMenu.populate) -- the _on_move_menu_action twin. Lines already on
 ## the target are dropped here, so the shell's batch is never a no-op.
 func _on_line_move_menu_action(id: int) -> void:
 	var ids := _ctx_line_ids()
@@ -2692,7 +2692,7 @@ func _add_move_to_layer_submenu() -> void:
 
 
 ## A destination was picked from the "Move to Layer" submenu (`id` IS the layer id, or
-## `LayerMenu.NEW_LAYER` -- no shape is on that one, so the whole selection goes and the shell mints
+## `LayerTargets.NEW_LAYER` -- no shape is on that one, so the whole selection goes and the shell mints
 ## the layer, see LayerMenu.populate) -- reassigns every shape in this panel's own multi-select onto
 ## it at once, whether that's one row or many and whether or not they shared a source layer. Shapes
 ## already on the target are dropped here rather than in the shell, so the batch the shell gets is

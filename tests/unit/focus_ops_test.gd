@@ -79,11 +79,11 @@ func test_move_to_a_new_layer_and_a_new_sub_layer_mint_them() -> void:
 	var a := _square(doc, Vector2(0, 0), 2.0, Color.RED)
 	var layers_before := doc.layers.order().size()
 	var req := _req([a] as Array[int], FocusOps.Action.MOVE)
-	req["layer"] = LayerMenu.NEW_LAYER
+	req["layer"] = LayerTargets.NEW_LAYER
 	FocusOps.apply(doc, FocusOps.plan(FocusOps.Tab.SELECT, doc, req))
 	assert_eq(doc.layers.order().size(), layers_before + 1)
 	var parent: int = doc.layers.order()[0]
-	req["layer"] = LayerMenu.NEW_SUB_LAYER
+	req["layer"] = LayerTargets.NEW_SUB_LAYER
 	req["parent"] = parent
 	var p := FocusOps.plan(FocusOps.Tab.SELECT, doc, req)
 	assert_eq(p["refusal"], "")
@@ -96,7 +96,7 @@ func test_a_new_sub_layer_needs_a_top_level_parent() -> void:
 	var doc := AssetDocument.new()
 	var a := _square(doc, Vector2(0, 0), 2.0, Color.RED)
 	var req := _req([a] as Array[int], FocusOps.Action.MOVE)
-	req["layer"] = LayerMenu.NEW_SUB_LAYER
+	req["layer"] = LayerTargets.NEW_SUB_LAYER
 	req["parent"] = 9999
 	assert_ne(FocusOps.plan(FocusOps.Tab.SELECT, doc, req)["refusal"], "")
 

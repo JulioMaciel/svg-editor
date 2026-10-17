@@ -467,7 +467,7 @@ func accept(tab: int, action: int) -> void:
 		return
 	_ctx.begin_change()
 	var res := FocusOps.apply(_doc, p)
-	if int(res["layer"]) != -1 and int(req["layer"]) in [LayerMenu.NEW_LAYER, LayerMenu.NEW_SUB_LAYER]:
+	if int(res["layer"]) != -1 and int(req["layer"]) in [LayerTargets.NEW_LAYER, LayerTargets.NEW_SUB_LAYER]:
 		_svc.set_active(int(res["layer"]))
 	_adopt.assign(res["select"])
 	_ctx.end_change()

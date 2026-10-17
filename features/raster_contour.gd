@@ -109,13 +109,3 @@ static func _add_edge(starts: Array[PackedInt32Array], key: int, lo: int, hi: in
 static func _inside(rank: PackedInt32Array, w: int, h: int, px: int, py: int, level: int) -> bool:
 	return px >= 0 and py >= 0 and px < w and py < h and rank[py * w + px] >= level
 
-
-## Shoelace area of a ring (negative for an outer ring, see the class doc).
-static func signed_area(ring: PackedVector2Array) -> float:
-	var s: float = 0.0
-	var n: int = ring.size()
-	for i in n:
-		var a: Vector2 = ring[i]
-		var b: Vector2 = ring[(i + 1) % n]
-		s += a.x * b.y - b.x * a.y
-	return s * 0.5

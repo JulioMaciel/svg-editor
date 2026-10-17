@@ -51,10 +51,10 @@ baking) to sample each edge's own curve the same way export does, so a bowed fac
 bulge rather than its straight vertex loop's area. A face's area is
 its outer polygon's (a compound's parts are their own rows).
 
-`TopologyOps.signed_area` was promoted from private (`_signed_area`) to public for this — the exact
-same promotion `SvgFlatten.signed_area` got for `SvgFilter`'s own sake (see that function's doc
+`PolyMath.signed_area` was promoted from private (`_signed_area`) to public for this — the exact
+same promotion `PolyMath.signed_area` got for `SvgFilter`'s own sake (see that function's doc
 comment). Do not add a third shoelace implementation: SVG-side code (`SvgFilter`) uses
-`SvgFlatten.signed_area`, grid-side code `TopologyOps.signed_area`.
+`PolyMath.signed_area`, grid-side code `PolyMath.signed_area`.
 
 ## Scope: captured once, then pinned
 

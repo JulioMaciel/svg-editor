@@ -71,7 +71,7 @@ static func classify(rings: Array[PackedVector2Array]) -> Array[Dictionary]:
 	var holes: Array[PackedVector2Array] = []
 	for raw in rings:
 		for ring in split_touching(raw):
-			if ring.size() < 3 or absf(TopologyOps.signed_area(ring)) <= AREA_EPS:
+			if ring.size() < 3 or absf(PolyMath.signed_area(ring)) <= AREA_EPS:
 				continue
 			if Geometry2D.is_polygon_clockwise(ring):
 				holes.append(ring)
@@ -85,12 +85,12 @@ static func classify(rings: Array[PackedVector2Array]) -> Array[Dictionary]:
 	var outer_verts: Array[Dictionary] = []  # built on first use -- a big outer can own dozens of holes
 	var hole_lists: Array[Array] = []
 	for o in outers:
-		outer_area.append(absf(TopologyOps.signed_area(o)))
+		outer_area.append(absf(PolyMath.signed_area(o)))
 		outer_box.append(bbox(o))
 		outer_verts.append({})
 		hole_lists.append([])
 	for h in holes:
-		var h_area := absf(TopologyOps.signed_area(h))
+		var h_area := absf(PolyMath.signed_area(h))
 		var h_box := bbox(h)
 		var owner := -1
 		for i in outers.size():
@@ -225,7 +225,7 @@ static func difference(subjects: Array[Dictionary], cuts: Array[Dictionary]) -> 
 ## `r` grown by `delta` (> 0) -- the exact Minkowski sum with a disk: the outer ring offset outward,
 ## minus each hole offset INWARD (a point inside a hole is within `delta` of the region iff it is
 ## within `delta` of that hole's own rim). Offsets run on simple rings only, normalized to
-## TopologyOps.signed_area > 0 first (FaceOutline.resolve's own convention, so +delta always grows).
+## PolyMath.signed_area > 0 first (FaceOutline.resolve's own convention, so +delta always grows).
 ## Plural: an outer ring whose bay closes up under the offset legitimately gains a hole, and a
 ## hole can split into several pieces or vanish entirely.
 ##
@@ -335,10 +335,10 @@ static func shrink(r: Dictionary, d: float, join: int = Geometry2D.JOIN_ROUND, d
 	return difference(outs, cuts)
 
 
-## `ring` wound TopologyOps.signed_area > 0 -- this repo's CW-positive grid convention.
+## `ring` wound PolyMath.signed_area > 0 -- this repo's CW-positive grid convention.
 static func positive(ring: PackedVector2Array) -> PackedVector2Array:
 	var r := ring.duplicate()
-	if TopologyOps.signed_area(r) < 0.0:
+	if PolyMath.signed_area(r) < 0.0:
 		r.reverse()
 	return r
 
@@ -349,16 +349,16 @@ static func positive(ring: PackedVector2Array) -> PackedVector2Array:
 ## border fills in) and SvgToGrid (a hole the grid or the bake cannot show fills in). A ring enclosing
 ## no area (collinear points) is answered up front: with no winding, Clipper grows it instead.
 static func narrower_than(ring: PackedVector2Array, w: float) -> bool:
-	if absf(TopologyOps.signed_area(ring)) <= AREA_EPS:
+	if absf(PolyMath.signed_area(ring)) <= AREA_EPS:
 		return true
 	return Geometry2D.offset_polygon(positive(ring), -w * 0.5).is_empty()
 
 
 ## Outer area minus hole area, cells^2.
 static func net_area(r: Dictionary) -> float:
-	var a := absf(TopologyOps.signed_area(r["outer"]))
+	var a := absf(PolyMath.signed_area(r["outer"]))
 	for h: PackedVector2Array in (r["holes"] as Array):
-		a -= absf(TopologyOps.signed_area(h))
+		a -= absf(PolyMath.signed_area(h))
 	return a
 
 

@@ -13,8 +13,8 @@ func test_a_sampled_circle_refits_to_a_handful_of_segments() -> void:
 	assert_true(sp.closed)
 	assert_lt(sp.anchors.size(), 12)  # 48 samples in, a handful of cubics out
 	assert_true(RingRefit.is_curved(sp))
-	var area_before := absf(TopologyOps.signed_area(ring))
-	var area_after := absf(TopologyOps.signed_area(RingRefit.sample_ring(sp)))
+	var area_before := absf(PolyMath.signed_area(ring))
+	var area_after := absf(PolyMath.signed_area(RingRefit.sample_ring(sp)))
 	assert_lt(absf(area_after - area_before), 0.5)
 
 

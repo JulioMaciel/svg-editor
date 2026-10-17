@@ -222,7 +222,7 @@ each keyholed once) and none of them is a target.
 ## Winding and hole classification
 
 The one fact worth writing down, since a future reader can't re-derive it from the code alone:
-`Geometry2D.is_polygon_clockwise(p)` and `TopologyOps.signed_area(p)` are the same shoelace scaled
+`Geometry2D.is_polygon_clockwise(p)` and `PolyMath.signed_area(p)` are the same shoelace scaled
 by a constant negative factor, so `is_polygon_clockwise(p) == true` ⟺ `signed_area(p) < 0`. This
 repo authors grid loops CW-positive (`signed_area > 0`). Clipper2 (under `Geometry2D.clip_polygons`)
 re-orients its own output — outers positive, holes negative — and `RegionBool.classify` reads a

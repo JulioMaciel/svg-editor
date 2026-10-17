@@ -83,7 +83,7 @@ static func plan(doc: AssetDocument, fids: Array[int], delete_others: bool) -> D
 	for fid in pieces:
 		var f := doc.faces.get_face(fid)
 		var poly := FaceBoundarySampler.face_polygon(doc, f)
-		var area := TopologyOps.signed_area(poly)
+		var area := PolyMath.signed_area(poly)
 		if absf(area) <= AREA_EPS:
 			return _refuse("f%d has no area" % TopologyOps.compound_primary(doc, fid))
 		polys.append(poly)
@@ -94,7 +94,7 @@ static func plan(doc: AssetDocument, fids: Array[int], delete_others: bool) -> D
 		var held: Dictionary[int, bool] = {}
 		var rings := f.rings()
 		for slot in rings.size():
-			var rarea := area if slot == 0 else TopologyOps.signed_area(hpolys[slot - 1])
+			var rarea := area if slot == 0 else PolyMath.signed_area(hpolys[slot - 1])
 			if absf(rarea) <= AREA_EPS:
 				return _refuse("f%d has a hole with no area" % TopologyOps.compound_primary(doc, fid))
 			var walk := rings[slot]
@@ -201,7 +201,7 @@ static func plan(doc: AssetDocument, fids: Array[int], delete_others: bool) -> D
 	for cyc in cycles:
 		var cpoly := FaceBoundarySampler.loop_polygon(doc, cyc, 0.0, via)
 		all_polys.append(cpoly)
-		if signf(TopologyOps.signed_area(cpoly)) == wind:
+		if signf(PolyMath.signed_area(cpoly)) == wind:
 			if not loop.is_empty():
 				return _refuse("the union would fall apart into separate pieces")
 			loop = cyc
@@ -389,7 +389,7 @@ static func _overlap(polys: Array[PackedVector2Array], hole_polys: Array[Array],
 	if hole_polys[i].is_empty() and hole_polys[j].is_empty():
 		var plain := 0.0
 		for piece in Geometry2D.intersect_polygons(polys[i], polys[j]):
-			plain += absf(TopologyOps.signed_area(piece))
+			plain += absf(PolyMath.signed_area(piece))
 		return plain
 	var hi: Array[PackedVector2Array] = []
 	hi.assign(hole_polys[i])

@@ -76,8 +76,8 @@ static func straight_subpath(ring: PackedVector2Array) -> SvgSubpath:
 ## perimeter of `ring`'s own area.
 static func within_drift(ring: PackedVector2Array, sp: SvgSubpath, tol: float) -> bool:
 	var sampled := sp.sample(SAMPLE_UNIT)
-	var area_before := absf(TopologyOps.signed_area(ring))
-	var area_after := absf(TopologyOps.signed_area(sampled))
+	var area_before := absf(PolyMath.signed_area(ring))
+	var area_after := absf(PolyMath.signed_area(sampled))
 	var perim := perimeter(ring)
 	return absf(area_after - area_before) <= perim * tol * AREA_DRIFT_SLACK + 1e-6
 

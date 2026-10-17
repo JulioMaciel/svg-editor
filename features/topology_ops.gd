@@ -180,7 +180,7 @@ static func scale_target(doc: AssetDocument, target: Dictionary, factor: float,
 ## (floored, min 1) and `tile_period` multiplies by it (only when already set -- a freeform doc
 ## stays freeform). That keeps the SVG export's pixel size and every pattern's on-shape scale
 ## (`uv = world * px_per_cell / tiling`) unchanged; the atlas bake reads neither field. An arbitrary
-## factor rounds both ints, the drift .claude/docs/SCALE.md documents. `pivot` is `scale_target`'s
+## factor rounds both ints, the drift .claude/docs/FIT_CANVAS.md documents. `pivot` is `scale_target`'s
 ## -- a `tile_period` doc must pass the ORIGIN, since its frame is fixed at [0, tile_period]. Returns
 ## false (mutates nothing) when the whole-document target fails `can_scale_target` (e.g. a
 ## single-vertex document, or a shrink that would collapse two vertices onto the same 0.1 point);
@@ -1034,7 +1034,7 @@ static func _inset_loop(pts: PackedVector2Array, dist: float) -> PackedVector2Ar
 	var n := pts.size()
 	if n < 3 or dist == 0.0:
 		return pts.duplicate()
-	var winding := 1.0 if signed_area(pts) >= 0.0 else -1.0
+	var winding := 1.0 if PolyMath.signed_area(pts) >= 0.0 else -1.0
 	var edge_points := PackedVector2Array()
 	var edge_dirs := PackedVector2Array()
 	edge_points.resize(n)
@@ -1504,7 +1504,7 @@ static func delete_parts(doc: AssetDocument, fids: Array[int]) -> void:
 		for pid: int in (parts[fid] as Array):
 			if doomed.has(pid) or not doc.faces.has(pid):
 				continue
-			var a := absf(signed_area(_loop_positions(doc, doc.faces.get_face(pid).loop)))
+			var a := absf(PolyMath.signed_area(_loop_positions(doc, doc.faces.get_face(pid).loop)))
 			if a > best_area:
 				best_area = a
 				best = pid
@@ -1557,7 +1557,7 @@ static func split_disconnected_compound(doc: AssetDocument, primary: int) -> Arr
 		var best := int(group[0])
 		var best_area := -1.0
 		for fid: int in group:
-			var a := absf(signed_area(_loop_positions(doc, doc.faces.get_face(fid).loop)))
+			var a := absf(PolyMath.signed_area(_loop_positions(doc, doc.faces.get_face(fid).loop)))
 			if a > best_area:
 				best_area = a
 				best = fid
@@ -1687,7 +1687,7 @@ static func enclosing_loop(doc: AssetDocument, p: Vector2) -> PackedInt32Array:
 		var poly := PackedVector2Array()
 		for vid in loop:
 			poly.append(Vector2(doc.vertices.get_pos(int(vid))))
-		var area := absf(signed_area(poly))
+		var area := absf(PolyMath.signed_area(poly))
 		if area <= 0.0:
 			continue
 		if not Geometry2D.is_point_in_polygon(p, poly):
@@ -1724,19 +1724,6 @@ static func _mirror_offset(v: Vector2, axis_vertical: bool) -> Vector2:
 ## `axis2 - p.<axis>`, not `-p.<axis>` the way `_mirror_offset` treats a vertex-relative offset).
 static func _mirror_point(p: Vector2, axis2: float, axis_vertical: bool) -> Vector2:
 	return Vector2(axis2 - p.x, p.y) if axis_vertical else Vector2(p.x, axis2 - p.y)
-
-
-## Shoelace signed area of a polygon (screen Y-down: clockwise loops are positive). Public --
-## GridFilter measures a face's occupied area against this, the same reason SvgFlatten.signed_area
-## was promoted for SvgFilter (see its own doc comment).
-static func signed_area(poly: PackedVector2Array) -> float:
-	var s := 0.0
-	var n := poly.size()
-	for i in n:
-		var a := poly[i]
-		var b := poly[(i + 1) % n]
-		s += a.x * b.y - b.x * a.y
-	return s * 0.5
 
 
 ## Returns the connected "shape" containing the seed: all vertices reachable via shared edges and
@@ -3082,7 +3069,7 @@ static func _hull_polygon(doc: AssetDocument, candidates: Array[int]) -> PackedV
 		hull.remove_at(hull.size() - 1)
 	if hull.size() < 3:
 		return PackedVector2Array()
-	if signed_area(hull) < 0.0:
+	if PolyMath.signed_area(hull) < 0.0:
 		hull.reverse()
 	return hull
 

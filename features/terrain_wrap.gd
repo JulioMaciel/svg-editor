@@ -121,14 +121,8 @@ static func wrap(built: Dictionary, period: float, margin: float) -> Dictionary:
 
 
 static func _touches_border(poly: PackedVector2Array, period: float, margin: float) -> bool:
-	var b := _bbox(poly)
+	var b := PolyMath.bounds(poly)
 	return b.position.x < margin or b.position.y < margin \
 		or b.position.x + b.size.x > period - margin \
 		or b.position.y + b.size.y > period - margin
 
-
-static func _bbox(poly: PackedVector2Array) -> Rect2:
-	var b := Rect2(poly[0], Vector2.ZERO)
-	for i in range(1, poly.size()):
-		b = b.expand(poly[i])
-	return b

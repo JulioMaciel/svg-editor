@@ -338,7 +338,7 @@ static func _band(kept: Array[Dictionary], source: Array[Dictionary], w: float, 
 		var holes: Array[PackedVector2Array] = []
 		for raw: PackedVector2Array in (piece["holes"] as Array):
 			var h := _normalize(raw)
-			if h.size() >= 3 and absf(TopologyOps.signed_area(h)) > MIN_AREA:
+			if h.size() >= 3 and absf(PolyMath.signed_area(h)) > MIN_AREA:
 				holes.append(h)
 		out.append(RegionBool.make(outer, holes))
 	return out
@@ -374,7 +374,7 @@ static func _seal_cracks(regions: Array[Dictionary], mouth: float, min_depth: fl
 static func _keeps_gap(h: PackedVector2Array, w: float, rcp: OutlineRecipe, up_to: float) -> bool:
 	if rcp.gap_fill == OutlineRecipe.GapFill.FILL_ALL:
 		return false
-	if absf(TopologyOps.signed_area(h)) <= MIN_AREA:
+	if absf(PolyMath.signed_area(h)) <= MIN_AREA:
 		return false
 	match rcp.gap_fill:
 		OutlineRecipe.GapFill.KEEP:
@@ -396,7 +396,7 @@ static func _solid(regions: Array[Dictionary]) -> Array[Dictionary]:
 
 ## Strip near-duplicates and exactly-collinear points (a RegionBool.split_touching slit leaves its
 ## split point sitting on a straight side, which would otherwise mint as a pointless extra vertex),
-## drop a zero-area ring, wind it CW-positive (TopologyOps.signed_area > 0 -- every stored grid
+## drop a zero-area ring, wind it CW-positive (PolyMath.signed_area > 0 -- every stored grid
 ## loop).
 ##
 ## Deliberately NOT snapped here (ShapeSubtract._normalize_ring snaps first): at a 1px rim's fit
@@ -404,9 +404,9 @@ static func _solid(regions: Array[Dictionary]) -> Array[Dictionary]:
 ## chasing it. The 0.01 snap happens after the fit, on anchors only (`_refit`).
 static func _normalize(ring: PackedVector2Array) -> PackedVector2Array:
 	var deduped := _drop_collinear(RingRefit.drop_near_duplicates(ring, DEDUPE_EPS))
-	if deduped.size() < 3 or absf(TopologyOps.signed_area(deduped)) <= 0.0:
+	if deduped.size() < 3 or absf(PolyMath.signed_area(deduped)) <= 0.0:
 		return PackedVector2Array()
-	if TopologyOps.signed_area(deduped) < 0.0:
+	if PolyMath.signed_area(deduped) < 0.0:
 		deduped.reverse()
 	return deduped
 

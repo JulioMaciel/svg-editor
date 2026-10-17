@@ -214,7 +214,7 @@ static func release(doc: AssetDocument, touched: Array[Dictionary]) -> Array[int
 
 ## `ring` reversed when its winding is opposite to `ref`'s (grid shapes are authored with one winding).
 static func _oriented_like(doc: AssetDocument, ring: PackedInt32Array, ref: PackedInt32Array) -> PackedInt32Array:
-	var same := signf(TopologyOps.signed_area(_positions(doc, ring))) == signf(TopologyOps.signed_area(_positions(doc, ref)))
+	var same := signf(PolyMath.signed_area(_positions(doc, ring))) == signf(PolyMath.signed_area(_positions(doc, ref)))
 	var out := ring.duplicate()
 	if not same:
 		out.reverse()

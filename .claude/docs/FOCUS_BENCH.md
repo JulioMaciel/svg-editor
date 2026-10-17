@@ -41,7 +41,7 @@ Ctrl+Z / Ctrl+Y / Ctrl+S pass through to the shell.
 
 ## Select tab
 Colour chips + "Same colour" add shapes to the focus (tolerance slider); Move to layer (existing, New layer, New sub-layer in X —
-`LayerMenu.NEW_SUB_LAYER`); Remove deletes the MARKED small shapes (Mark all / Unmark all).
+`LayerTargets.NEW_SUB_LAYER`); Remove deletes the MARKED small shapes (Mark all / Unmark all).
 
 ## Standing decision
 - The bench previews on a scratch clone and commits the same `FocusOps.plan` + `apply` on the live document — never a second

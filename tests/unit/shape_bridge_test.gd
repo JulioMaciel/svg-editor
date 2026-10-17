@@ -42,7 +42,7 @@ func _has_run(loop: PackedInt32Array, run: Array[int]) -> bool:
 
 
 func _area(doc: AssetDocument, fid: int) -> float:
-	return absf(TopologyOps.signed_area(FaceBoundarySampler.face_polygon(doc, doc.faces.get_face(fid))))
+	return absf(PolyMath.signed_area(FaceBoundarySampler.face_polygon(doc, doc.faces.get_face(fid))))
 
 
 ## Two 4x4 squares 2 cells apart, each picked at its two corners facing the other.

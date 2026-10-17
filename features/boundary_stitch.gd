@@ -632,7 +632,7 @@ class Stitcher extends RefCounted:
 		var loop := PackedVector2Array([best_x])
 		loop.append_array(tail.slice(best_a + 1))
 		loop.append_array(head.slice(1, best_b + 1))
-		if absf(TopologyOps.signed_area(loop)) > BoundaryStitch.UNTANGLE_MAX_AREA:
+		if absf(PolyMath.signed_area(loop)) > BoundaryStitch.UNTANGLE_MAX_AREA:
 			return false
 		var sa := int(stretches[i]["s"])
 		var sb := int(stretches[i2]["s"])

@@ -801,9 +801,9 @@ func test_donut_becomes_one_face_with_a_hole_and_no_warning() -> void:
 	assert_false(_covered(doc, Vector2(10.0, 10.0) * scale), "the hole stays open")
 	assert_true(_covered(doc, Vector2(2.0, 10.0) * scale))
 	assert_true(_covered(doc, Vector2(18.0, 10.0) * scale))
-	var area := absf(TopologyOps.signed_area(FaceBoundarySampler.face_polygon(doc, f)))
+	var area := absf(PolyMath.signed_area(FaceBoundarySampler.face_polygon(doc, f)))
 	for h in FaceBoundarySampler.hole_polygons(doc, f):
-		area -= absf(TopologyOps.signed_area(h))
+		area -= absf(PolyMath.signed_area(h))
 	assert_lt(absf(area - 300.0 * scale * scale), 0.5 * scale * scale)
 	assert_true(OrphanScan.is_clean(OrphanScan.scan(doc)), "the hole's own edges are not stray")
 

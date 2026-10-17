@@ -150,7 +150,7 @@ func _add_move_to_layer_submenu() -> void:
 	_arrange_menu.add_submenu_node_item("Move to Layer", _canvas_move_menu, MOVE_TO_LAYER)
 
 
-## A destination picked from the "Move to Layer" submenu (`id` is the layer id or `LayerMenu.NEW_LAYER`): moves the raw
+## A destination picked from the "Move to Layer" submenu (`id` is the layer id or `LayerTargets.NEW_LAYER`): moves the raw
 ## canvas selection there, the op the Layers panel's "Move Selection Here" runs (Shape mode's selection holds the whole
 ## component, Face mode just the picked faces).
 func _on_canvas_move_menu_action(id: int) -> void:

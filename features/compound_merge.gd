@@ -290,7 +290,7 @@ static func _draws_the_same(doc: AssetDocument, keep: int, gone: int, loop: Pack
 	if not RingRefit.is_simple_ring(ring):
 		return false
 	var want := _area(doc, keep) + _area(doc, gone)
-	if absf(absf(TopologyOps.signed_area(ring)) - want) > AREA_TOL * maxf(1.0, want):
+	if absf(absf(PolyMath.signed_area(ring)) - want) > AREA_TOL * maxf(1.0, want):
 		return false
 	var zk: int = order.get(keep, -1)
 	var zg: int = order.get(gone, -1)
@@ -309,7 +309,7 @@ static func _draws_the_same(doc: AssetDocument, keep: int, gone: int, loop: Pack
 			continue
 		var overlap := 0.0
 		for piece in Geometry2D.intersect_polygons(poly, other):
-			overlap += absf(TopologyOps.signed_area(piece))
+			overlap += absf(PolyMath.signed_area(piece))
 		if overlap > OVERLAP_EPS:
 			return false
 	return true
@@ -349,7 +349,7 @@ static func _paint_order(doc: AssetDocument) -> Dictionary[int, int]:
 ## same sides sample to the same points), so the two compare to rounding.
 static func _area(doc: AssetDocument, fid: int) -> float:
 	var sp := ShapeSimplify.face_subpath(doc, doc.faces.get_face(fid))
-	return 0.0 if sp == null else absf(TopologyOps.signed_area(RingRefit.sample_ring(sp)))
+	return 0.0 if sp == null else absf(PolyMath.signed_area(RingRefit.sample_ring(sp)))
 
 
 static func _pos(doc: AssetDocument, vid: int) -> Vector2:

@@ -2828,7 +2828,7 @@ func _flush_highlight_chain(chain: PackedVector2Array, color: Color) -> PackedVe
 
 func _add_highlight_path(pts: PackedVector2Array, color: Color, width_px: float) -> void:
 	_hl_paths.append(pts)
-	_hl_boxes.append(_bbox_of(pts))
+	_hl_boxes.append(PolyMath.bounds(pts))
 	_hl_colors.append(color)
 	_hl_widths.append(width_px)
 
@@ -3080,7 +3080,7 @@ func _draw_face_fill(f: FaceData, pts: PackedVector2Array, fid: int, dim: float 
 		if linked != null:
 			if f.gradient != null:
 				var poly := _bake_polygon(f, fid)
-				var bbox := _bbox_of(poly)
+				var bbox := PolyMath.bounds(poly)
 				var ctex := _textured_gradient_baker.get_texture(fid, linked, f.gradient, bbox, poly, float(_doc.px_per_cell))
 				if ctex != null:
 					_draw_face_polygon(fid, pts, Color(1.0, 1.0, 1.0, dim), _bbox_uvs(pts, bbox), ctex)
@@ -3103,7 +3103,7 @@ func _draw_face_fill(f: FaceData, pts: PackedVector2Array, fid: int, dim: float 
 			_draw_linear_gradient_fill(pts, f.gradient, dim, _holed_tris(f, fid, pts))
 		elif f.gradient.kind == FaceGradient.Kind.INNER_EDGE:
 			var ipoly := _bake_polygon(f, fid)
-			var ibbox := _bbox_of(ipoly)
+			var ibbox := PolyMath.bounds(ipoly)
 			var itex := _inner_edge_gradient_baker.get_texture(fid, f.gradient, ibbox, ipoly, float(_doc.px_per_cell))
 			if itex != null:
 				_draw_face_polygon(fid, pts, Color(1.0, 1.0, 1.0, dim), _bbox_uvs(pts, ibbox), itex)
@@ -3135,7 +3135,7 @@ func _draw_face_tint_fallback(f: FaceData, pts: PackedVector2Array, fid: int, di
 			_draw_linear_gradient_fill(pts, f.gradient, dim, _holed_tris(f, fid, pts))
 		elif f.gradient.kind == FaceGradient.Kind.INNER_EDGE:
 			var ipoly := _bake_polygon(f, fid)
-			var ibbox := _bbox_of(ipoly)
+			var ibbox := PolyMath.bounds(ipoly)
 			var itex := _inner_edge_gradient_baker.get_texture(fid, f.gradient, ibbox, ipoly, float(_doc.px_per_cell))
 			if itex != null:
 				_draw_face_polygon(fid, pts, Color(1.0, 1.0, 1.0, dim), _bbox_uvs(pts, ibbox), itex)
@@ -3197,18 +3197,6 @@ func _bake_polygon(f: FaceData, fid: int) -> PackedVector2Array:
 		entry = {"sig": sig, "pts": _face_world_points(f, BAKE_SAMPLE_UNIT)}
 		_bake_poly_cache[fid] = entry
 	return entry["pts"]
-
-
-## Bounding box of a WORLD-space polygon -- the rect a linked-texture gradient composite, an
-## INNER_EDGE gradient or a vertex-colour raster is baked into. Taken straight from the cached
-## world polygon, never round-tripped through screen space: that round trip's float noise changed
-## with every zoom notch, and both bakers key their cache on this rect and polygon, so each notch
-## re-baked every such face from scratch.
-func _bbox_of(pts: PackedVector2Array) -> Rect2:
-	var r := Rect2(pts[0], Vector2.ZERO)
-	for p in pts:
-		r = r.expand(p)
-	return r
 
 
 ## LINEAR gradient fill, geometrically clipped at the axis's t=0/t=1 lines (FaceGradient

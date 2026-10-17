@@ -2,7 +2,7 @@ extends "res://tests/framework/test_case.gd"
 ## Tests for FaceOutline -- the shared Clipper-backed resolver behind both CanvasView's outline draw
 ## and AtlasBoundarySampler's outline bake. See .claude/docs/SHAPE_OUTLINES.md.
 ##
-## `_square` is wound so TopologyOps.signed_area reports it POSITIVE -- this repo's canonical grid
+## `_square` is wound so PolyMath.signed_area reports it POSITIVE -- this repo's canonical grid
 ## winding, per signed_area's own doc comment ("screen Y-down: clockwise loops are positive").
 
 const Fx := preload("res://tests/framework/holes_fixture.gd")
@@ -38,7 +38,7 @@ func _area(pts: PackedVector2Array) -> float:
 
 
 func test_winding_confirmed_positive_for_square() -> void:
-	assert_gt(TopologyOps.signed_area(_square(Vector2.ZERO, 10.0)), 0.0,
+	assert_gt(PolyMath.signed_area(_square(Vector2.ZERO, 10.0)), 0.0,
 		"test fixture assumption: _square must be the canonical positive winding")
 
 
