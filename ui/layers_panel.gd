@@ -330,9 +330,8 @@ var has_outline_style_clipboard: bool = false
 var _shape_menu: LayersShapeMenu
 ## The layer rows' context menu (single / multi-select) with its "Move" cascade and sub-layer "Z-index" submenu.
 var _layer_menu: LayersLayerMenu
-var _line_popup: PopupMenu
-var _line_move_menu: PopupMenu
-enum _LineMenuId { DELETE, CLOSE_PATH, MOVE_TO_LAYER }
+## The Line rows' context menu and its "Move to Layer" submenu.
+var _line_menu: LayersLineMenu
 var _mouse_over := false  # see try_rename_selected's doc
 ## The List / Grid toggle and the grid's tile size / columns (LayersViewBar owns their Settings). Built
 ## and parented in _init, not _ready, so an unmounted panel still knows its view mode AND frees the bar
@@ -413,13 +412,7 @@ func _ready() -> void:
 
 	_shape_menu = LayersShapeMenu.new(self)
 
-	_line_popup = PopupMenu.new()
-	_line_popup.id_pressed.connect(_on_line_popup_action)
-	add_child(_line_popup)
-
-	_line_move_menu = PopupMenu.new()
-	_line_move_menu.id_pressed.connect(_on_line_move_menu_action)
-	_line_popup.add_child(_line_move_menu)
+	_line_menu = LayersLineMenu.new(self)
 
 
 ## Switches which asset's persisted UI state (expand + multi-select) this panel reads/writes --
@@ -2017,64 +2010,7 @@ func _on_line_context(layer_id: int, line_id: int, screen_pos: Vector2) -> void:
 		_emit_panel_selection()
 		_persist_state()
 		_refresh_local()
-	var sources: Dictionary[int, bool] = {}
-	for k in _selected_line_keys:
-		sources[int((_selected_line_keys[k] as Dictionary)["layer_id"])] = true
-	_line_popup.clear()
-	_line_popup.add_item("Delete", _LineMenuId.DELETE)
-	if _selected_line_keys.size() == 1:
-		_line_popup.add_item("Close Path", _LineMenuId.CLOSE_PATH)
-		_line_popup.set_item_disabled(_line_popup.get_item_index(_LineMenuId.CLOSE_PATH), not TopologyOps.close_line_candidate(_doc, line_id))
-	var disabled: Dictionary[int, bool] = sources if sources.size() == 1 else {}
-	LayerMenu.populate(_line_move_menu, _doc, disabled)
-	_line_popup.add_submenu_node_item("Move to Layer", _line_move_menu, _LineMenuId.MOVE_TO_LAYER)
-	_line_popup.position = Vector2i(screen_pos)
-	_line_popup.popup()
-
-
-## Every Line the open Line menu acts on: the multi-select, which a right-click has just collapsed to
-## the clicked row unless that row was part of it. Never "the first key" alone -- that used to send a
-## multi-select's Delete/Move to whichever Line the dict listed first, not the one right-clicked.
-func _ctx_line_ids() -> Array[int]:
-	var ids: Array[int] = []
-	for k in _selected_line_keys:
-		ids.append(int((_selected_line_keys[k] as Dictionary)["line_id"]))
-	return ids
-
-
-func _on_line_popup_action(id: int) -> void:
-	var ids := _ctx_line_ids()
-	if ids.is_empty():
-		return
-	match id:
-		_LineMenuId.DELETE:
-			if ids.size() == 1:
-				line_delete_requested.emit(ids[0])
-			else:
-				clear_selection()
-				lines_delete_requested.emit(ids)
-		_LineMenuId.CLOSE_PATH:
-			line_close_requested.emit(ids[0])
-
-
-## A destination was picked from the Line row's own "Move to Layer" submenu (`id` IS the layer id, or
-## `LayerTargets.NEW_LAYER`, see LayerMenu.populate) -- the LayersShapeMenu.on_move_action twin. Lines already on
-## the target are dropped here, so the shell's batch is never a no-op.
-func _on_line_move_menu_action(id: int) -> void:
-	var ids := _ctx_line_ids()
-	var batch := ids.size() > 1
-	var moving: Array[int] = []
-	for line_id in ids:
-		var l := _doc.lines.get_line(line_id)
-		if l != null and l.layer != id:
-			moving.append(line_id)
-	clear_selection()
-	if moving.is_empty():
-		return
-	if batch:
-		lines_move_to_layer_requested.emit(moving, id)
-	else:
-		line_move_to_layer_requested.emit(moving[0], id)
+	_line_menu.open(line_id, screen_pos)
 
 
 ## Resolves this panel's current multi-select into `panel_selection_changed` -- called after every

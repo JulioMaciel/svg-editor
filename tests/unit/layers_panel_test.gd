@@ -3389,7 +3389,7 @@ func test_line_context_menu_delete_emits_line_delete_requested() -> void:
 	row._gui_input(_right_click(Vector2(row._name_x() + 5.0, 13.0)))
 	var got: Array = []
 	panel.line_delete_requested.connect(func(line_id: int) -> void: got.append(line_id))
-	panel._on_line_popup_action(LayersPanel._LineMenuId.DELETE)
+	panel._line_menu.on_action(LayersLineMenu.Id.DELETE)
 	assert_eq(got, [s["line_id"]])
 
 
@@ -3453,7 +3453,7 @@ func test_line_row_right_click_opens_move_to_layer_menu() -> void:
 	assert_not_null(row)
 	row.size = Vector2(200.0, LayerLineRow.ROW_H)
 	row._gui_input(_right_click(Vector2(row._name_x() + 5.0, 13.0)))
-	assert_true(panel._line_popup.item_count > 0)
+	assert_true(panel._line_menu.popup.item_count > 0)
 
 
 func test_line_move_menu_action_emits_line_move_to_layer_requested() -> void:
@@ -3467,7 +3467,7 @@ func test_line_move_menu_action_emits_line_move_to_layer_requested() -> void:
 	panel._selected_line_keys[panel._line_key(s["layer_id"], s["line_id"])] = {"layer_id": s["layer_id"], "line_id": s["line_id"]}
 	var got: Array = []
 	panel.line_move_to_layer_requested.connect(func(line_id: int, target_layer_id: int) -> void: got.append([line_id, target_layer_id]))
-	panel._on_line_move_menu_action(other)
+	panel._line_menu.on_move_action(other)
 	assert_eq(got, [[s["line_id"], other]])
 
 
@@ -3481,7 +3481,7 @@ func test_line_move_menu_new_layer_pick_emits_the_sentinel() -> void:
 	panel._selected_line_keys[panel._line_key(s["layer_id"], s["line_id"])] = {"layer_id": s["layer_id"], "line_id": s["line_id"]}
 	var got: Array = []
 	panel.line_move_to_layer_requested.connect(func(line_id: int, target_layer_id: int) -> void: got.append([line_id, target_layer_id]))
-	panel._on_line_move_menu_action(LayerTargets.NEW_LAYER)
+	panel._line_menu.on_move_action(LayerTargets.NEW_LAYER)
 	assert_eq(got, [[s["line_id"], LayerTargets.NEW_LAYER]])
 
 
@@ -3499,8 +3499,8 @@ func test_line_row_move_to_layer_item_stays_enabled_when_document_has_one_layer(
 	assert_not_null(row)
 	row.size = Vector2(200.0, LayerLineRow.ROW_H)
 	row._gui_input(_right_click(Vector2(row._name_x() + 5.0, 13.0)))
-	var idx := panel._line_popup.get_item_index(LayersPanel._LineMenuId.MOVE_TO_LAYER)
-	assert_false(panel._line_popup.is_item_disabled(idx))
+	var idx := panel._line_menu.popup.get_item_index(LayersLineMenu.Id.MOVE_TO_LAYER)
+	assert_false(panel._line_menu.popup.is_item_disabled(idx))
 
 
 ## --- Close Path / Open Path (.claude/docs/LINES.md) --------------------------------------------
@@ -3513,7 +3513,7 @@ func test_line_context_menu_close_path_disabled_below_three_points() -> void:
 	var row: LayerLineRow = panel._list.get_child(1)
 	row.size = Vector2(200.0, LayerLineRow.ROW_H)
 	row._gui_input(_right_click(Vector2(row._name_x() + 5.0, 13.0)))
-	assert_true(panel._line_popup.is_item_disabled(panel._line_popup.get_item_index(LayersPanel._LineMenuId.CLOSE_PATH)))
+	assert_true(panel._line_menu.popup.is_item_disabled(panel._line_menu.popup.get_item_index(LayersLineMenu.Id.CLOSE_PATH)))
 
 
 func test_line_context_menu_close_path_click_emits_line_close_requested() -> void:
@@ -3535,10 +3535,10 @@ func test_line_context_menu_close_path_click_emits_line_close_requested() -> voi
 	var row: LayerLineRow = panel._list.get_child(1)
 	row.size = Vector2(200.0, LayerLineRow.ROW_H)
 	row._gui_input(_right_click(Vector2(row._name_x() + 5.0, 13.0)))
-	assert_false(panel._line_popup.is_item_disabled(panel._line_popup.get_item_index(LayersPanel._LineMenuId.CLOSE_PATH)))
+	assert_false(panel._line_menu.popup.is_item_disabled(panel._line_menu.popup.get_item_index(LayersLineMenu.Id.CLOSE_PATH)))
 	var got: Array = []
 	panel.line_close_requested.connect(func(line_id: int) -> void: got.append(line_id))
-	panel._on_line_popup_action(LayersPanel._LineMenuId.CLOSE_PATH)
+	panel._line_menu.on_action(LayersLineMenu.Id.CLOSE_PATH)
 	assert_eq(got, [lid])
 
 
@@ -4620,12 +4620,12 @@ func test_line_multi_menu_delete_acts_on_every_selected_line() -> void:
 	var panel := LayersPanel.new()
 	_mount(panel)
 	var s: Dictionary = await _right_click_two_lines(panel)
-	assert_false(_popup_texts(panel._line_popup).has("Close Path"))  # one Line -> one face only
+	assert_false(_popup_texts(panel._line_menu.popup).has("Close Path"))  # one Line -> one face only
 	var single: Array = []
 	var batch: Array = []
 	panel.line_delete_requested.connect(func(id: int) -> void: single.append(id))
 	panel.lines_delete_requested.connect(func(ids: Array[int]) -> void: batch.append(ids))
-	panel._on_line_popup_action(LayersPanel._LineMenuId.DELETE)
+	panel._line_menu.on_action(LayersLineMenu.Id.DELETE)
 	assert_empty(single)
 	assert_eq(batch.size(), 1)
 	assert_eq((batch[0] as Array).size(), 2)
@@ -4641,7 +4641,7 @@ func test_line_multi_move_emits_every_selected_line() -> void:
 	var other := doc.layers.add("Other")
 	var got: Array = []
 	panel.lines_move_to_layer_requested.connect(func(ids: Array[int], target: int) -> void: got.append([ids.size(), target]))
-	panel._on_line_move_menu_action(other)
+	panel._line_menu.on_move_action(other)
 	assert_eq(got, [[2, other]])
 
 
@@ -4651,7 +4651,7 @@ func test_line_multi_move_new_layer_emits_every_selected_line_with_the_sentinel(
 	await _right_click_two_lines(panel)
 	var got: Array = []
 	panel.lines_move_to_layer_requested.connect(func(ids: Array[int], target: int) -> void: got.append([ids.size(), target]))
-	panel._on_line_move_menu_action(LayerTargets.NEW_LAYER)
+	panel._line_menu.on_move_action(LayerTargets.NEW_LAYER)
 	assert_eq(got, [[2, LayerTargets.NEW_LAYER]])
 
 

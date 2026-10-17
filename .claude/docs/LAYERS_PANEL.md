@@ -3,7 +3,7 @@
 Layers-panel and Layer-mode behaviour with no feature doc of their own. Moved verbatim from CLAUDE.md's
 Standing decisions (2026-09-26); CLAUDE.md keeps short invariants pointing here. Full-path name
 uniqueness lives in `NAME_UNIQUENESS.md`. The grid (thumbnail) view and the resizable dock are at the
-end ("Grid view"). The row classes live in `ui/layers/` (`LayerRow`, `LayerShapeRow`, `LayerLineRow`, `LayersBoxOverlay`) beside `LayersShapeMenu` and `LayersLayerMenu` (the shape and layer rows' context menus; it reads the panel's selection and emits the panel's signals).
+end ("Grid view"). The row classes live in `ui/layers/` (`LayerRow`, `LayerShapeRow`, `LayerLineRow`, `LayersBoxOverlay`) beside `LayersShapeMenu`, `LayersLayerMenu` and `LayersLineMenu` (the shape, layer and Line rows' context menus; it reads the panel's selection and emits the panel's signals).
 
 ## Directional duplicate naming
 
@@ -330,7 +330,7 @@ qualifies, and touches only those.
 | Line | Delete, Move to Layer | Close Path (one Line -> one face) |
 
 The Line menu used to act on whichever Line the selection dict listed first,
-even with the right-click on another one; it now always acts on the selection (`_ctx_line_ids`).
+even with the right-click on another one; it now always acts on the selection (`LayersLineMenu.ctx_line_ids`).
 Batches log one `[layers]` line per item (the single handler's line) or one summary line (`opacity
 x2`, `deleted 3 layers`, `moved 2 line(s) to L4`).
 
