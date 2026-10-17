@@ -1,6 +1,6 @@
 class_name ShapeItem
 extends LayersLeaf
-## One shape unit in the Layers panel, whatever its layout: the list's `LayersPanel._ShapeRow` and the
+## One shape unit in the Layers panel, whatever its layout: the list's `LayerShapeRow` and the
 ## grid view's `ShapeTile` both extend this, so they carry the same signals, the same state and the
 ## same gestures, and `LayersPanel` wires, walks, highlights and flashes either through one code path
 ## (`_make_shape_item`, `_items`). A subclass owns only its geometry: where the eye, badges and drop
@@ -214,7 +214,7 @@ func _draw_tint_badge(c: Vector2, r: float) -> void:
 
 
 ## Small filled diamond marking a Shape Component master -- see ShapeComponentOps.is_shape_component /
-## .claude/docs/COMPONENTS.md's "Shape Components" section. Same glyph as _Row._draw_component_badge.
+## .claude/docs/COMPONENTS.md's "Shape Components" section. Same glyph as LayerRow._draw_component_badge.
 func _draw_component_badge(c: Vector2, r: float) -> void:
 	var col := ThemeProvider.COLOR_ACCENT
 	var pts := PackedVector2Array([c + Vector2(0.0, -r), c + Vector2(r, 0.0), c + Vector2(0.0, r), c + Vector2(-r, 0.0)])

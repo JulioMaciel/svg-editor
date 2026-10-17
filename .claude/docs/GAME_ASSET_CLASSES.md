@@ -173,7 +173,7 @@ UI (`ui/`):
   possibly-not-even-open asset's stored data.
 - `FileSystemPanel` — a small per-file-row badge plus a "Render Category…" context-menu item (files
   only), reusing `PanelRow._right_reserved_w()`'s existing badge-reservation seam (same technique
-  `LayersPanel._Row`'s color-tag dot already uses). The badge is colored (`ThemeProvider
+  `LayerRow`'s color-tag dot already uses). The badge is colored (`ThemeProvider
   .COLOR_CATEGORY_*`) AND carries a small per-category glyph drawn in a fixed dark ink
   (`_Row._draw_glyph_prop`/`_wind_plant`/`_fx`/`_creature` — hexagon/grass-tuft/spark/paw-print) so
   the category still reads without relying on color alone. A Creature row with a facing set also

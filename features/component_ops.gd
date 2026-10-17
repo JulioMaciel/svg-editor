@@ -612,7 +612,7 @@ static func _mirror_offsets_x(arr: Array[Vector2], flip_h: bool) -> Array[Vector
 
 ## Axis-aligned min/max over a set of vertex ids -- local duplicate of TopologyOps' own private
 ## `_bbox` (small duplicate beats reaching into another file's underscore-prefixed internals, same
-## precedent this codebase already sets elsewhere, e.g. layers_panel.gd's _Row/_ShapeRow each keeping
+## precedent this codebase already sets elsewhere, e.g. layers_panel.gd's LayerRow/LayerShapeRow each keeping
 ## their own copy of `_draw_eye`).
 static func _bbox_of(doc: AssetDocument, vertex_ids: Array[int]) -> Dictionary:
 	if vertex_ids.is_empty():

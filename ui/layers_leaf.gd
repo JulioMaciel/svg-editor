@@ -1,7 +1,7 @@
 class_name LayersLeaf
 extends PanelRow
 ## A leaf row of the Layers dock -- a shape (`ShapeItem`: list row or grid tile) or a Line
-## (`LayersPanel._LineRow`). They share one gesture set, held here once: a plain press selects,
+## (`LayerLineRow`). They share one gesture set, held here once: a plain press selects,
 ## ctrl / shift / alt toggle, range-select and sibling-select, the eye toggles visibility (Ctrl+click on
 ## it solos), a right click asks for the row's menu. A subclass says where its eye sits and what a press
 ## logs. Leaves are not trash-deletable: Delete lives in the context menu (the eye owns the rightmost slot).
@@ -13,7 +13,7 @@ signal toggled_visible(on: bool)
 signal solo_requested
 signal context_requested(screen_pos: Vector2)
 signal multi_toggle_requested
-## Shift-click -- see _Row.range_select_requested, the same gesture on a layer row.
+## Shift-click -- see LayerRow.range_select_requested, the same gesture on a layer row.
 signal range_select_requested
 ## Alt-click -- select every sibling of the same kind directly under this row's own layer, see
 ## LayersPanel._on_shape_alt_select / _on_line_alt_select.

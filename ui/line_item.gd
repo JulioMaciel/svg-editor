@@ -1,7 +1,7 @@
 class_name LineItem
 extends LayersLeaf
 ## One Line (.claude/docs/LINES.md) in the Layers panel, whatever its layout: the list's
-## `LayersPanel._LineRow` and the grid view's `LineTile` both extend this -- the Line twin of
+## `LayerLineRow` and the grid view's `LineTile` both extend this -- the Line twin of
 ## `ShapeItem` -- so `LayersPanel._make_line_item` fills and wires either one. A SEPARATE family from
 ## the shape items: line ids and face ids are different id spaces (both stores start at 1), so a shared
 ## item class would risk its context menu reading a Line's own id as a face id.

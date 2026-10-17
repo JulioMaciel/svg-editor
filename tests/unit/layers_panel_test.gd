@@ -56,8 +56,8 @@ func test_refresh_builds_rows_top_first() -> void:
 	var top := doc.layers.add("Top")
 	panel.refresh(doc, top)
 	assert_eq(panel._list.get_child_count(), 2)
-	var first: LayersPanel._Row = panel._list.get_child(0)
-	var second: LayersPanel._Row = panel._list.get_child(1)
+	var first: LayerRow = panel._list.get_child(0)
+	var second: LayerRow = panel._list.get_child(1)
 	assert_eq(first.layer_id, top)     # top of z-order shown first
 	assert_eq(second.layer_id, bottom)
 
@@ -70,8 +70,8 @@ func test_eye_click_emits_visibility_set() -> void:
 	panel.refresh(doc, id)
 	var got: Array = []
 	panel.visibility_set.connect(func(lid: int, on: bool) -> void: got.append([lid, on]))
-	var row: LayersPanel._Row = panel._list.get_child(0)
-	row.size = Vector2(200.0, LayersPanel._Row.ROW_H)
+	var row: LayerRow = panel._list.get_child(0)
+	row.size = Vector2(200.0, LayerRow.ROW_H)
 	row._gui_input(_click(Vector2(row._eye_x() + 2.0, 13.0)))
 	assert_eq(got, [[id, false]])   # was visible by default -> toggles off
 
@@ -87,21 +87,21 @@ func test_layer_row_eye_click_with_multi_select_emits_visibility_batch_set() -> 
 	var bottom := doc.layers.order()[0]
 	var top := doc.layers.add("Top")
 	panel.refresh(doc, top)
-	var row_top: LayersPanel._Row = panel._list.get_child(0)
-	row_top.size = Vector2(200.0, LayersPanel._Row.ROW_H)
-	row_top._gui_input(_ctrl_click(Vector2(LayersPanel._Row.NAME_X + 10.0, 13.0)))
+	var row_top: LayerRow = panel._list.get_child(0)
+	row_top.size = Vector2(200.0, LayerRow.ROW_H)
+	row_top._gui_input(_ctrl_click(Vector2(LayerRow.NAME_X + 10.0, 13.0)))
 	await _await_frames(1)
-	var row_bottom: LayersPanel._Row = panel._list.get_child(1)
-	row_bottom.size = Vector2(200.0, LayersPanel._Row.ROW_H)
-	row_bottom._gui_input(_ctrl_click(Vector2(LayersPanel._Row.NAME_X + 10.0, 13.0)))
+	var row_bottom: LayerRow = panel._list.get_child(1)
+	row_bottom.size = Vector2(200.0, LayerRow.ROW_H)
+	row_bottom._gui_input(_ctrl_click(Vector2(LayerRow.NAME_X + 10.0, 13.0)))
 	await _await_frames(1)
 	assert_eq(panel._selected_layer_ids.size(), 2)
 	var batch_got: Array = []
 	panel.visibility_batch_set.connect(func(ids: Array, on: bool) -> void: batch_got.append([ids, on]))
 	var single_got: Array = []
 	panel.visibility_set.connect(func(lid: int, on: bool) -> void: single_got.append([lid, on]))
-	var eye_row: LayersPanel._Row = panel._list.get_child(0)
-	eye_row.size = Vector2(200.0, LayersPanel._Row.ROW_H)
+	var eye_row: LayerRow = panel._list.get_child(0)
+	eye_row.size = Vector2(200.0, LayerRow.ROW_H)
 	eye_row._gui_input(_click(Vector2(eye_row._eye_x() + 2.0, 13.0)))
 	assert_empty(single_got)
 	assert_eq(batch_got.size(), 1)
@@ -118,8 +118,8 @@ func test_row_eye_hover_tooltip_hints_ctrl_click_and_right_click_elsewhere_falls
 	var doc := AssetDocument.new()
 	var id := doc.layers.order()[0]
 	panel.refresh(doc, id)
-	var row: LayersPanel._Row = panel._list.get_child(0)
-	row.size = Vector2(200.0, LayersPanel._Row.ROW_H)
+	var row: LayerRow = panel._list.get_child(0)
+	row.size = Vector2(200.0, LayerRow.ROW_H)
 	var tip := row._get_tooltip(Vector2(row._eye_x() + 2.0, 13.0))
 	assert_contains(tip, "Ctrl+click")  # the solo gesture is discoverable from the eye
 	assert_contains(tip, "preview alpha")  # ... next to the right-click one it always had
@@ -141,8 +141,8 @@ func test_layer_row_eye_ctrl_click_asks_for_a_solo_not_a_toggle() -> void:
 	var toggled: Array = []
 	panel.visibility_set.connect(func(lid: int, on: bool) -> void: toggled.append([lid, on]))
 	panel.visibility_batch_set.connect(func(ids: Array, on: bool) -> void: toggled.append([ids, on]))
-	var row: LayersPanel._Row = panel._list.get_child(0)
-	row.size = Vector2(200.0, LayersPanel._Row.ROW_H)
+	var row: LayerRow = panel._list.get_child(0)
+	row.size = Vector2(200.0, LayerRow.ROW_H)
 	row._gui_input(_ctrl_click(Vector2(row._eye_x() + 2.0, 13.0)))
 	assert_eq(solo_got, [[[top], [], []]])
 	assert_empty(toggled)
@@ -159,20 +159,20 @@ func test_layer_row_eye_ctrl_click_keeps_every_selected_layer() -> void:
 	var mid := doc.layers.add("Mid")
 	var top := doc.layers.add("Top")
 	panel.refresh(doc, top)
-	var row_top: LayersPanel._Row = panel._list.get_child(0)
-	row_top.size = Vector2(200.0, LayersPanel._Row.ROW_H)
-	row_top._gui_input(_ctrl_click(Vector2(LayersPanel._Row.NAME_X + 10.0, 13.0)))
+	var row_top: LayerRow = panel._list.get_child(0)
+	row_top.size = Vector2(200.0, LayerRow.ROW_H)
+	row_top._gui_input(_ctrl_click(Vector2(LayerRow.NAME_X + 10.0, 13.0)))
 	await _await_frames(1)
-	var row_bottom: LayersPanel._Row = panel._list.get_child(2)
-	row_bottom.size = Vector2(200.0, LayersPanel._Row.ROW_H)
-	row_bottom._gui_input(_ctrl_click(Vector2(LayersPanel._Row.NAME_X + 10.0, 13.0)))
+	var row_bottom: LayerRow = panel._list.get_child(2)
+	row_bottom.size = Vector2(200.0, LayerRow.ROW_H)
+	row_bottom._gui_input(_ctrl_click(Vector2(LayerRow.NAME_X + 10.0, 13.0)))
 	await _await_frames(1)
 	assert_eq(panel._selected_layer_ids.size(), 2)
 	var solo_got: Array = []
 	panel.visibility_solo_requested.connect(func(layers: Array[int], _shapes: Array[int], _lines: Array[int]) -> void:
 		solo_got.append(layers))
-	var eye_row: LayersPanel._Row = panel._list.get_child(2)
-	eye_row.size = Vector2(200.0, LayersPanel._Row.ROW_H)
+	var eye_row: LayerRow = panel._list.get_child(2)
+	eye_row.size = Vector2(200.0, LayerRow.ROW_H)
 	eye_row._gui_input(_ctrl_click(Vector2(eye_row._eye_x() + 2.0, 13.0)))
 	assert_eq(solo_got, [[bottom, top]])  # the clicked one first, the unselected middle layer left out
 	assert_false(solo_got[0].has(mid))
@@ -186,8 +186,8 @@ func test_lock_click_emits_lock_set() -> void:
 	panel.refresh(doc, id)
 	var got: Array = []
 	panel.lock_set.connect(func(lid: int, on: bool) -> void: got.append([lid, on]))
-	var row: LayersPanel._Row = panel._list.get_child(0)
-	row.size = Vector2(200.0, LayersPanel._Row.ROW_H)
+	var row: LayerRow = panel._list.get_child(0)
+	row.size = Vector2(200.0, LayerRow.ROW_H)
 	row._gui_input(_click(Vector2(row._lock_x() + 2.0, 13.0)))
 	assert_eq(got, [[id, true]])    # was unlocked by default -> toggles on
 
@@ -195,48 +195,48 @@ func test_lock_click_emits_lock_set() -> void:
 ## Delete moved to the right-click "Delete Layer" context-menu item (2026-08-07) -- a layer row no
 ## longer has its own hover-only trash glyph (unlike a shape row, which never did either).
 func test_layer_row_has_no_trash_glyph() -> void:
-	var row := LayersPanel._Row.new()
+	var row := LayerRow.new()
 	assert_false(row._show_trash())
 
 
 ## Eye/lock no longer reserve the old trash glyph's width now that it's gone (2026-08-07) -- they
 ## sit flush against the row's right edge instead of leaving a dead gap.
 func test_layer_row_eye_and_lock_sit_flush_with_right_edge() -> void:
-	var row := LayersPanel._Row.new()
-	row.size = Vector2(200.0, LayersPanel._Row.ROW_H)
-	assert_eq(row._lock_x(), 200.0 - LayersPanel._Row.TRASH_MARGIN - LayersPanel._Row.ICON_W)
-	assert_eq(row._eye_x(), 200.0 - LayersPanel._Row.TRASH_MARGIN - LayersPanel._Row.ICON_W * 2.0)
+	var row := LayerRow.new()
+	row.size = Vector2(200.0, LayerRow.ROW_H)
+	assert_eq(row._lock_x(), 200.0 - LayerRow.TRASH_MARGIN - LayerRow.ICON_W)
+	assert_eq(row._eye_x(), 200.0 - LayerRow.TRASH_MARGIN - LayerRow.ICON_W * 2.0)
 
 
 ## The color-tag dot moved to its own slot left of the eye icon (no longer sharing/hover-gated
 ## against the now-gone trash glyph's spot) -- it doesn't overlap the eye icon's rect.
 func test_layer_row_color_tag_dot_sits_left_of_eye_icon() -> void:
-	var row := LayersPanel._Row.new()
-	row.size = Vector2(200.0, LayersPanel._Row.ROW_H)
+	var row := LayerRow.new()
+	row.size = Vector2(200.0, LayerRow.ROW_H)
 	assert_lt(row._dot_cx(), row._eye_x())
 
 
 ## A row's hover tooltip just repeated the already-visible name -- removed as noise (2026-08-07).
 ## _draw_content is a plain method (not a real engine _draw() callback), so it's callable directly.
 func test_layer_row_draw_content_clears_tooltip() -> void:
-	var row := LayersPanel._Row.new()
-	row.size = Vector2(200.0, LayersPanel._Row.ROW_H)
+	var row := LayerRow.new()
+	row.size = Vector2(200.0, LayerRow.ROW_H)
 	row.tooltip_text = "Some Name"
 	row._draw_content(13.0)
 	assert_eq(row.tooltip_text, "")
 
 
 func test_shape_row_draw_content_clears_tooltip() -> void:
-	var row := LayersPanel._ShapeRow.new()
-	row.size = Vector2(200.0, LayersPanel._ShapeRow.ROW_H)
+	var row := LayerShapeRow.new()
+	row.size = Vector2(200.0, LayerShapeRow.ROW_H)
 	row.tooltip_text = "Some Name"
 	row._draw_content(13.0)
 	assert_eq(row.tooltip_text, "")
 
 
 func test_shape_row_tint_target_sets_explanatory_tooltip() -> void:
-	var row := LayersPanel._ShapeRow.new()
-	row.size = Vector2(200.0, LayersPanel._ShapeRow.ROW_H)
+	var row := LayerShapeRow.new()
+	row.size = Vector2(200.0, LayerShapeRow.ROW_H)
 	row.setup(0, 1, "skin", false, false, true)
 	row._draw_content(13.0)
 	assert_contains(row.tooltip_text, "Tint target")
@@ -245,16 +245,16 @@ func test_shape_row_tint_target_sets_explanatory_tooltip() -> void:
 ## --- Component/Instance row badges (.claude/docs/COMPONENTS.md) ----------------------------------
 
 func test_layer_row_component_badge_sets_explanatory_tooltip() -> void:
-	var row := LayersPanel._Row.new()
-	row.size = Vector2(200.0, LayersPanel._Row.ROW_H)
+	var row := LayerRow.new()
+	row.size = Vector2(200.0, LayerRow.ROW_H)
 	row.setup(0, "eye", true, false, false, Color(0, 0, 0, 0), false, false, true, false, false)
 	row._draw_content(13.0)
 	assert_eq(row.tooltip_text, "Component")
 
 
 func test_layer_row_instance_badge_tooltip_reflects_lock_state() -> void:
-	var row := LayersPanel._Row.new()
-	row.size = Vector2(200.0, LayersPanel._Row.ROW_H)
+	var row := LayerRow.new()
+	row.size = Vector2(200.0, LayerRow.ROW_H)
 	row.setup(0, "eye instance", true, false, false, Color(0, 0, 0, 0), false, false, false, true, false)
 	row._draw_content(13.0)
 	assert_contains(row.tooltip_text, "locked")
@@ -264,8 +264,8 @@ func test_layer_row_instance_badge_tooltip_reflects_lock_state() -> void:
 
 
 func test_layer_row_plain_layer_has_no_badge_tooltip() -> void:
-	var row := LayersPanel._Row.new()
-	row.size = Vector2(200.0, LayersPanel._Row.ROW_H)
+	var row := LayerRow.new()
+	row.size = Vector2(200.0, LayerRow.ROW_H)
 	row.setup(0, "plain", true, false, false)
 	row._draw_content(13.0)
 	assert_eq(row.tooltip_text, "")
@@ -274,8 +274,8 @@ func test_layer_row_plain_layer_has_no_badge_tooltip() -> void:
 ## --- Side tag row badge (LayerData.side / FaceData.side) ------------------------------------------
 
 func test_layer_row_side_tag_sets_explanatory_tooltip() -> void:
-	var row := LayersPanel._Row.new()
-	row.size = Vector2(200.0, LayersPanel._Row.ROW_H)
+	var row := LayerRow.new()
+	row.size = Vector2(200.0, LayerRow.ROW_H)
 	row.setup(0, "eye", true, false, false, Color(0, 0, 0, 0), false, false, false, false, false, "left")
 	row._draw_content(13.0)
 	assert_eq(row.tooltip_text, "Left")
@@ -286,16 +286,16 @@ func test_layer_row_side_tag_sets_explanatory_tooltip() -> void:
 
 ## A Component/Instance badge and a side tag can both be set -- the tooltip carries both.
 func test_layer_row_side_tag_combines_with_component_badge_tooltip() -> void:
-	var row := LayersPanel._Row.new()
-	row.size = Vector2(200.0, LayersPanel._Row.ROW_H)
+	var row := LayerRow.new()
+	row.size = Vector2(200.0, LayerRow.ROW_H)
 	row.setup(0, "eye", true, false, false, Color(0, 0, 0, 0), false, false, true, false, false, "left")
 	row._draw_content(13.0)
 	assert_eq(row.tooltip_text, "Component -- Left")
 
 
 func test_shape_row_side_tag_sets_explanatory_tooltip() -> void:
-	var row := LayersPanel._ShapeRow.new()
-	row.size = Vector2(200.0, LayersPanel._ShapeRow.ROW_H)
+	var row := LayerShapeRow.new()
+	row.size = Vector2(200.0, LayerShapeRow.ROW_H)
 	row.setup(0, 1, "pupil", false, false, false, "right")
 	row._draw_content(13.0)
 	assert_eq(row.tooltip_text, "Right")
@@ -308,8 +308,8 @@ func test_delete_layer_context_item_emits_delete_requested() -> void:
 	var id := doc.layers.order()[0]
 	doc.layers.add("Top")  # a second layer so deleting the first isn't the last-layer guard
 	panel.refresh(doc, id)
-	var row: LayersPanel._Row = panel._list.get_child(1)  # bottom shown last (top-first list)
-	row.size = Vector2(200.0, LayersPanel._Row.ROW_H)
+	var row: LayerRow = panel._list.get_child(1)  # bottom shown last (top-first list)
+	row.size = Vector2(200.0, LayerRow.ROW_H)
 	row._gui_input(_right_click(Vector2(60.0, 13.0)))
 	var got: Array[int] = []
 	panel.delete_requested.connect(func(lid: int) -> void: got.append(lid))
@@ -323,8 +323,8 @@ func test_delete_layer_disabled_when_it_is_the_only_layer() -> void:
 	var doc := AssetDocument.new()
 	var id := doc.layers.order()[0]
 	panel.refresh(doc, id)
-	var row: LayersPanel._Row = panel._list.get_child(0)
-	row.size = Vector2(200.0, LayersPanel._Row.ROW_H)
+	var row: LayerRow = panel._list.get_child(0)
+	row.size = Vector2(200.0, LayerRow.ROW_H)
 	row._gui_input(_right_click(Vector2(60.0, 13.0)))
 	assert_true(panel._popup.is_item_disabled(panel._popup.get_item_index(LayersPanel._MenuId.DELETE)))
 
@@ -336,8 +336,8 @@ func test_delete_layer_enabled_when_a_second_layer_exists() -> void:
 	var id := doc.layers.order()[0]
 	doc.layers.add("Top")
 	panel.refresh(doc, id)
-	var row: LayersPanel._Row = panel._list.get_child(1)
-	row.size = Vector2(200.0, LayersPanel._Row.ROW_H)
+	var row: LayerRow = panel._list.get_child(1)
+	row.size = Vector2(200.0, LayerRow.ROW_H)
 	row._gui_input(_right_click(Vector2(60.0, 13.0)))
 	assert_false(panel._popup.is_item_disabled(panel._popup.get_item_index(LayersPanel._MenuId.DELETE)))
 
@@ -352,8 +352,8 @@ func test_delete_layer_disabled_when_only_layer_has_a_sub_layer() -> void:
 	var id := doc.layers.order()[0]
 	doc.layers.add_sub_layer(id)
 	panel.refresh(doc, id)
-	var row: LayersPanel._Row = panel._list.get_child(0)
-	row.size = Vector2(200.0, LayersPanel._Row.ROW_H)
+	var row: LayerRow = panel._list.get_child(0)
+	row.size = Vector2(200.0, LayerRow.ROW_H)
 	row._gui_input(_right_click(Vector2(60.0, 13.0)))
 	assert_true(panel._popup.is_item_disabled(panel._popup.get_item_index(LayersPanel._MenuId.DELETE)))
 
@@ -366,8 +366,8 @@ func test_add_sublayer_context_item_only_on_top_level_row() -> void:
 	var doc := AssetDocument.new()
 	var id := doc.layers.order()[0]
 	panel.refresh(doc, id)
-	var row: LayersPanel._Row = panel._list.get_child(0)
-	row.size = Vector2(200.0, LayersPanel._Row.ROW_H)
+	var row: LayerRow = panel._list.get_child(0)
+	row.size = Vector2(200.0, LayerRow.ROW_H)
 	row._gui_input(_right_click(Vector2(60.0, 13.0)))
 	assert_true(panel._popup.get_item_index(LayersPanel._MenuId.ADD_SUBLAYER) != -1)
 
@@ -381,12 +381,12 @@ func test_add_sublayer_context_item_absent_on_sub_layer_row() -> void:
 	var id := doc.layers.order()[0]
 	doc.layers.add_sub_layer(id)
 	panel.refresh(doc, id)
-	var row: LayersPanel._Row = panel._list.get_child(0)
-	row.size = Vector2(200.0, LayersPanel._Row.ROW_H)
-	row._gui_input(_click(Vector2(LayersPanel._Row.CHEVRON_X, 13.0)))  # expand to reveal the sub-layer row
+	var row: LayerRow = panel._list.get_child(0)
+	row.size = Vector2(200.0, LayerRow.ROW_H)
+	row._gui_input(_click(Vector2(LayerRow.CHEVRON_X, 13.0)))  # expand to reveal the sub-layer row
 	await _await_frames(1)
-	var sub_row: LayersPanel._Row = panel._list.get_child(1)
-	sub_row.size = Vector2(200.0, LayersPanel._Row.ROW_H)
+	var sub_row: LayerRow = panel._list.get_child(1)
+	sub_row.size = Vector2(200.0, LayerRow.ROW_H)
 	sub_row._gui_input(_right_click(Vector2(60.0, 13.0)))
 	assert_eq(panel._popup.get_item_index(LayersPanel._MenuId.ADD_SUBLAYER), -1)
 
@@ -397,8 +397,8 @@ func test_add_sublayer_context_item_emits_add_sub_layer_requested() -> void:
 	var doc := AssetDocument.new()
 	var id := doc.layers.order()[0]
 	panel.refresh(doc, id)
-	var row: LayersPanel._Row = panel._list.get_child(0)
-	row.size = Vector2(200.0, LayersPanel._Row.ROW_H)
+	var row: LayerRow = panel._list.get_child(0)
+	row.size = Vector2(200.0, LayerRow.ROW_H)
 	row._gui_input(_right_click(Vector2(60.0, 13.0)))
 	var got: Array[int] = []
 	panel.add_sub_layer_requested.connect(func(pid: int) -> void: got.append(pid))
@@ -416,8 +416,8 @@ func test_move_item_is_labelled_move() -> void:
 	var a := doc.layers.order()[0]
 	doc.layers.add("B")
 	panel.refresh(doc, a)
-	var row: LayersPanel._Row = panel._list.get_child(0)
-	row.size = Vector2(200.0, LayersPanel._Row.ROW_H)
+	var row: LayerRow = panel._list.get_child(0)
+	row.size = Vector2(200.0, LayerRow.ROW_H)
 	row._gui_input(_right_click(Vector2(60.0, 13.0)))
 	var idx := panel._popup.get_item_index(LayersPanel._MenuId.MOVE_TO_PARENT)
 	assert_eq(panel._popup.get_item_text(idx), "Move")
@@ -476,8 +476,8 @@ func test_move_item_disabled_when_only_one_layer() -> void:
 	var doc := AssetDocument.new()
 	var id := doc.layers.order()[0]
 	panel.refresh(doc, id)
-	var row: LayersPanel._Row = panel._list.get_child(0)
-	row.size = Vector2(200.0, LayersPanel._Row.ROW_H)
+	var row: LayerRow = panel._list.get_child(0)
+	row.size = Vector2(200.0, LayerRow.ROW_H)
 	row._gui_input(_right_click(Vector2(60.0, 13.0)))
 	var idx := panel._popup.get_item_index(LayersPanel._MenuId.MOVE_TO_PARENT)
 	assert_true(idx != -1)
@@ -491,8 +491,8 @@ func test_move_item_enabled_with_another_top_level_layer() -> void:
 	var a := doc.layers.order()[0]
 	doc.layers.add("B")
 	panel.refresh(doc, a)
-	var row: LayersPanel._Row = panel._list.get_child(0)
-	row.size = Vector2(200.0, LayersPanel._Row.ROW_H)
+	var row: LayerRow = panel._list.get_child(0)
+	row.size = Vector2(200.0, LayerRow.ROW_H)
 	row._gui_input(_right_click(Vector2(60.0, 13.0)))
 	var idx := panel._popup.get_item_index(LayersPanel._MenuId.MOVE_TO_PARENT)
 	assert_false(panel._popup.is_item_disabled(idx))
@@ -509,7 +509,7 @@ func test_move_item_disabled_when_row_has_children() -> void:
 	doc.layers.add("B")
 	panel.refresh(doc, a)
 	var row := _find_row(panel, a)
-	row.size = Vector2(200.0, LayersPanel._Row.ROW_H)
+	row.size = Vector2(200.0, LayerRow.ROW_H)
 	row._gui_input(_right_click(Vector2(60.0, 13.0)))
 	var idx := panel._popup.get_item_index(LayersPanel._MenuId.MOVE_TO_PARENT)
 	assert_true(panel._popup.is_item_disabled(idx))
@@ -526,11 +526,11 @@ func test_move_submenu_grays_out_current_parent_only() -> void:
 	var c := doc.layers.add("C")
 	panel.refresh(doc, a)
 	var row := _find_row(panel, a)
-	row.size = Vector2(200.0, LayersPanel._Row.ROW_H)
-	row._gui_input(_click(Vector2(LayersPanel._Row.CHEVRON_X, 13.0)))  # expand to reveal the sub-layer row
+	row.size = Vector2(200.0, LayerRow.ROW_H)
+	row._gui_input(_click(Vector2(LayerRow.CHEVRON_X, 13.0)))  # expand to reveal the sub-layer row
 	await _await_frames(1)
 	var sub_row := _find_row(panel, sub)
-	sub_row.size = Vector2(200.0, LayersPanel._Row.ROW_H)
+	sub_row.size = Vector2(200.0, LayerRow.ROW_H)
 	sub_row._gui_input(_right_click(Vector2(60.0, 13.0)))
 	var idx := panel._popup.get_item_index(LayersPanel._MenuId.MOVE_TO_PARENT)
 	assert_false(panel._popup.is_item_disabled(idx))  # C is a real destination
@@ -547,7 +547,7 @@ func test_move_submenu_pick_emits_layer_move_to_parent_requested() -> void:
 	var b := doc.layers.add("B")
 	panel.refresh(doc, a)
 	var row := _find_row(panel, a)
-	row.size = Vector2(200.0, LayersPanel._Row.ROW_H)
+	row.size = Vector2(200.0, LayerRow.ROW_H)
 	row._gui_input(_right_click(Vector2(60.0, 13.0)))
 	var got: Array = []
 	panel.layer_move_to_parent_requested.connect(func(lid: int, pid: int) -> void: got.append([lid, pid]))
@@ -565,11 +565,11 @@ func test_move_to_root_pick_emits_minus_one_for_a_sub_layer() -> void:
 	doc.layers.add("C")
 	panel.refresh(doc, a)
 	var row := _find_row(panel, a)
-	row.size = Vector2(200.0, LayersPanel._Row.ROW_H)
-	row._gui_input(_click(Vector2(LayersPanel._Row.CHEVRON_X, 13.0)))  # expand to reveal the sub-layer row
+	row.size = Vector2(200.0, LayerRow.ROW_H)
+	row._gui_input(_click(Vector2(LayerRow.CHEVRON_X, 13.0)))  # expand to reveal the sub-layer row
 	await _await_frames(1)
 	var sub_row := _find_row(panel, sub)
-	sub_row.size = Vector2(200.0, LayersPanel._Row.ROW_H)
+	sub_row.size = Vector2(200.0, LayerRow.ROW_H)
 	sub_row._gui_input(_right_click(Vector2(60.0, 13.0)))
 	var got: Array = []
 	panel.layer_move_to_parent_requested.connect(func(lid: int, pid: int) -> void: got.append([lid, pid]))
@@ -606,8 +606,8 @@ func test_make_component_item_appears_for_eligible_layer() -> void:
 	var doc := AssetDocument.new()
 	var id := doc.layers.order()[0]
 	panel.refresh(doc, id)
-	var row: LayersPanel._Row = panel._list.get_child(0)
-	row.size = Vector2(200.0, LayersPanel._Row.ROW_H)
+	var row: LayerRow = panel._list.get_child(0)
+	row.size = Vector2(200.0, LayerRow.ROW_H)
 	row._gui_input(_right_click(Vector2(60.0, 13.0)))
 	assert_true(panel._popup.get_item_index(LayersPanel._MenuId.MAKE_COMPONENT) != -1)
 	assert_eq(panel._popup.get_item_index(LayersPanel._MenuId.ADD_INSTANCE), -1)
@@ -619,8 +619,8 @@ func test_make_component_action_emits_component_master_requested_true() -> void:
 	var doc := AssetDocument.new()
 	var id := doc.layers.order()[0]
 	panel.refresh(doc, id)
-	var row: LayersPanel._Row = panel._list.get_child(0)
-	row.size = Vector2(200.0, LayersPanel._Row.ROW_H)
+	var row: LayerRow = panel._list.get_child(0)
+	row.size = Vector2(200.0, LayerRow.ROW_H)
 	row._gui_input(_right_click(Vector2(60.0, 13.0)))
 	var got: Array = []
 	panel.component_master_requested.connect(func(lid: int, value: bool) -> void: got.append([lid, value]))
@@ -635,8 +635,8 @@ func test_master_row_shows_add_instance_and_remove_component() -> void:
 	var id := doc.layers.order()[0]
 	ComponentOps.set_component_master(doc, id, true)
 	panel.refresh(doc, id)
-	var row: LayersPanel._Row = panel._list.get_child(0)
-	row.size = Vector2(200.0, LayersPanel._Row.ROW_H)
+	var row: LayerRow = panel._list.get_child(0)
+	row.size = Vector2(200.0, LayerRow.ROW_H)
 	row._gui_input(_right_click(Vector2(60.0, 13.0)))
 	assert_true(panel._popup.get_item_index(LayersPanel._MenuId.ADD_INSTANCE) != -1)
 	assert_true(panel._popup.get_item_index(LayersPanel._MenuId.REMOVE_COMPONENT) != -1)
@@ -653,7 +653,7 @@ func test_master_row_remove_component_disabled_while_instances_exist() -> void:
 	ComponentOps.add_instance(doc, id)
 	panel.refresh(doc, id)
 	var row := _find_row(panel, id)  # the instance's own row now sits above it in z-order, see _find_row
-	row.size = Vector2(200.0, LayersPanel._Row.ROW_H)
+	row.size = Vector2(200.0, LayerRow.ROW_H)
 	row._gui_input(_right_click(Vector2(60.0, 13.0)))
 	assert_true(panel._popup.is_item_disabled(panel._popup.get_item_index(LayersPanel._MenuId.REMOVE_COMPONENT)))
 
@@ -665,8 +665,8 @@ func test_add_instance_action_emits_add_instance_requested() -> void:
 	var id := doc.layers.order()[0]
 	ComponentOps.set_component_master(doc, id, true)
 	panel.refresh(doc, id)
-	var row: LayersPanel._Row = panel._list.get_child(0)
-	row.size = Vector2(200.0, LayersPanel._Row.ROW_H)
+	var row: LayerRow = panel._list.get_child(0)
+	row.size = Vector2(200.0, LayerRow.ROW_H)
 	row._gui_input(_right_click(Vector2(60.0, 13.0)))
 	var got: Array[int] = []
 	panel.add_instance_requested.connect(func(lid: int) -> void: got.append(lid))
@@ -684,7 +684,7 @@ func test_instance_root_row_shows_swap_lock_and_detach_items() -> void:
 	var inst := ComponentOps.add_instance(doc, master)
 	panel.refresh(doc, master)
 	var row := _find_row(panel, inst)
-	row.size = Vector2(200.0, LayersPanel._Row.ROW_H)
+	row.size = Vector2(200.0, LayerRow.ROW_H)
 	row._gui_input(_right_click(Vector2(60.0, 13.0)))
 	assert_true(panel._popup.get_item_index(LayersPanel._MenuId.SWAP_HORIZONTAL) != -1)
 	assert_true(panel._popup.get_item_index(LayersPanel._MenuId.ALLOW_OVERRIDES) != -1)
@@ -703,7 +703,7 @@ func test_swap_horizontal_action_emits_instance_swap_horizontal_requested() -> v
 	var inst := ComponentOps.add_instance(doc, master)
 	panel.refresh(doc, master)
 	var row := _find_row(panel, inst)
-	row.size = Vector2(200.0, LayersPanel._Row.ROW_H)
+	row.size = Vector2(200.0, LayerRow.ROW_H)
 	row._gui_input(_right_click(Vector2(60.0, 13.0)))
 	var got: Array[int] = []
 	panel.instance_swap_horizontal_requested.connect(func(lid: int) -> void: got.append(lid))
@@ -722,7 +722,7 @@ func test_instance_root_row_shows_lock_colors_once_unlocked() -> void:
 	ComponentOps.set_instance_unlocked(doc, inst, true)
 	panel.refresh(doc, master)
 	var row := _find_row(panel, inst)
-	row.size = Vector2(200.0, LayersPanel._Row.ROW_H)
+	row.size = Vector2(200.0, LayerRow.ROW_H)
 	row._gui_input(_right_click(Vector2(60.0, 13.0)))
 	assert_true(panel._popup.get_item_index(LayersPanel._MenuId.LOCK_COLORS) != -1)
 	assert_eq(panel._popup.get_item_index(LayersPanel._MenuId.ALLOW_OVERRIDES), -1)
@@ -738,7 +738,7 @@ func test_detach_instance_action_emits_detach_instance_requested() -> void:
 	var inst := ComponentOps.add_instance(doc, master)
 	panel.refresh(doc, master)
 	var row := _find_row(panel, inst)
-	row.size = Vector2(200.0, LayersPanel._Row.ROW_H)
+	row.size = Vector2(200.0, LayerRow.ROW_H)
 	row._gui_input(_right_click(Vector2(60.0, 13.0)))
 	var got: Array[int] = []
 	panel.detach_instance_requested.connect(func(lid: int) -> void: got.append(lid))
@@ -749,9 +749,9 @@ func test_detach_instance_action_emits_detach_instance_requested() -> void:
 ## Finds `layer_id`'s own row among the panel's currently-built children -- an instance root lands
 ## at whatever z-order slot add_instance placed it at, not always index 0, unlike the fixed-index
 ## helpers the rest of this file uses for a document with exactly one plain layer.
-func _find_row(panel: LayersPanel, layer_id: int) -> LayersPanel._Row:
+func _find_row(panel: LayersPanel, layer_id: int) -> LayerRow:
 	for child in panel._list.get_children():
-		if child is LayersPanel._Row and (child as LayersPanel._Row).layer_id == layer_id:
+		if child is LayerRow and (child as LayerRow).layer_id == layer_id:
 			return child
 	return null
 
@@ -766,7 +766,7 @@ func test_layer_with_sub_layer_shows_chevron_collapsed_by_default() -> void:
 	doc.layers.add_sub_layer(id)
 	panel.refresh(doc, id)
 	assert_eq(panel._list.get_child_count(), 1)
-	var row: LayersPanel._Row = panel._list.get_child(0)
+	var row: LayerRow = panel._list.get_child(0)
 	assert_true(row._has_shapes)  # "has expandable content" -- true here purely from the sub-layer, no shapes
 
 
@@ -778,12 +778,12 @@ func test_expanding_layer_reveals_nested_sub_layer_row() -> void:
 	var id := doc.layers.order()[0]
 	var sub := doc.layers.add_sub_layer(id, "Detail")
 	panel.refresh(doc, id)
-	var row: LayersPanel._Row = panel._list.get_child(0)
-	row.size = Vector2(200.0, LayersPanel._Row.ROW_H)
-	row._gui_input(_click(Vector2(LayersPanel._Row.CHEVRON_X, 13.0)))
+	var row: LayerRow = panel._list.get_child(0)
+	row.size = Vector2(200.0, LayerRow.ROW_H)
+	row._gui_input(_click(Vector2(LayerRow.CHEVRON_X, 13.0)))
 	await _await_frames(1)
 	assert_eq(panel._list.get_child_count(), 2)
-	var sub_row: LayersPanel._Row = panel._list.get_child(1)
+	var sub_row: LayerRow = panel._list.get_child(1)
 	assert_eq(sub_row.layer_id, sub)
 	assert_eq(sub_row._name, "Detail")
 	assert_gt(sub_row._indent, 0.0)
@@ -799,16 +799,16 @@ func test_expanding_sub_layer_reveals_its_own_shape_row() -> void:
 	var sub := doc.layers.add_sub_layer(id)
 	TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, sub, Color.RED)
 	panel.refresh(doc, id)
-	var row: LayersPanel._Row = panel._list.get_child(0)
-	row.size = Vector2(200.0, LayersPanel._Row.ROW_H)
-	row._gui_input(_click(Vector2(LayersPanel._Row.CHEVRON_X, 13.0)))  # expand parent
+	var row: LayerRow = panel._list.get_child(0)
+	row.size = Vector2(200.0, LayerRow.ROW_H)
+	row._gui_input(_click(Vector2(LayerRow.CHEVRON_X, 13.0)))  # expand parent
 	await _await_frames(1)
-	var sub_row: LayersPanel._Row = panel._list.get_child(1)
-	sub_row.size = Vector2(200.0, LayersPanel._Row.ROW_H)
-	sub_row._gui_input(_click(Vector2(LayersPanel._Row.CHEVRON_X + sub_row._indent, 13.0)))  # expand sub-layer
+	var sub_row: LayerRow = panel._list.get_child(1)
+	sub_row.size = Vector2(200.0, LayerRow.ROW_H)
+	sub_row._gui_input(_click(Vector2(LayerRow.CHEVRON_X + sub_row._indent, 13.0)))  # expand sub-layer
 	await _await_frames(1)
 	assert_eq(panel._list.get_child_count(), 3)
-	var shape_row: LayersPanel._ShapeRow = panel._list.get_child(2)
+	var shape_row: LayerShapeRow = panel._list.get_child(2)
 	assert_eq(shape_row.layer_id, sub)
 	assert_gt(shape_row._indent, 0.0)  # nested past a bare top-level shape row's indent-0
 
@@ -821,9 +821,9 @@ func test_name_click_emits_select_requested() -> void:
 	panel.refresh(doc, id)
 	var got: Array[int] = []
 	panel.select_requested.connect(func(lid: int) -> void: got.append(lid))
-	var row: LayersPanel._Row = panel._list.get_child(0)
-	row.size = Vector2(200.0, LayersPanel._Row.ROW_H)
-	row._gui_input(_click(Vector2(LayersPanel._Row.NAME_X + 10.0, 13.0)))
+	var row: LayerRow = panel._list.get_child(0)
+	row.size = Vector2(200.0, LayerRow.ROW_H)
+	row._gui_input(_click(Vector2(LayerRow.NAME_X + 10.0, 13.0)))
 	assert_eq(got, [id])
 
 
@@ -835,7 +835,7 @@ func test_rename_commit_emits_rename_requested() -> void:
 	panel.refresh(doc, id)
 	var got: Array = []
 	panel.rename_requested.connect(func(lid: int, name: String) -> void: got.append([lid, name]))
-	var row: LayersPanel._Row = panel._list.get_child(0)
+	var row: LayerRow = panel._list.get_child(0)
 	row.begin_rename()
 	row._on_rename_submitted("Outline")
 	assert_eq(got, [[id, "Outline"]])
@@ -849,7 +849,7 @@ func test_rename_esc_cancels_without_emitting() -> void:
 	panel.refresh(doc, id)
 	var emitted := false
 	panel.rename_requested.connect(func(_lid: int, _name: String) -> void: emitted = true)
-	var row: LayersPanel._Row = panel._list.get_child(0)
+	var row: LayerRow = panel._list.get_child(0)
 	row.begin_rename()
 	var esc := InputEventKey.new()
 	esc.keycode = KEY_ESCAPE
@@ -871,8 +871,8 @@ func test_drop_before_top_layer_emits_top_store_index() -> void:
 	panel.refresh(doc, c)
 	var got: Array = []
 	panel.reorder_requested.connect(func(lid: int, to_index: int) -> void: got.append([lid, to_index]))
-	var top_row: LayersPanel._Row = panel._list.get_child(0)   # row for c
-	top_row.size = Vector2(200.0, LayersPanel._Row.ROW_H)
+	var top_row: LayerRow = panel._list.get_child(0)   # row for c
+	top_row.size = Vector2(200.0, LayerRow.ROW_H)
 	# drop "a" onto the top row, in its upper half -> a becomes the new topmost (store index 2)
 	top_row._drop_data(Vector2(10.0, 2.0), {"layer_row_id": a})
 	assert_eq(got, [[a, 2]])
@@ -889,8 +889,8 @@ func test_drop_after_middle_layer_emits_matching_store_index() -> void:
 	panel.refresh(doc, c)
 	var got: Array = []
 	panel.reorder_requested.connect(func(lid: int, to_index: int) -> void: got.append([lid, to_index]))
-	var mid_row: LayersPanel._Row = panel._list.get_child(1)   # row for b
-	mid_row.size = Vector2(200.0, LayersPanel._Row.ROW_H)
+	var mid_row: LayerRow = panel._list.get_child(1)   # row for b
+	mid_row.size = Vector2(200.0, LayerRow.ROW_H)
 	# drop "c" onto the middle row, in its lower half -> c ends up just under b (store index 1)
 	mid_row._drop_data(Vector2(10.0, 24.0), {"layer_row_id": c})
 	assert_eq(got, [[c, 1]])
@@ -902,8 +902,8 @@ func test_row_right_click_emits_context_requested() -> void:
 	var doc := AssetDocument.new()
 	var id := doc.layers.order()[0]
 	panel.refresh(doc, id)
-	var row: LayersPanel._Row = panel._list.get_child(0)
-	row.size = Vector2(200.0, LayersPanel._Row.ROW_H)
+	var row: LayerRow = panel._list.get_child(0)
+	row.size = Vector2(200.0, LayerRow.ROW_H)
 	row._gui_input(_right_click(Vector2(60.0, 13.0)))
 	assert_eq(panel._ctx_row, row)
 
@@ -916,8 +916,8 @@ func test_row_eye_right_click_emits_layer_preview_alpha_requested_not_context() 
 	var doc := AssetDocument.new()
 	var id := doc.layers.order()[0]
 	panel.refresh(doc, id)
-	var row: LayersPanel._Row = panel._list.get_child(0)
-	row.size = Vector2(200.0, LayersPanel._Row.ROW_H)
+	var row: LayerRow = panel._list.get_child(0)
+	row.size = Vector2(200.0, LayerRow.ROW_H)
 	var got: Array = []
 	panel.layer_preview_alpha_requested.connect(func(ids: Array[int], at: Vector2) -> void: got.append(ids))
 	row._gui_input(_right_click(Vector2(row._eye_x() + 2.0, 13.0)))
@@ -934,18 +934,18 @@ func test_layer_eye_right_click_with_multi_select_targets_every_selected_layer()
 	var bottom := doc.layers.order()[0]
 	var top := doc.layers.add("Top")
 	panel.refresh(doc, top)
-	var row_top: LayersPanel._Row = panel._list.get_child(0)
-	row_top.size = Vector2(200.0, LayersPanel._Row.ROW_H)
-	row_top._gui_input(_ctrl_click(Vector2(LayersPanel._Row.NAME_X + 10.0, 13.0)))
+	var row_top: LayerRow = panel._list.get_child(0)
+	row_top.size = Vector2(200.0, LayerRow.ROW_H)
+	row_top._gui_input(_ctrl_click(Vector2(LayerRow.NAME_X + 10.0, 13.0)))
 	await _await_frames(1)
-	var row_bottom: LayersPanel._Row = panel._list.get_child(1)
-	row_bottom.size = Vector2(200.0, LayersPanel._Row.ROW_H)
-	row_bottom._gui_input(_ctrl_click(Vector2(LayersPanel._Row.NAME_X + 10.0, 13.0)))
+	var row_bottom: LayerRow = panel._list.get_child(1)
+	row_bottom.size = Vector2(200.0, LayerRow.ROW_H)
+	row_bottom._gui_input(_ctrl_click(Vector2(LayerRow.NAME_X + 10.0, 13.0)))
 	await _await_frames(1)
 	var got: Array = []
 	panel.layer_preview_alpha_requested.connect(func(ids: Array[int], at: Vector2) -> void: got.append(ids))
 	row_bottom = panel._list.get_child(1)
-	row_bottom.size = Vector2(200.0, LayersPanel._Row.ROW_H)
+	row_bottom.size = Vector2(200.0, LayerRow.ROW_H)
 	row_bottom._gui_input(_right_click(Vector2(row_bottom._eye_x() + 2.0, 13.0)))
 	assert_eq(got, [[bottom, top]])
 
@@ -956,8 +956,8 @@ func test_select_all_context_item_emits_signal() -> void:
 	var doc := AssetDocument.new()
 	var id := doc.layers.order()[0]
 	panel.refresh(doc, id)
-	var row: LayersPanel._Row = panel._list.get_child(0)
-	row.size = Vector2(200.0, LayersPanel._Row.ROW_H)
+	var row: LayerRow = panel._list.get_child(0)
+	row.size = Vector2(200.0, LayerRow.ROW_H)
 	row._gui_input(_right_click(Vector2(60.0, 13.0)))
 	var got: Array[int] = []
 	panel.select_all_requested.connect(func(lid: int) -> void: got.append(lid))
@@ -971,8 +971,8 @@ func test_duplicate_context_item_emits_signal() -> void:
 	var doc := AssetDocument.new()
 	var id := doc.layers.order()[0]
 	panel.refresh(doc, id)
-	var row: LayersPanel._Row = panel._list.get_child(0)
-	row.size = Vector2(200.0, LayersPanel._Row.ROW_H)
+	var row: LayerRow = panel._list.get_child(0)
+	row.size = Vector2(200.0, LayerRow.ROW_H)
 	row._gui_input(_right_click(Vector2(60.0, 13.0)))
 	var got: Array[int] = []
 	panel.duplicate_requested.connect(func(lid: int) -> void: got.append(lid))
@@ -986,8 +986,8 @@ func test_copy_context_item_emits_signal() -> void:
 	var doc := AssetDocument.new()
 	var id := doc.layers.order()[0]
 	panel.refresh(doc, id)
-	var row: LayersPanel._Row = panel._list.get_child(0)
-	row.size = Vector2(200.0, LayersPanel._Row.ROW_H)
+	var row: LayerRow = panel._list.get_child(0)
+	row.size = Vector2(200.0, LayerRow.ROW_H)
 	row._gui_input(_right_click(Vector2(60.0, 13.0)))
 	var got: Array[int] = []
 	panel.copy_requested.connect(func(lid: int) -> void: got.append(lid))
@@ -1002,8 +1002,8 @@ func test_merge_down_context_item_emits_signal() -> void:
 	var bottom := doc.layers.order()[0]
 	doc.layers.add("Top")
 	panel.refresh(doc, bottom)
-	var row: LayersPanel._Row = panel._list.get_child(1)  # bottom shown last (top-first list)
-	row.size = Vector2(200.0, LayersPanel._Row.ROW_H)
+	var row: LayerRow = panel._list.get_child(1)  # bottom shown last (top-first list)
+	row.size = Vector2(200.0, LayerRow.ROW_H)
 	row._gui_input(_right_click(Vector2(60.0, 13.0)))
 	var got: Array[int] = []
 	panel.merge_down_requested.connect(func(lid: int) -> void: got.append(lid))
@@ -1017,8 +1017,8 @@ func test_move_selection_context_item_emits_signal() -> void:
 	var doc := AssetDocument.new()
 	var id := doc.layers.order()[0]
 	panel.refresh(doc, id)
-	var row: LayersPanel._Row = panel._list.get_child(0)
-	row.size = Vector2(200.0, LayersPanel._Row.ROW_H)
+	var row: LayerRow = panel._list.get_child(0)
+	row.size = Vector2(200.0, LayerRow.ROW_H)
 	row._gui_input(_right_click(Vector2(60.0, 13.0)))
 	var got: Array[int] = []
 	panel.move_selection_requested.connect(func(lid: int) -> void: got.append(lid))
@@ -1032,8 +1032,8 @@ func test_opacity_context_item_emits_signal_with_click_pos() -> void:
 	var doc := AssetDocument.new()
 	var id := doc.layers.order()[0]
 	panel.refresh(doc, id)
-	var row: LayersPanel._Row = panel._list.get_child(0)
-	row.size = Vector2(200.0, LayersPanel._Row.ROW_H)
+	var row: LayerRow = panel._list.get_child(0)
+	row.size = Vector2(200.0, LayerRow.ROW_H)
 	row._gui_input(_right_click(Vector2(60.0, 13.0)))
 	var got: Array = []
 	panel.opacity_requested.connect(func(lid: int, at: Vector2) -> void: got.append([lid, at]))
@@ -1048,8 +1048,8 @@ func test_color_tag_context_item_emits_signal_with_click_pos() -> void:
 	var doc := AssetDocument.new()
 	var id := doc.layers.order()[0]
 	panel.refresh(doc, id)
-	var row: LayersPanel._Row = panel._list.get_child(0)
-	row.size = Vector2(200.0, LayersPanel._Row.ROW_H)
+	var row: LayerRow = panel._list.get_child(0)
+	row.size = Vector2(200.0, LayerRow.ROW_H)
 	row._gui_input(_right_click(Vector2(60.0, 13.0)))
 	var got: Array = []
 	panel.color_tag_requested.connect(func(lid: int, at: Vector2) -> void: got.append([lid, at]))
@@ -1064,8 +1064,8 @@ func test_clear_tag_context_item_emits_signal() -> void:
 	var doc := AssetDocument.new()
 	var id := doc.layers.order()[0]
 	panel.refresh(doc, id)
-	var row: LayersPanel._Row = panel._list.get_child(0)
-	row.size = Vector2(200.0, LayersPanel._Row.ROW_H)
+	var row: LayerRow = panel._list.get_child(0)
+	row.size = Vector2(200.0, LayerRow.ROW_H)
 	row._gui_input(_right_click(Vector2(60.0, 13.0)))
 	var got: Array[int] = []
 	panel.color_tag_cleared.connect(func(lid: int) -> void: got.append(lid))
@@ -1079,8 +1079,8 @@ func test_side_left_context_item_emits_side_requested_with_left() -> void:
 	var doc := AssetDocument.new()
 	var id := doc.layers.order()[0]
 	panel.refresh(doc, id)
-	var row: LayersPanel._Row = panel._list.get_child(0)
-	row.size = Vector2(200.0, LayersPanel._Row.ROW_H)
+	var row: LayerRow = panel._list.get_child(0)
+	row.size = Vector2(200.0, LayerRow.ROW_H)
 	row._gui_input(_right_click(Vector2(60.0, 13.0)))
 	var got: Array = []
 	panel.side_requested.connect(func(lid: int, axis: String, side: String) -> void: got.append([lid, axis, side]))
@@ -1096,8 +1096,8 @@ func test_side_left_context_item_toggles_off_when_already_left() -> void:
 	var id := doc.layers.order()[0]
 	doc.layers.set_side(id, "left")
 	panel.refresh(doc, id)
-	var row: LayersPanel._Row = panel._list.get_child(0)
-	row.size = Vector2(200.0, LayersPanel._Row.ROW_H)
+	var row: LayerRow = panel._list.get_child(0)
+	row.size = Vector2(200.0, LayerRow.ROW_H)
 	row._gui_input(_right_click(Vector2(60.0, 13.0)))
 	var got: Array = []
 	panel.side_requested.connect(func(lid: int, axis: String, side: String) -> void: got.append([lid, axis, side]))
@@ -1111,8 +1111,8 @@ func test_side_right_context_item_emits_side_requested_with_right() -> void:
 	var doc := AssetDocument.new()
 	var id := doc.layers.order()[0]
 	panel.refresh(doc, id)
-	var row: LayersPanel._Row = panel._list.get_child(0)
-	row.size = Vector2(200.0, LayersPanel._Row.ROW_H)
+	var row: LayerRow = panel._list.get_child(0)
+	row.size = Vector2(200.0, LayerRow.ROW_H)
 	row._gui_input(_right_click(Vector2(60.0, 13.0)))
 	var got: Array = []
 	panel.side_requested.connect(func(lid: int, axis: String, side: String) -> void: got.append([lid, axis, side]))
@@ -1128,8 +1128,8 @@ func test_side_center_context_items_emit_on_their_own_axis() -> void:
 	var doc := AssetDocument.new()
 	var id := doc.layers.order()[0]
 	panel.refresh(doc, id)
-	var row: LayersPanel._Row = panel._list.get_child(0)
-	row.size = Vector2(200.0, LayersPanel._Row.ROW_H)
+	var row: LayerRow = panel._list.get_child(0)
+	row.size = Vector2(200.0, LayerRow.ROW_H)
 	row._gui_input(_right_click(Vector2(60.0, 13.0)))
 	var got: Array = []
 	panel.side_requested.connect(func(lid: int, axis: String, side: String) -> void: got.append([lid, axis, side]))
@@ -1146,8 +1146,8 @@ func test_side_v_and_side_r_context_items_emit_on_their_own_axis() -> void:
 	var doc := AssetDocument.new()
 	var id := doc.layers.order()[0]
 	panel.refresh(doc, id)
-	var row: LayersPanel._Row = panel._list.get_child(0)
-	row.size = Vector2(200.0, LayersPanel._Row.ROW_H)
+	var row: LayerRow = panel._list.get_child(0)
+	row.size = Vector2(200.0, LayerRow.ROW_H)
 	row._gui_input(_right_click(Vector2(60.0, 13.0)))
 	var got: Array = []
 	panel.side_requested.connect(func(lid: int, axis: String, side: String) -> void: got.append([lid, axis, side]))
@@ -1162,8 +1162,8 @@ func test_force_children_names_context_item_toggles_and_emits() -> void:
 	var doc := AssetDocument.new()
 	var id := doc.layers.order()[0]
 	panel.refresh(doc, id)
-	var row: LayersPanel._Row = panel._list.get_child(0)
-	row.size = Vector2(200.0, LayersPanel._Row.ROW_H)
+	var row: LayerRow = panel._list.get_child(0)
+	row.size = Vector2(200.0, LayerRow.ROW_H)
 	row._gui_input(_right_click(Vector2(60.0, 13.0)))
 	assert_false(panel._popup.is_item_checked(panel._popup.get_item_index(LayersPanel._MenuId.FORCE_CHILDREN_NAMES)))
 	var got: Array = []
@@ -1179,8 +1179,8 @@ func test_force_children_names_context_item_checked_when_already_set() -> void:
 	var id := doc.layers.order()[0]
 	doc.layers.set_force_children_names(id, true)
 	panel.refresh(doc, id)
-	var row: LayersPanel._Row = panel._list.get_child(0)
-	row.size = Vector2(200.0, LayersPanel._Row.ROW_H)
+	var row: LayerRow = panel._list.get_child(0)
+	row.size = Vector2(200.0, LayerRow.ROW_H)
 	row._gui_input(_right_click(Vector2(60.0, 13.0)))
 	assert_true(panel._popup.is_item_checked(panel._popup.get_item_index(LayersPanel._MenuId.FORCE_CHILDREN_NAMES)))
 
@@ -1191,8 +1191,8 @@ func test_merge_down_disabled_when_bottom_most_layer() -> void:
 	var doc := AssetDocument.new()
 	var id := doc.layers.order()[0]
 	panel.refresh(doc, id)
-	var row: LayersPanel._Row = panel._list.get_child(0)
-	row.size = Vector2(200.0, LayersPanel._Row.ROW_H)
+	var row: LayerRow = panel._list.get_child(0)
+	row.size = Vector2(200.0, LayerRow.ROW_H)
 	row._gui_input(_right_click(Vector2(60.0, 13.0)))
 	assert_true(panel._popup.is_item_disabled(panel._popup.get_item_index(LayersPanel._MenuId.MERGE_DOWN)))
 
@@ -1204,8 +1204,8 @@ func test_merge_down_enabled_when_layer_below_exists() -> void:
 	var bottom := doc.layers.order()[0]
 	doc.layers.add("Top")
 	panel.refresh(doc, bottom)
-	var top_row: LayersPanel._Row = panel._list.get_child(0)  # top shown first
-	top_row.size = Vector2(200.0, LayersPanel._Row.ROW_H)
+	var top_row: LayerRow = panel._list.get_child(0)  # top shown first
+	top_row.size = Vector2(200.0, LayerRow.ROW_H)
 	top_row._gui_input(_right_click(Vector2(60.0, 13.0)))
 	assert_false(panel._popup.is_item_disabled(panel._popup.get_item_index(LayersPanel._MenuId.MERGE_DOWN)))
 
@@ -1216,8 +1216,8 @@ func test_clear_tag_disabled_when_no_tag_set() -> void:
 	var doc := AssetDocument.new()
 	var id := doc.layers.order()[0]
 	panel.refresh(doc, id)
-	var row: LayersPanel._Row = panel._list.get_child(0)
-	row.size = Vector2(200.0, LayersPanel._Row.ROW_H)
+	var row: LayerRow = panel._list.get_child(0)
+	row.size = Vector2(200.0, LayerRow.ROW_H)
 	row._gui_input(_right_click(Vector2(60.0, 13.0)))
 	assert_true(panel._popup.is_item_disabled(panel._popup.get_item_index(LayersPanel._MenuId.CLEAR_TAG)))
 
@@ -1229,8 +1229,8 @@ func test_clear_tag_enabled_when_tag_set() -> void:
 	var id := doc.layers.order()[0]
 	doc.layers.set_color_tag(id, Color.RED)
 	panel.refresh(doc, id)
-	var row: LayersPanel._Row = panel._list.get_child(0)
-	row.size = Vector2(200.0, LayersPanel._Row.ROW_H)
+	var row: LayerRow = panel._list.get_child(0)
+	row.size = Vector2(200.0, LayerRow.ROW_H)
 	row._gui_input(_right_click(Vector2(60.0, 13.0)))
 	assert_false(panel._popup.is_item_disabled(panel._popup.get_item_index(LayersPanel._MenuId.CLEAR_TAG)))
 
@@ -1241,7 +1241,7 @@ func test_layer_without_shapes_has_no_chevron() -> void:
 	var doc := AssetDocument.new()
 	var id := doc.layers.order()[0]
 	panel.refresh(doc, id)
-	var row: LayersPanel._Row = panel._list.get_child(0)
+	var row: LayerRow = panel._list.get_child(0)
 	assert_false(row._has_shapes)
 	assert_eq(panel._list.get_child_count(), 1)
 
@@ -1253,7 +1253,7 @@ func test_layer_with_shape_shows_chevron_collapsed_by_default() -> void:
 	var id := doc.layers.order()[0]
 	TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, id, Color.RED)
 	panel.refresh(doc, id)
-	var row: LayersPanel._Row = panel._list.get_child(0)
+	var row: LayerRow = panel._list.get_child(0)
 	assert_true(row._has_shapes)
 	assert_false(row._shape_expanded)
 	assert_eq(panel._list.get_child_count(), 1)  # collapsed -- no shape row yet
@@ -1266,12 +1266,12 @@ func test_chevron_click_expands_and_adds_shape_row() -> void:
 	var id := doc.layers.order()[0]
 	TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, id, Color.RED)
 	panel.refresh(doc, id)
-	var row: LayersPanel._Row = panel._list.get_child(0)
-	row.size = Vector2(200.0, LayersPanel._Row.ROW_H)
-	row._gui_input(_click(Vector2(LayersPanel._Row.CHEVRON_X, 13.0)))
+	var row: LayerRow = panel._list.get_child(0)
+	row.size = Vector2(200.0, LayerRow.ROW_H)
+	row._gui_input(_click(Vector2(LayerRow.CHEVRON_X, 13.0)))
 	await _await_frames(1)  # refresh() queue_frees old rows -- let them actually leave the tree
 	assert_eq(panel._list.get_child_count(), 2)
-	var shape_row: LayersPanel._ShapeRow = panel._list.get_child(1)
+	var shape_row: LayerShapeRow = panel._list.get_child(1)
 	assert_eq(shape_row._name, "Shape 1")
 
 
@@ -1282,13 +1282,13 @@ func test_chevron_click_again_collapses() -> void:
 	var id := doc.layers.order()[0]
 	TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, id, Color.RED)
 	panel.refresh(doc, id)
-	var row: LayersPanel._Row = panel._list.get_child(0)
-	row.size = Vector2(200.0, LayersPanel._Row.ROW_H)
-	row._gui_input(_click(Vector2(LayersPanel._Row.CHEVRON_X, 13.0)))
+	var row: LayerRow = panel._list.get_child(0)
+	row.size = Vector2(200.0, LayerRow.ROW_H)
+	row._gui_input(_click(Vector2(LayerRow.CHEVRON_X, 13.0)))
 	await _await_frames(1)
 	row = panel._list.get_child(0)
-	row.size = Vector2(200.0, LayersPanel._Row.ROW_H)
-	row._gui_input(_click(Vector2(LayersPanel._Row.CHEVRON_X, 13.0)))
+	row.size = Vector2(200.0, LayerRow.ROW_H)
+	row._gui_input(_click(Vector2(LayerRow.CHEVRON_X, 13.0)))
 	await _await_frames(1)
 	assert_eq(panel._list.get_child_count(), 1)
 
@@ -1305,9 +1305,9 @@ func test_chevron_collapse_sticks_while_same_canvas_selection_persists() -> void
 	var fid := TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, id, Color.RED)
 	panel.refresh(doc, id, [fid], [], [])
 	assert_eq(panel._list.get_child_count(), 2)  # auto-expanded to reveal the selected shape row
-	var row: LayersPanel._Row = panel._list.get_child(0)
-	row.size = Vector2(200.0, LayersPanel._Row.ROW_H)
-	row._gui_input(_click(Vector2(LayersPanel._Row.CHEVRON_X, 13.0)))  # manually collapse it
+	var row: LayerRow = panel._list.get_child(0)
+	row.size = Vector2(200.0, LayerRow.ROW_H)
+	row._gui_input(_click(Vector2(LayerRow.CHEVRON_X, 13.0)))  # manually collapse it
 	await _await_frames(1)
 	assert_eq(panel._list.get_child_count(), 1, "right after chevron click")
 	panel.refresh(doc, id, [fid], [], [])  # editor_shell re-refreshing with the SAME selection
@@ -1323,7 +1323,7 @@ func test_refresh_auto_expands_layer_and_activates_row_for_canvas_selected_face(
 	var fid := TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, id, Color.RED)
 	panel.refresh(doc, id, [fid], [], [])  # layer starts collapsed -- canvas selection should still reveal it
 	assert_eq(panel._list.get_child_count(), 2)
-	var shape_row: LayersPanel._ShapeRow = panel._list.get_child(1)
+	var shape_row: LayerShapeRow = panel._list.get_child(1)
 	assert_true(shape_row._is_active)
 
 
@@ -1335,7 +1335,7 @@ func test_refresh_activates_face_row_from_selected_boundary_vertex() -> void:
 	var fid := TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, id, Color.RED)
 	var f := doc.faces.get_face(fid)
 	panel.refresh(doc, id, [], [], [f.loop[0]])  # a lone selected corner vertex, not the face itself
-	var shape_row: LayersPanel._ShapeRow = panel._list.get_child(1)
+	var shape_row: LayerShapeRow = panel._list.get_child(1)
 	assert_true(shape_row._is_active)
 
 
@@ -1374,8 +1374,8 @@ func test_refresh_lights_only_the_clicked_shape_not_a_neighbour_sharing_a_corner
 		verts.assign(r["vertices"])
 		panel.refresh(doc, id, faces, edges, verts)
 		assert_eq(panel._list.get_child_count(), 3, "mode %d: the layer opened to its two shapes" % mode)
-		assert_true((panel._list.get_child(1) as LayersPanel._ShapeRow)._is_active, "mode %d: the clicked shape" % mode)
-		assert_false((panel._list.get_child(2) as LayersPanel._ShapeRow)._is_active, "mode %d: its neighbour" % mode)
+		assert_true((panel._list.get_child(1) as LayerShapeRow)._is_active, "mode %d: the clicked shape" % mode)
+		assert_false((panel._list.get_child(2) as LayerShapeRow)._is_active, "mode %d: its neighbour" % mode)
 
 
 ## The Vertex-mode canvas pick the highlight exists for: ONE vertex picked on its own lights every shape using it.
@@ -1387,8 +1387,8 @@ func test_refresh_lights_every_shape_using_a_lone_selected_shared_vertex() -> vo
 	var pair := _corner_pair(doc, id)
 	var shared: int = doc.faces.get_face(pair[0]).loop[2]
 	panel.refresh(doc, id, [], [], [shared])
-	assert_true((panel._list.get_child(1) as LayersPanel._ShapeRow)._is_active)
-	assert_true((panel._list.get_child(2) as LayersPanel._ShapeRow)._is_active)
+	assert_true((panel._list.get_child(1) as LayerShapeRow)._is_active)
+	assert_true((panel._list.get_child(2) as LayerShapeRow)._is_active)
 
 
 func test_refresh_leaves_shape_row_inactive_when_nothing_selected() -> void:
@@ -1398,7 +1398,7 @@ func test_refresh_leaves_shape_row_inactive_when_nothing_selected() -> void:
 	var id := doc.layers.order()[0]
 	TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, id, Color.RED)
 	panel.refresh(doc, id)  # no selection args -- default empty, mirrors a cleared canvas selection
-	var row: LayersPanel._Row = panel._list.get_child(0)
+	var row: LayerRow = panel._list.get_child(0)
 	assert_false(row._shape_expanded)  # nothing selected -- stays collapsed like before
 
 
@@ -1415,8 +1415,8 @@ func test_update_selection_flips_existing_rows_without_rebuilding() -> void:
 	var fid_b := TopologyOps.add_default_shape(doc, Vector2i(8, 8), 2, id, Color.BLUE)
 	panel.refresh(doc, id, [fid_a])  # full refresh -- auto-expands the layer, activates fid_a's row
 	var layer_row: Node = panel._list.get_child(0)
-	var row_a: LayersPanel._ShapeRow = panel._list.get_child(1)
-	var row_b: LayersPanel._ShapeRow = panel._list.get_child(2)
+	var row_a: LayerShapeRow = panel._list.get_child(1)
+	var row_b: LayerShapeRow = panel._list.get_child(2)
 	assert_true(row_a.is_row_active())
 	assert_false(row_b.is_row_active())
 
@@ -1473,20 +1473,20 @@ func test_shape_row_click_emits_shape_select_requested() -> void:
 	var id := doc.layers.order()[0]
 	var fid := TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, id, Color.RED)
 	panel.refresh(doc, id)
-	var row: LayersPanel._Row = panel._list.get_child(0)
-	row.size = Vector2(200.0, LayersPanel._Row.ROW_H)
-	row._gui_input(_click(Vector2(LayersPanel._Row.CHEVRON_X, 13.0)))
+	var row: LayerRow = panel._list.get_child(0)
+	row.size = Vector2(200.0, LayerRow.ROW_H)
+	row._gui_input(_click(Vector2(LayerRow.CHEVRON_X, 13.0)))
 	await _await_frames(1)
 	var got: Array = []
 	panel.shape_select_requested.connect(func(lid: int, seed_id: int) -> void: got.append([lid, seed_id]))
-	var shape_row: LayersPanel._ShapeRow = panel._list.get_child(1)
-	shape_row.size = Vector2(200.0, LayersPanel._ShapeRow.ROW_H)
+	var shape_row: LayerShapeRow = panel._list.get_child(1)
+	shape_row.size = Vector2(200.0, LayerShapeRow.ROW_H)
 	shape_row._gui_input(_click(Vector2(shape_row._name_x() + 5.0, 13.0)))
 	assert_eq(got, [[id, fid]])
 
 
 func test_shape_row_renameable_but_not_trashable() -> void:
-	var shape_row := LayersPanel._ShapeRow.new()
+	var shape_row := LayerShapeRow.new()
 	shape_row.setup(0, 1, "Shape 1", false)
 	assert_true(shape_row._rename_enabled())
 	assert_false(shape_row._show_trash())
@@ -1499,14 +1499,14 @@ func test_shape_row_eye_click_emits_shape_visibility_set() -> void:
 	var id := doc.layers.order()[0]
 	var fid := TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, id, Color.RED)
 	panel.refresh(doc, id)
-	var row: LayersPanel._Row = panel._list.get_child(0)
-	row.size = Vector2(200.0, LayersPanel._Row.ROW_H)
-	row._gui_input(_click(Vector2(LayersPanel._Row.CHEVRON_X, 13.0)))
+	var row: LayerRow = panel._list.get_child(0)
+	row.size = Vector2(200.0, LayerRow.ROW_H)
+	row._gui_input(_click(Vector2(LayerRow.CHEVRON_X, 13.0)))
 	await _await_frames(1)
 	var got: Array = []
 	panel.shape_visibility_set.connect(func(seed_id: int, on: bool) -> void: got.append([seed_id, on]))
-	var shape_row: LayersPanel._ShapeRow = panel._list.get_child(1)
-	shape_row.size = Vector2(200.0, LayersPanel._ShapeRow.ROW_H)
+	var shape_row: LayerShapeRow = panel._list.get_child(1)
+	shape_row.size = Vector2(200.0, LayerShapeRow.ROW_H)
 	shape_row._gui_input(_click(Vector2(shape_row._eye_x() + 2.0, 13.0)))
 	assert_eq(got, [[fid, false]])   # was visible by default -> toggles off
 
@@ -1520,8 +1520,8 @@ func test_shape_row_eye_click_with_multi_select_emits_shape_visibility_batch_set
 	var built := _two_shapes_expanded(panel)
 	var doc: AssetDocument = built["doc"]
 	await _await_frames(1)
-	var row1: LayersPanel._ShapeRow = panel._list.get_child(1)
-	row1.size = Vector2(200.0, LayersPanel._ShapeRow.ROW_H)
+	var row1: LayerShapeRow = panel._list.get_child(1)
+	row1.size = Vector2(200.0, LayerShapeRow.ROW_H)
 	row1._gui_input(_alt_click(Vector2(row1._name_x() + 5.0, 13.0)))  # selects both sibling shapes
 	assert_eq(panel._selected_shape_keys.size(), 2)
 	await _await_frames(1)
@@ -1529,8 +1529,8 @@ func test_shape_row_eye_click_with_multi_select_emits_shape_visibility_batch_set
 	panel.shape_visibility_batch_set.connect(func(ids: Array, on: bool) -> void: batch_got.append([ids, on]))
 	var single_got: Array = []
 	panel.shape_visibility_set.connect(func(seed_id: int, on: bool) -> void: single_got.append([seed_id, on]))
-	var eye_row: LayersPanel._ShapeRow = panel._list.get_child(1)
-	eye_row.size = Vector2(200.0, LayersPanel._ShapeRow.ROW_H)
+	var eye_row: LayerShapeRow = panel._list.get_child(1)
+	eye_row.size = Vector2(200.0, LayerShapeRow.ROW_H)
 	eye_row._gui_input(_click(Vector2(eye_row._eye_x() + 2.0, 13.0)))
 	assert_empty(single_got)
 	assert_eq(batch_got.size(), 1)
@@ -1554,8 +1554,8 @@ func test_shape_row_eye_ctrl_click_asks_for_a_solo_of_that_shape() -> void:
 	var toggled: Array = []
 	panel.shape_visibility_set.connect(func(seed_id: int, on: bool) -> void: toggled.append([seed_id, on]))
 	panel.shape_visibility_batch_set.connect(func(ids: Array, on: bool) -> void: toggled.append([ids, on]))
-	var row2: LayersPanel._ShapeRow = panel._list.get_child(2)
-	row2.size = Vector2(200.0, LayersPanel._ShapeRow.ROW_H)
+	var row2: LayerShapeRow = panel._list.get_child(2)
+	row2.size = Vector2(200.0, LayerShapeRow.ROW_H)
 	row2._gui_input(_ctrl_click(Vector2(row2._eye_x() + 2.0, 13.0)))
 	assert_eq(solo_got, [[[], [row2.seed_id], []]])
 	assert_true(doc.faces.has(row2.seed_id))
@@ -1570,15 +1570,15 @@ func test_shape_row_eye_ctrl_click_keeps_every_selected_shape() -> void:
 	var built := _two_shapes_expanded(panel)
 	var doc: AssetDocument = built["doc"]
 	await _await_frames(1)
-	var row1: LayersPanel._ShapeRow = panel._list.get_child(1)
-	row1.size = Vector2(200.0, LayersPanel._ShapeRow.ROW_H)
+	var row1: LayerShapeRow = panel._list.get_child(1)
+	row1.size = Vector2(200.0, LayerShapeRow.ROW_H)
 	row1._gui_input(_alt_click(Vector2(row1._name_x() + 5.0, 13.0)))  # selects both sibling shapes
 	await _await_frames(1)
 	var solo_got: Array = []
 	panel.visibility_solo_requested.connect(func(_layers: Array[int], kept: Array[int], _lines: Array[int]) -> void:
 		solo_got.append(kept))
-	var row2: LayersPanel._ShapeRow = panel._list.get_child(2)
-	row2.size = Vector2(200.0, LayersPanel._ShapeRow.ROW_H)
+	var row2: LayerShapeRow = panel._list.get_child(2)
+	row2.size = Vector2(200.0, LayerShapeRow.ROW_H)
 	row2._gui_input(_ctrl_click(Vector2(row2._eye_x() + 2.0, 13.0)))
 	assert_eq(solo_got.size(), 1)
 	var shapes: Array[int] = solo_got[0]
@@ -1608,12 +1608,12 @@ func test_shape_eye_ctrl_click_also_keeps_a_highlighted_line() -> void:
 	var solo_got: Array = []
 	panel.visibility_solo_requested.connect(func(layers: Array[int], shapes: Array[int], line_ids: Array[int]) -> void:
 		solo_got.append([layers, shapes, line_ids]))
-	var shape_row: LayersPanel._ShapeRow = panel._list.get_child(1)
-	shape_row.size = Vector2(200.0, LayersPanel._ShapeRow.ROW_H)
+	var shape_row: LayerShapeRow = panel._list.get_child(1)
+	shape_row.size = Vector2(200.0, LayerShapeRow.ROW_H)
 	shape_row._gui_input(_ctrl_click(Vector2(shape_row._eye_x() + 2.0, 13.0)))
 	assert_eq(solo_got, [[[], [fid], [lid]]])
-	var line_row: LayersPanel._LineRow = panel._list.get_child(2)
-	line_row.size = Vector2(200.0, LayersPanel._LineRow.ROW_H)
+	var line_row: LayerLineRow = panel._list.get_child(2)
+	line_row.size = Vector2(200.0, LayerLineRow.ROW_H)
 	line_row._gui_input(_ctrl_click(Vector2(line_row._eye_x() + 8.0, 13.0)))
 	assert_eq(solo_got[1], [[], [fid], [lid]])
 
@@ -1625,15 +1625,15 @@ func test_shape_eye_ctrl_click_outside_the_selection_keeps_only_that_shape() -> 
 	var built := _two_shapes_expanded(panel)
 	var doc: AssetDocument = built["doc"]
 	await _await_frames(1)
-	var row1: LayersPanel._ShapeRow = panel._list.get_child(1)
-	row1.size = Vector2(200.0, LayersPanel._ShapeRow.ROW_H)
+	var row1: LayerShapeRow = panel._list.get_child(1)
+	row1.size = Vector2(200.0, LayerShapeRow.ROW_H)
 	row1._gui_input(_click(Vector2(row1._name_x() + 5.0, 13.0)))  # a plain click: just the first shape
 	await _await_frames(1)
 	var solo_got: Array = []
 	panel.visibility_solo_requested.connect(func(_layers: Array[int], shapes: Array[int], _lines: Array[int]) -> void:
 		solo_got.append(shapes))
-	var row2: LayersPanel._ShapeRow = panel._list.get_child(2)
-	row2.size = Vector2(200.0, LayersPanel._ShapeRow.ROW_H)
+	var row2: LayerShapeRow = panel._list.get_child(2)
+	row2.size = Vector2(200.0, LayerShapeRow.ROW_H)
 	row2._gui_input(_ctrl_click(Vector2(row2._eye_x() + 2.0, 13.0)))
 	assert_eq(solo_got, [[row2.seed_id]])
 	assert_eq(doc.faces.ids().size(), 2)
@@ -1648,14 +1648,14 @@ func test_shape_row_eye_right_click_emits_shape_preview_alpha_requested_not_cont
 	var id := doc.layers.order()[0]
 	var fid := TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, id, Color.RED)
 	panel.refresh(doc, id)
-	var row: LayersPanel._Row = panel._list.get_child(0)
-	row.size = Vector2(200.0, LayersPanel._Row.ROW_H)
-	row._gui_input(_click(Vector2(LayersPanel._Row.CHEVRON_X, 13.0)))
+	var row: LayerRow = panel._list.get_child(0)
+	row.size = Vector2(200.0, LayerRow.ROW_H)
+	row._gui_input(_click(Vector2(LayerRow.CHEVRON_X, 13.0)))
 	await _await_frames(1)
 	var got: Array = []
 	panel.shape_preview_alpha_requested.connect(func(ids: Array[int], at: Vector2) -> void: got.append(ids))
-	var shape_row: LayersPanel._ShapeRow = panel._list.get_child(1)
-	shape_row.size = Vector2(200.0, LayersPanel._ShapeRow.ROW_H)
+	var shape_row: LayerShapeRow = panel._list.get_child(1)
+	shape_row.size = Vector2(200.0, LayerShapeRow.ROW_H)
 	shape_row._gui_input(_right_click(Vector2(shape_row._eye_x() + 2.0, 13.0)))
 	assert_eq(got, [[fid]])
 
@@ -1668,14 +1668,14 @@ func test_shape_eye_right_click_with_multi_select_targets_every_selected_shape()
 	var built := _two_shapes_expanded(panel)
 	var doc: AssetDocument = built["doc"]
 	await _await_frames(1)
-	var row1: LayersPanel._ShapeRow = panel._list.get_child(1)
-	row1.size = Vector2(200.0, LayersPanel._ShapeRow.ROW_H)
+	var row1: LayerShapeRow = panel._list.get_child(1)
+	row1.size = Vector2(200.0, LayerShapeRow.ROW_H)
 	row1._gui_input(_alt_click(Vector2(row1._name_x() + 5.0, 13.0)))  # selects both sibling shapes
 	await _await_frames(1)
 	var got: Array = []
 	panel.shape_preview_alpha_requested.connect(func(ids: Array[int], at: Vector2) -> void: got.append(ids))
-	var row2: LayersPanel._ShapeRow = panel._list.get_child(2)
-	row2.size = Vector2(200.0, LayersPanel._ShapeRow.ROW_H)
+	var row2: LayerShapeRow = panel._list.get_child(2)
+	row2.size = Vector2(200.0, LayerShapeRow.ROW_H)
 	row2._gui_input(_right_click(Vector2(row2._eye_x() + 2.0, 13.0)))
 	assert_eq(got.size(), 1)
 	var ids: Array[int] = got[0]
@@ -1701,8 +1701,8 @@ func test_shape_eye_right_click_targets_canvas_highlighted_shapes() -> void:
 	assert_eq(panel._highlighted_shape_keys().size(), 2)
 	var got: Array = []
 	panel.shape_preview_alpha_requested.connect(func(ids: Array[int], at: Vector2) -> void: got.append(ids))
-	var row1: LayersPanel._ShapeRow = panel._list.get_child(1)
-	row1.size = Vector2(200.0, LayersPanel._ShapeRow.ROW_H)
+	var row1: LayerShapeRow = panel._list.get_child(1)
+	row1.size = Vector2(200.0, LayerShapeRow.ROW_H)
 	row1._gui_input(_right_click(Vector2(row1._eye_x() + 2.0, 13.0)))
 	assert_eq(got.size(), 1)
 	assert_eq((got[0] as Array).size(), doc.faces.ids().size())
@@ -1715,12 +1715,12 @@ func test_shape_row_eye_hover_tooltip_hints_right_click_elsewhere_falls_back() -
 	var id := doc.layers.order()[0]
 	TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, id, Color.RED)
 	panel.refresh(doc, id)
-	var row: LayersPanel._Row = panel._list.get_child(0)
-	row.size = Vector2(200.0, LayersPanel._Row.ROW_H)
-	row._gui_input(_click(Vector2(LayersPanel._Row.CHEVRON_X, 13.0)))
+	var row: LayerRow = panel._list.get_child(0)
+	row.size = Vector2(200.0, LayerRow.ROW_H)
+	row._gui_input(_click(Vector2(LayerRow.CHEVRON_X, 13.0)))
 	await _await_frames(1)
-	var shape_row: LayersPanel._ShapeRow = panel._list.get_child(1)
-	shape_row.size = Vector2(200.0, LayersPanel._ShapeRow.ROW_H)
+	var shape_row: LayerShapeRow = panel._list.get_child(1)
+	shape_row.size = Vector2(200.0, LayerShapeRow.ROW_H)
 	var tip := shape_row._get_tooltip(Vector2(shape_row._eye_x() + 2.0, 13.0))
 	assert_contains(tip, "Ctrl+click")
 	assert_contains(tip, "preview alpha")
@@ -1735,7 +1735,7 @@ func test_set_layer_preview_alpha_updates_live_row_without_rebuild() -> void:
 	var doc := AssetDocument.new()
 	var id := doc.layers.order()[0]
 	panel.refresh(doc, id)
-	var row: LayersPanel._Row = panel._list.get_child(0)
+	var row: LayerRow = panel._list.get_child(0)
 	panel.set_layer_preview_alpha(id, 0.4)
 	assert_eq(panel._list.get_child(0), row)  # same row instance, not rebuilt
 	assert_eq(row._preview_alpha, 0.4)
@@ -1748,11 +1748,11 @@ func test_set_shape_preview_alpha_updates_live_row_without_rebuild() -> void:
 	var id := doc.layers.order()[0]
 	var fid := TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, id, Color.RED)
 	panel.refresh(doc, id)
-	var row: LayersPanel._Row = panel._list.get_child(0)
-	row.size = Vector2(200.0, LayersPanel._Row.ROW_H)
-	row._gui_input(_click(Vector2(LayersPanel._Row.CHEVRON_X, 13.0)))
+	var row: LayerRow = panel._list.get_child(0)
+	row.size = Vector2(200.0, LayerRow.ROW_H)
+	row._gui_input(_click(Vector2(LayerRow.CHEVRON_X, 13.0)))
 	await _await_frames(1)
-	var shape_row: LayersPanel._ShapeRow = panel._list.get_child(1)
+	var shape_row: LayerShapeRow = panel._list.get_child(1)
 	panel.set_shape_preview_alpha(fid, 0.6)
 	assert_eq(panel._list.get_child(1), shape_row)  # same row instance, not rebuilt
 	assert_eq(shape_row._preview_alpha, 0.6)
@@ -1765,13 +1765,13 @@ func test_shape_row_rename_commit_emits_shape_rename_requested() -> void:
 	var id := doc.layers.order()[0]
 	var fid := TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, id, Color.RED)
 	panel.refresh(doc, id)
-	var row: LayersPanel._Row = panel._list.get_child(0)
-	row.size = Vector2(200.0, LayersPanel._Row.ROW_H)
-	row._gui_input(_click(Vector2(LayersPanel._Row.CHEVRON_X, 13.0)))
+	var row: LayerRow = panel._list.get_child(0)
+	row.size = Vector2(200.0, LayerRow.ROW_H)
+	row._gui_input(_click(Vector2(LayerRow.CHEVRON_X, 13.0)))
 	await _await_frames(1)
 	var got: Array = []
 	panel.shape_rename_requested.connect(func(seed_id: int, new_name: String) -> void: got.append([seed_id, new_name]))
-	var shape_row: LayersPanel._ShapeRow = panel._list.get_child(1)
+	var shape_row: LayerShapeRow = panel._list.get_child(1)
 	shape_row.begin_rename()
 	shape_row._on_rename_submitted("Body")
 	assert_eq(got, [[fid, "Body"]])
@@ -1793,11 +1793,11 @@ func test_selected_single_row_returns_the_one_selected_shape_row() -> void:
 	_mount(panel)
 	_two_shapes_expanded(panel)
 	await _await_frames(1)
-	var row1: LayersPanel._ShapeRow = panel._list.get_child(1)
-	row1.size = Vector2(200.0, LayersPanel._ShapeRow.ROW_H)
+	var row1: LayerShapeRow = panel._list.get_child(1)
+	row1.size = Vector2(200.0, LayerShapeRow.ROW_H)
 	row1._gui_input(_click(Vector2(row1._name_x() + 5.0, 13.0)))
 	await _await_frames(1)
-	var refreshed: LayersPanel._ShapeRow = panel._list.get_child(1)
+	var refreshed: LayerShapeRow = panel._list.get_child(1)
 	assert_eq(panel._selected_single_row(), refreshed)
 
 
@@ -1806,12 +1806,12 @@ func test_selected_single_row_null_when_two_shapes_selected() -> void:
 	_mount(panel)
 	_two_shapes_expanded(panel)
 	await _await_frames(1)
-	var row1: LayersPanel._ShapeRow = panel._list.get_child(1)
-	row1.size = Vector2(200.0, LayersPanel._ShapeRow.ROW_H)
+	var row1: LayerShapeRow = panel._list.get_child(1)
+	row1.size = Vector2(200.0, LayerShapeRow.ROW_H)
 	row1._gui_input(_ctrl_click(Vector2(row1._name_x() + 5.0, 13.0)))
 	await _await_frames(1)
-	var row2: LayersPanel._ShapeRow = panel._list.get_child(2)
-	row2.size = Vector2(200.0, LayersPanel._ShapeRow.ROW_H)
+	var row2: LayerShapeRow = panel._list.get_child(2)
+	row2.size = Vector2(200.0, LayerShapeRow.ROW_H)
 	row2._gui_input(_ctrl_click(Vector2(row2._name_x() + 5.0, 13.0)))
 	await _await_frames(1)
 	assert_null(panel._selected_single_row())
@@ -1823,9 +1823,9 @@ func test_selected_single_row_returns_the_one_selected_empty_layer_row() -> void
 	var doc := AssetDocument.new()
 	var id := doc.layers.order()[0]  # no shapes at all
 	panel.refresh(doc, id)
-	var row: LayersPanel._Row = panel._list.get_child(0)
-	row.size = Vector2(200.0, LayersPanel._Row.ROW_H)
-	row._gui_input(_click(Vector2(LayersPanel._Row.NAME_X + 10.0, 13.0)))
+	var row: LayerRow = panel._list.get_child(0)
+	row.size = Vector2(200.0, LayerRow.ROW_H)
+	row._gui_input(_click(Vector2(LayerRow.NAME_X + 10.0, 13.0)))
 	await _await_frames(1)
 	assert_eq(panel._selected_single_row(), panel._list.get_child(0))
 
@@ -1838,12 +1838,12 @@ func test_try_rename_selected_false_when_mouse_not_over_panel() -> void:
 	_mount(panel)
 	_two_shapes_expanded(panel)
 	await _await_frames(1)
-	var row1: LayersPanel._ShapeRow = panel._list.get_child(1)
-	row1.size = Vector2(200.0, LayersPanel._ShapeRow.ROW_H)
+	var row1: LayerShapeRow = panel._list.get_child(1)
+	row1.size = Vector2(200.0, LayerShapeRow.ROW_H)
 	row1._gui_input(_click(Vector2(row1._name_x() + 5.0, 13.0)))
 	await _await_frames(1)
 	assert_false(panel.try_rename_selected())
-	var refreshed: LayersPanel._ShapeRow = panel._list.get_child(1)
+	var refreshed: LayerShapeRow = panel._list.get_child(1)
 	assert_false(refreshed._renaming)
 
 
@@ -1852,12 +1852,12 @@ func test_try_rename_selected_starts_rename_on_the_one_selected_shape_row() -> v
 	_mount(panel)
 	_two_shapes_expanded(panel)
 	await _await_frames(1)
-	var row1: LayersPanel._ShapeRow = panel._list.get_child(1)
-	row1.size = Vector2(200.0, LayersPanel._ShapeRow.ROW_H)
+	var row1: LayerShapeRow = panel._list.get_child(1)
+	row1.size = Vector2(200.0, LayerShapeRow.ROW_H)
 	row1._gui_input(_click(Vector2(row1._name_x() + 5.0, 13.0)))
 	await _await_frames(1)
 	panel.mouse_entered.emit()
-	var refreshed: LayersPanel._ShapeRow = panel._list.get_child(1)
+	var refreshed: LayerShapeRow = panel._list.get_child(1)
 	assert_true(panel.try_rename_selected())
 	assert_true(refreshed._renaming)
 
@@ -1870,22 +1870,22 @@ func test_shape_row_drop_same_layer_emits_shape_reorder_requested() -> void:
 	var f1 := TopologyOps.add_default_shape(doc, Vector2i(0, 0), 4, id, Color.RED)
 	var f2 := TopologyOps.add_default_shape(doc, Vector2i(10, 0), 4, id, Color.GREEN)
 	panel.refresh(doc, id)
-	var row: LayersPanel._Row = panel._list.get_child(0)
-	row.size = Vector2(200.0, LayersPanel._Row.ROW_H)
-	row._gui_input(_click(Vector2(LayersPanel._Row.CHEVRON_X, 13.0)))
+	var row: LayerRow = panel._list.get_child(0)
+	row.size = Vector2(200.0, LayerRow.ROW_H)
+	row._gui_input(_click(Vector2(LayerRow.CHEVRON_X, 13.0)))
 	await _await_frames(1)
 	var got: Array = []
 	panel.shape_reorder_requested.connect(func(lid: int, seed_id: int, tseed: int, before: bool) -> void:
 		got.append([lid, seed_id, tseed, before]))
-	var row2: LayersPanel._ShapeRow = panel._list.get_child(2)   # "Shape 2" == f2
-	row2.size = Vector2(200.0, LayersPanel._ShapeRow.ROW_H)
+	var row2: LayerShapeRow = panel._list.get_child(2)   # "Shape 2" == f2
+	row2.size = Vector2(200.0, LayerShapeRow.ROW_H)
 	row2._drop_data(Vector2(60.0, 2.0), {"shape_row": true, "layer_id": id, "seed_id": f1})
 	assert_eq(got, [[id, f1, f2, true]])
 
 
 func test_rows_use_larger_font_than_base_panel_row() -> void:
-	var layer_row := LayersPanel._Row.new()
-	var shape_row := LayersPanel._ShapeRow.new()
+	var layer_row := LayerRow.new()
+	var shape_row := LayerShapeRow.new()
 	assert_gt(layer_row._font_size(), 13)   # base PanelRow default
 	assert_gt(shape_row._font_size(), 13)
 
@@ -1897,13 +1897,13 @@ func test_shape_row_hover_emits_shape_hover_requested() -> void:
 	var id := doc.layers.order()[0]
 	var fid := TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, id, Color.RED)
 	panel.refresh(doc, id)
-	var row: LayersPanel._Row = panel._list.get_child(0)
-	row.size = Vector2(200.0, LayersPanel._Row.ROW_H)
-	row._gui_input(_click(Vector2(LayersPanel._Row.CHEVRON_X, 13.0)))
+	var row: LayerRow = panel._list.get_child(0)
+	row.size = Vector2(200.0, LayerRow.ROW_H)
+	row._gui_input(_click(Vector2(LayerRow.CHEVRON_X, 13.0)))
 	await _await_frames(1)
 	var got: Array = []
 	panel.shape_hover_requested.connect(func(seed_id: int) -> void: got.append(seed_id))
-	var shape_row: LayersPanel._ShapeRow = panel._list.get_child(1)
+	var shape_row: LayerShapeRow = panel._list.get_child(1)
 	shape_row.mouse_entered.emit()
 	assert_eq(got, [fid])
 
@@ -1915,13 +1915,13 @@ func test_shape_row_unhover_emits_shape_hover_cleared() -> void:
 	var id := doc.layers.order()[0]
 	TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, id, Color.RED)
 	panel.refresh(doc, id)
-	var row: LayersPanel._Row = panel._list.get_child(0)
-	row.size = Vector2(200.0, LayersPanel._Row.ROW_H)
-	row._gui_input(_click(Vector2(LayersPanel._Row.CHEVRON_X, 13.0)))
+	var row: LayerRow = panel._list.get_child(0)
+	row.size = Vector2(200.0, LayerRow.ROW_H)
+	row._gui_input(_click(Vector2(LayerRow.CHEVRON_X, 13.0)))
 	await _await_frames(1)
 	var got: Array = []
 	panel.shape_hover_cleared.connect(func() -> void: got.append(true))
-	var shape_row: LayersPanel._ShapeRow = panel._list.get_child(1)
+	var shape_row: LayerShapeRow = panel._list.get_child(1)
 	shape_row.mouse_exited.emit()
 	assert_eq(got, [true])
 
@@ -1936,9 +1936,9 @@ func _two_shapes_expanded(panel: LayersPanel) -> Dictionary:
 	TopologyOps.add_default_shape(doc, Vector2i(4, 4), 2, id, Color.RED)
 	TopologyOps.add_default_shape(doc, Vector2i(20, 20), 2, id, Color.BLUE)
 	panel.refresh(doc, id)
-	var row: LayersPanel._Row = panel._list.get_child(0)
-	row.size = Vector2(200.0, LayersPanel._Row.ROW_H)
-	row._gui_input(_click(Vector2(LayersPanel._Row.CHEVRON_X, 13.0)))
+	var row: LayerRow = panel._list.get_child(0)
+	row.size = Vector2(200.0, LayerRow.ROW_H)
+	row._gui_input(_click(Vector2(LayerRow.CHEVRON_X, 13.0)))
 	return {"doc": doc, "id": id}
 
 
@@ -1956,9 +1956,9 @@ func test_shape_row_plain_click_does_not_synchronously_rebuild_rows() -> void:
 	_mount(panel)
 	_two_shapes_expanded(panel)
 	await _await_frames(1)
-	var row1: LayersPanel._ShapeRow = panel._list.get_child(1)
+	var row1: LayerShapeRow = panel._list.get_child(1)
 	var before_id := row1.get_instance_id()
-	row1.size = Vector2(200.0, LayersPanel._ShapeRow.ROW_H)
+	row1.size = Vector2(200.0, LayerShapeRow.ROW_H)
 	row1._gui_input(_click(Vector2(row1._name_x() + 5.0, 13.0)))
 	assert_eq(panel._list.get_child(1).get_instance_id(), before_id)
 	await _await_frames(1)
@@ -1971,10 +1971,10 @@ func test_layer_row_plain_click_does_not_synchronously_rebuild_rows() -> void:
 	var doc := AssetDocument.new()
 	var id := doc.layers.order()[0]
 	panel.refresh(doc, id)
-	var row: LayersPanel._Row = panel._list.get_child(0)
+	var row: LayerRow = panel._list.get_child(0)
 	var before_id := row.get_instance_id()
-	row.size = Vector2(200.0, LayersPanel._Row.ROW_H)
-	row._gui_input(_click(Vector2(LayersPanel._Row.NAME_X + 10.0, 13.0)))
+	row.size = Vector2(200.0, LayerRow.ROW_H)
+	row._gui_input(_click(Vector2(LayerRow.NAME_X + 10.0, 13.0)))
 	assert_eq(panel._list.get_child(0).get_instance_id(), before_id)
 
 
@@ -1985,14 +1985,14 @@ func test_ctrl_click_shape_row_toggles_multi_select_without_selecting() -> void:
 	await _await_frames(1)
 	var got: Array = []
 	panel.shape_select_requested.connect(func(lid: int, seed_id: int) -> void: got.append([lid, seed_id]))
-	var row1: LayersPanel._ShapeRow = panel._list.get_child(1)
-	row1.size = Vector2(200.0, LayersPanel._ShapeRow.ROW_H)
+	var row1: LayerShapeRow = panel._list.get_child(1)
+	row1.size = Vector2(200.0, LayerShapeRow.ROW_H)
 	row1._gui_input(_ctrl_click(Vector2(row1._name_x() + 5.0, 13.0)))
 	assert_eq(got, [])  # ctrl-click toggles multi-select, never selects on canvas
 	assert_eq(panel._selected_shape_keys.size(), 1)
 	await _await_frames(1)
 	row1 = panel._list.get_child(1)  # refreshed by the toggle
-	row1.size = Vector2(200.0, LayersPanel._ShapeRow.ROW_H)
+	row1.size = Vector2(200.0, LayerShapeRow.ROW_H)
 	row1._gui_input(_ctrl_click(Vector2(row1._name_x() + 5.0, 13.0)))
 	assert_eq(panel._selected_shape_keys.size(), 0)  # toggling again clears it
 
@@ -2006,8 +2006,8 @@ func test_alt_click_shape_row_selects_all_sibling_shapes() -> void:
 	var built := _two_shapes_expanded(panel)
 	var doc: AssetDocument = built["doc"]
 	await _await_frames(1)
-	var row1: LayersPanel._ShapeRow = panel._list.get_child(1)
-	row1.size = Vector2(200.0, LayersPanel._ShapeRow.ROW_H)
+	var row1: LayerShapeRow = panel._list.get_child(1)
+	row1.size = Vector2(200.0, LayerShapeRow.ROW_H)
 	row1._gui_input(_alt_click(Vector2(row1._name_x() + 5.0, 13.0)))
 	assert_eq(panel._selected_shape_keys.size(), 2)
 	for seed_id in doc.faces.ids():
@@ -2026,16 +2026,16 @@ func test_shift_click_shape_row_selects_range_from_anchor() -> void:
 	TopologyOps.add_default_shape(doc, Vector2i(20, 20), 2, id, Color.BLUE)
 	TopologyOps.add_default_shape(doc, Vector2i(40, 40), 2, id, Color.GREEN)
 	panel.refresh(doc, id)
-	var layer_row: LayersPanel._Row = panel._list.get_child(0)
-	layer_row.size = Vector2(200.0, LayersPanel._Row.ROW_H)
-	layer_row._gui_input(_click(Vector2(LayersPanel._Row.CHEVRON_X, 13.0)))
+	var layer_row: LayerRow = panel._list.get_child(0)
+	layer_row.size = Vector2(200.0, LayerRow.ROW_H)
+	layer_row._gui_input(_click(Vector2(LayerRow.CHEVRON_X, 13.0)))
 	await _await_frames(1)
-	var row1: LayersPanel._ShapeRow = panel._list.get_child(1)
-	row1.size = Vector2(200.0, LayersPanel._ShapeRow.ROW_H)
+	var row1: LayerShapeRow = panel._list.get_child(1)
+	row1.size = Vector2(200.0, LayerShapeRow.ROW_H)
 	row1._gui_input(_click(Vector2(row1._name_x() + 5.0, 13.0)))  # plain click sets the anchor
 	await _await_frames(1)
-	var row3: LayersPanel._ShapeRow = panel._list.get_child(3)
-	row3.size = Vector2(200.0, LayersPanel._ShapeRow.ROW_H)
+	var row3: LayerShapeRow = panel._list.get_child(3)
+	row3.size = Vector2(200.0, LayerShapeRow.ROW_H)
 	row3._gui_input(_shift_click(Vector2(row3._name_x() + 5.0, 13.0)))
 	assert_eq(panel._selected_shape_keys.size(), 3)
 	for seed_id in doc.faces.ids():
@@ -2051,12 +2051,12 @@ func test_shift_click_range_spans_layer_row_and_its_shapes() -> void:
 	var doc: AssetDocument = built["doc"]
 	var layer_id: int = built["id"]
 	await _await_frames(1)
-	var layer_row: LayersPanel._Row = panel._list.get_child(0)
-	layer_row.size = Vector2(200.0, LayersPanel._Row.ROW_H)
-	layer_row._gui_input(_click(Vector2(LayersPanel._Row.NAME_X + 10.0, 13.0)))  # plain click sets the anchor
+	var layer_row: LayerRow = panel._list.get_child(0)
+	layer_row.size = Vector2(200.0, LayerRow.ROW_H)
+	layer_row._gui_input(_click(Vector2(LayerRow.NAME_X + 10.0, 13.0)))  # plain click sets the anchor
 	await _await_frames(1)
-	var row2: LayersPanel._ShapeRow = panel._list.get_child(2)
-	row2.size = Vector2(200.0, LayersPanel._ShapeRow.ROW_H)
+	var row2: LayerShapeRow = panel._list.get_child(2)
+	row2.size = Vector2(200.0, LayerShapeRow.ROW_H)
 	row2._gui_input(_shift_click(Vector2(row2._name_x() + 5.0, 13.0)))
 	assert_true(panel._selected_layer_ids.has(layer_id))
 	assert_eq(panel._selected_shape_keys.size(), 2)
@@ -2071,8 +2071,8 @@ func test_shift_click_without_anchor_falls_back_to_plain_select() -> void:
 	_mount(panel)
 	_two_shapes_expanded(panel)
 	await _await_frames(1)
-	var row1: LayersPanel._ShapeRow = panel._list.get_child(1)
-	row1.size = Vector2(200.0, LayersPanel._ShapeRow.ROW_H)
+	var row1: LayerShapeRow = panel._list.get_child(1)
+	row1.size = Vector2(200.0, LayerShapeRow.ROW_H)
 	row1._gui_input(_shift_click(Vector2(row1._name_x() + 5.0, 13.0)))
 	assert_eq(panel._selected_shape_keys.size(), 1)
 
@@ -2088,13 +2088,13 @@ func test_shape_row_plain_click_selects_and_highlights() -> void:
 	_mount(panel)
 	_two_shapes_expanded(panel)
 	await _await_frames(1)
-	var row1: LayersPanel._ShapeRow = panel._list.get_child(1)
-	row1.size = Vector2(200.0, LayersPanel._ShapeRow.ROW_H)
+	var row1: LayerShapeRow = panel._list.get_child(1)
+	row1.size = Vector2(200.0, LayerShapeRow.ROW_H)
 	var got: Array = []
 	panel.panel_selection_changed.connect(func(shapes: Array) -> void: got.append(shapes))
 	row1._gui_input(_click(Vector2(row1._name_x() + 5.0, 13.0)))
 	await _await_frames(1)
-	var refreshed: LayersPanel._ShapeRow = panel._list.get_child(1)
+	var refreshed: LayerShapeRow = panel._list.get_child(1)
 	assert_true(refreshed._is_active)
 	assert_eq(got[-1].size(), 1)
 	assert_eq(int(got[-1][0]["seed_id"]), refreshed.seed_id)
@@ -2105,17 +2105,17 @@ func test_shape_row_plain_click_replaces_previous_multi_select() -> void:
 	_mount(panel)
 	_two_shapes_expanded(panel)
 	await _await_frames(1)
-	var row1: LayersPanel._ShapeRow = panel._list.get_child(1)
-	row1.size = Vector2(200.0, LayersPanel._ShapeRow.ROW_H)
+	var row1: LayerShapeRow = panel._list.get_child(1)
+	row1.size = Vector2(200.0, LayerShapeRow.ROW_H)
 	row1._gui_input(_ctrl_click(Vector2(row1._name_x() + 5.0, 13.0)))
 	await _await_frames(1)
-	var row2: LayersPanel._ShapeRow = panel._list.get_child(2)
-	row2.size = Vector2(200.0, LayersPanel._ShapeRow.ROW_H)
+	var row2: LayerShapeRow = panel._list.get_child(2)
+	row2.size = Vector2(200.0, LayerShapeRow.ROW_H)
 	row2._gui_input(_click(Vector2(row2._name_x() + 5.0, 13.0)))  # plain click -- replaces, doesn't add
 	await _await_frames(1)
 	assert_eq(panel._selected_shape_keys.size(), 1)
-	assert_true((panel._list.get_child(2) as LayersPanel._ShapeRow)._is_active)
-	assert_false((panel._list.get_child(1) as LayersPanel._ShapeRow)._is_active)
+	assert_true((panel._list.get_child(2) as LayerShapeRow)._is_active)
+	assert_false((panel._list.get_child(1) as LayerShapeRow)._is_active)
 
 
 ## clear_selection() is the public entry point editor_shell calls when a canvas click lands on
@@ -2127,8 +2127,8 @@ func test_clear_selection_drops_multi_select_and_emits_empty() -> void:
 	_mount(panel)
 	_two_shapes_expanded(panel)
 	await _await_frames(1)
-	var row1: LayersPanel._ShapeRow = panel._list.get_child(1)
-	row1.size = Vector2(200.0, LayersPanel._ShapeRow.ROW_H)
+	var row1: LayerShapeRow = panel._list.get_child(1)
+	row1.size = Vector2(200.0, LayerShapeRow.ROW_H)
 	row1._gui_input(_click(Vector2(row1._name_x() + 5.0, 13.0)))
 	await _await_frames(1)
 	assert_eq(panel._selected_shape_keys.size(), 1)
@@ -2168,16 +2168,16 @@ func test_layer_row_plain_click_highlights_layer_and_clears_shape_selection() ->
 	_mount(panel)
 	var built := _two_shapes_expanded(panel)
 	await _await_frames(1)
-	var row: LayersPanel._Row = panel._list.get_child(0)
-	row.size = Vector2(200.0, LayersPanel._Row.ROW_H)
+	var row: LayerRow = panel._list.get_child(0)
+	row.size = Vector2(200.0, LayerRow.ROW_H)
 	var got: Array = []
 	panel.panel_selection_changed.connect(func(shapes: Array) -> void: got.append(shapes))
-	row._gui_input(_click(Vector2(LayersPanel._Row.NAME_X + 10.0, 13.0)))
+	row._gui_input(_click(Vector2(LayerRow.NAME_X + 10.0, 13.0)))
 	await _await_frames(1)
 	assert_empty(panel._selected_shape_keys)  # layers and shapes are mutually exclusive
 	assert_eq(got[-1].size(), 1)  # the layer itself is emitted, so edit focus can scope to it
 	assert_eq(int(got[-1][0]["layer_id"]), int(built["id"]))  # `row` is freed by the refresh above
-	assert_true((panel._list.get_child(0) as LayersPanel._Row)._is_active)
+	assert_true((panel._list.get_child(0) as LayerRow)._is_active)
 
 
 ## Regression (2026-09-05): a selected layer row emitted NOTHING, so editor_shell fed CanvasView an
@@ -2188,16 +2188,16 @@ func test_layer_row_ctrl_toggle_emits_layer_entry_then_clears_it() -> void:
 	_mount(panel)
 	var built := _two_shapes_expanded(panel)
 	await _await_frames(1)
-	var row: LayersPanel._Row = panel._list.get_child(0)
-	row.size = Vector2(200.0, LayersPanel._Row.ROW_H)
+	var row: LayerRow = panel._list.get_child(0)
+	row.size = Vector2(200.0, LayerRow.ROW_H)
 	var got: Array = []
 	panel.panel_selection_changed.connect(func(shapes: Array) -> void: got.append(shapes))
-	row._gui_input(_ctrl_click(Vector2(LayersPanel._Row.NAME_X + 10.0, 13.0)))
+	row._gui_input(_ctrl_click(Vector2(LayerRow.NAME_X + 10.0, 13.0)))
 	await _await_frames(1)
 	assert_eq(int(got[-1][0]["layer_id"]), int(built["id"]))
-	var toggled: LayersPanel._Row = panel._list.get_child(0)
-	toggled.size = Vector2(200.0, LayersPanel._Row.ROW_H)
-	toggled._gui_input(_ctrl_click(Vector2(LayersPanel._Row.NAME_X + 10.0, 13.0)))
+	var toggled: LayerRow = panel._list.get_child(0)
+	toggled.size = Vector2(200.0, LayerRow.ROW_H)
+	toggled._gui_input(_ctrl_click(Vector2(LayerRow.NAME_X + 10.0, 13.0)))
 	await _await_frames(1)
 	assert_empty(got[-1])
 
@@ -2212,15 +2212,15 @@ func test_layer_row_partial_child_selection_leaves_layer_unhighlighted() -> void
 	TopologyOps.add_default_shape(doc, Vector2i(20, 20), 2, layer_id, Color.BLUE)
 	panel.refresh(doc, other_layer)  # a different layer is "active" -- isolates the highlight-from-selection check
 	# top-first: other_layer (added later) shows before layer_id
-	var row: LayersPanel._Row = panel._list.get_child(1)
-	row.size = Vector2(200.0, LayersPanel._Row.ROW_H)
-	row._gui_input(_click(Vector2(LayersPanel._Row.CHEVRON_X, 13.0)))  # expand layer_id
+	var row: LayerRow = panel._list.get_child(1)
+	row.size = Vector2(200.0, LayerRow.ROW_H)
+	row._gui_input(_click(Vector2(LayerRow.CHEVRON_X, 13.0)))  # expand layer_id
 	await _await_frames(1)
-	var row1: LayersPanel._ShapeRow = panel._list.get_child(2)
-	row1.size = Vector2(200.0, LayersPanel._ShapeRow.ROW_H)
+	var row1: LayerShapeRow = panel._list.get_child(2)
+	row1.size = Vector2(200.0, LayerShapeRow.ROW_H)
 	row1._gui_input(_ctrl_click(Vector2(row1._name_x() + 5.0, 13.0)))  # only one of the two shapes
 	await _await_frames(1)
-	assert_false((panel._list.get_child(1) as LayersPanel._Row)._is_active)
+	assert_false((panel._list.get_child(1) as LayerRow)._is_active)
 
 
 ## Layers and shapes are mutually exclusive (2026-08-29): ctrl-clicking a shape row while a layer
@@ -2229,16 +2229,16 @@ func test_shape_row_ctrl_click_clears_layer_highlight() -> void:
 	var panel := LayersPanel.new()
 	_mount(panel)
 	_two_shapes_expanded(panel)
-	var row: LayersPanel._Row = panel._list.get_child(0)
-	row.size = Vector2(200.0, LayersPanel._Row.ROW_H)
-	row._gui_input(_click(Vector2(LayersPanel._Row.NAME_X + 10.0, 13.0)))  # highlights the layer
+	var row: LayerRow = panel._list.get_child(0)
+	row.size = Vector2(200.0, LayerRow.ROW_H)
+	row._gui_input(_click(Vector2(LayerRow.NAME_X + 10.0, 13.0)))  # highlights the layer
 	await _await_frames(1)
-	assert_true((panel._list.get_child(0) as LayersPanel._Row)._is_active)
-	var row1: LayersPanel._ShapeRow = panel._list.get_child(1)
-	row1.size = Vector2(200.0, LayersPanel._ShapeRow.ROW_H)
+	assert_true((panel._list.get_child(0) as LayerRow)._is_active)
+	var row1: LayerShapeRow = panel._list.get_child(1)
+	row1.size = Vector2(200.0, LayerShapeRow.ROW_H)
 	row1._gui_input(_ctrl_click(Vector2(row1._name_x() + 5.0, 13.0)))  # select a shape
 	await _await_frames(1)
-	assert_false((panel._list.get_child(0) as LayersPanel._Row)._is_active)  # layer highlight dropped
+	assert_false((panel._list.get_child(0) as LayerRow)._is_active)  # layer highlight dropped
 	assert_eq(panel._selected_shape_keys.size(), 1)
 
 
@@ -2252,21 +2252,21 @@ func test_layer_row_ctrl_click_clears_existing_shape_selection() -> void:
 	TopologyOps.add_default_shape(doc, Vector2i(20, 20), 2, layer_b, Color.BLUE)
 	panel.refresh(doc, layer_a)
 	# top-first order: layer_b (added later, higher z) shows before layer_a
-	var row_a: LayersPanel._Row = panel._list.get_child(1)
-	row_a.size = Vector2(200.0, LayersPanel._Row.ROW_H)
-	row_a._gui_input(_click(Vector2(LayersPanel._Row.CHEVRON_X, 13.0)))  # expand layer_a
+	var row_a: LayerRow = panel._list.get_child(1)
+	row_a.size = Vector2(200.0, LayerRow.ROW_H)
+	row_a._gui_input(_click(Vector2(LayerRow.CHEVRON_X, 13.0)))  # expand layer_a
 	await _await_frames(1)
-	var shape_a: LayersPanel._ShapeRow = panel._list.get_child(2)
-	shape_a.size = Vector2(200.0, LayersPanel._ShapeRow.ROW_H)
+	var shape_a: LayerShapeRow = panel._list.get_child(2)
+	shape_a.size = Vector2(200.0, LayerShapeRow.ROW_H)
 	shape_a._gui_input(_click(Vector2(shape_a._name_x() + 5.0, 13.0)))  # select layer_a's one shape
 	await _await_frames(1)
 	assert_eq(panel._selected_shape_keys.size(), 1)
-	var row_b: LayersPanel._Row = panel._list.get_child(0)
-	row_b.size = Vector2(200.0, LayersPanel._Row.ROW_H)
-	row_b._gui_input(_ctrl_click(Vector2(LayersPanel._Row.NAME_X + 10.0, 13.0)))  # layers and shapes are mutually exclusive
+	var row_b: LayerRow = panel._list.get_child(0)
+	row_b.size = Vector2(200.0, LayerRow.ROW_H)
+	row_b._gui_input(_ctrl_click(Vector2(LayerRow.NAME_X + 10.0, 13.0)))  # layers and shapes are mutually exclusive
 	await _await_frames(1)
 	assert_empty(panel._selected_shape_keys)  # shape_a's selection dropped, not combined
-	assert_true((panel._list.get_child(0) as LayersPanel._Row)._is_active)  # layer_b now highlighted
+	assert_true((panel._list.get_child(0) as LayerRow)._is_active)  # layer_b now highlighted
 
 
 func test_empty_layer_row_click_marks_selected_layer_and_highlights() -> void:
@@ -2275,12 +2275,12 @@ func test_empty_layer_row_click_marks_selected_layer_and_highlights() -> void:
 	var doc := AssetDocument.new()
 	var id := doc.layers.order()[0]  # no shapes at all
 	panel.refresh(doc, id)
-	var row: LayersPanel._Row = panel._list.get_child(0)
-	row.size = Vector2(200.0, LayersPanel._Row.ROW_H)
-	row._gui_input(_click(Vector2(LayersPanel._Row.NAME_X + 10.0, 13.0)))
+	var row: LayerRow = panel._list.get_child(0)
+	row.size = Vector2(200.0, LayerRow.ROW_H)
+	row._gui_input(_click(Vector2(LayerRow.NAME_X + 10.0, 13.0)))
 	await _await_frames(1)
 	assert_true(panel._selected_layer_ids.has(id))
-	assert_true((panel._list.get_child(0) as LayersPanel._Row)._is_active)
+	assert_true((panel._list.get_child(0) as LayerRow)._is_active)
 
 
 ## --- Shape row context menu: Duplicate/Delete/Select .../Add or Remove Outline ------------------
@@ -2292,12 +2292,12 @@ func test_shape_row_right_click_single_selection_shows_expected_menu() -> void:
 	var id := doc.layers.order()[0]
 	TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, id, Color.RED)
 	panel.refresh(doc, id)
-	var row: LayersPanel._Row = panel._list.get_child(0)
-	row.size = Vector2(200.0, LayersPanel._Row.ROW_H)
-	row._gui_input(_click(Vector2(LayersPanel._Row.CHEVRON_X, 13.0)))
+	var row: LayerRow = panel._list.get_child(0)
+	row.size = Vector2(200.0, LayerRow.ROW_H)
+	row._gui_input(_click(Vector2(LayerRow.CHEVRON_X, 13.0)))
 	await _await_frames(1)
-	var shape_row: LayersPanel._ShapeRow = panel._list.get_child(1)
-	shape_row.size = Vector2(200.0, LayersPanel._ShapeRow.ROW_H)
+	var shape_row: LayerShapeRow = panel._list.get_child(1)
+	shape_row.size = Vector2(200.0, LayerShapeRow.ROW_H)
 	shape_row._gui_input(_right_click(Vector2(shape_row._name_x() + 5.0, 13.0)))
 	# no outline yet, flat fill -- Duplicate/Delete/Move to Layer/sep/4 Select .../sep/Add Outline/
 	# Open Path (disabled, no single edge selected, see .claude/docs/LINES.md)/Mark as Tint Target/
@@ -2337,12 +2337,12 @@ func test_shape_row_context_menu_disables_paste_painting_until_something_copied(
 	var id := doc.layers.order()[0]
 	TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, id, Color.RED)
 	panel.refresh(doc, id)
-	var row: LayersPanel._Row = panel._list.get_child(0)
-	row.size = Vector2(200.0, LayersPanel._Row.ROW_H)
-	row._gui_input(_click(Vector2(LayersPanel._Row.CHEVRON_X, 13.0)))
+	var row: LayerRow = panel._list.get_child(0)
+	row.size = Vector2(200.0, LayerRow.ROW_H)
+	row._gui_input(_click(Vector2(LayerRow.CHEVRON_X, 13.0)))
 	await _await_frames(1)
-	var shape_row: LayersPanel._ShapeRow = panel._list.get_child(1)
-	shape_row.size = Vector2(200.0, LayersPanel._ShapeRow.ROW_H)
+	var shape_row: LayerShapeRow = panel._list.get_child(1)
+	shape_row.size = Vector2(200.0, LayerShapeRow.ROW_H)
 	shape_row._gui_input(_right_click(Vector2(shape_row._name_x() + 5.0, 13.0)))
 	var paste_idx := panel._shape_popup.get_item_index(LayersPanel._ShapeMenuId.PASTE_PAINTING)
 	assert_true(panel._shape_popup.is_item_disabled(paste_idx))
@@ -2360,12 +2360,12 @@ func test_shape_row_copy_and_paste_painting_actions_emit_requests() -> void:
 	var id := doc.layers.order()[0]
 	var fid := TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, id, Color.RED)
 	panel.refresh(doc, id)
-	var row: LayersPanel._Row = panel._list.get_child(0)
-	row.size = Vector2(200.0, LayersPanel._Row.ROW_H)
-	row._gui_input(_click(Vector2(LayersPanel._Row.CHEVRON_X, 13.0)))
+	var row: LayerRow = panel._list.get_child(0)
+	row.size = Vector2(200.0, LayerRow.ROW_H)
+	row._gui_input(_click(Vector2(LayerRow.CHEVRON_X, 13.0)))
 	await _await_frames(1)
-	var shape_row: LayersPanel._ShapeRow = panel._list.get_child(1)
-	shape_row.size = Vector2(200.0, LayersPanel._ShapeRow.ROW_H)
+	var shape_row: LayerShapeRow = panel._list.get_child(1)
+	shape_row.size = Vector2(200.0, LayerShapeRow.ROW_H)
 	shape_row._gui_input(_right_click(Vector2(shape_row._name_x() + 5.0, 13.0)))
 	var copy_got: Array[int] = []
 	panel.shape_copy_painting_requested.connect(func(seed_id: int) -> void: copy_got.append(seed_id))
@@ -2386,12 +2386,12 @@ func test_shape_row_duplicate_action_emits_shape_duplicate_requested() -> void:
 	var id := doc.layers.order()[0]
 	var fid := TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, id, Color.RED)
 	panel.refresh(doc, id)
-	var row: LayersPanel._Row = panel._list.get_child(0)
-	row.size = Vector2(200.0, LayersPanel._Row.ROW_H)
-	row._gui_input(_click(Vector2(LayersPanel._Row.CHEVRON_X, 13.0)))
+	var row: LayerRow = panel._list.get_child(0)
+	row.size = Vector2(200.0, LayerRow.ROW_H)
+	row._gui_input(_click(Vector2(LayerRow.CHEVRON_X, 13.0)))
 	await _await_frames(1)
-	var shape_row: LayersPanel._ShapeRow = panel._list.get_child(1)
-	shape_row.size = Vector2(200.0, LayersPanel._ShapeRow.ROW_H)
+	var shape_row: LayerShapeRow = panel._list.get_child(1)
+	shape_row.size = Vector2(200.0, LayerShapeRow.ROW_H)
 	shape_row._gui_input(_right_click(Vector2(shape_row._name_x() + 5.0, 13.0)))
 	var got: Array[int] = []
 	panel.shape_duplicate_requested.connect(func(seed_id: int) -> void: got.append(seed_id))
@@ -2407,12 +2407,12 @@ func test_shape_row_delete_action_emits_shape_delete_requested() -> void:
 	var id := doc.layers.order()[0]
 	var fid := TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, id, Color.RED)
 	panel.refresh(doc, id)
-	var row: LayersPanel._Row = panel._list.get_child(0)
-	row.size = Vector2(200.0, LayersPanel._Row.ROW_H)
-	row._gui_input(_click(Vector2(LayersPanel._Row.CHEVRON_X, 13.0)))
+	var row: LayerRow = panel._list.get_child(0)
+	row.size = Vector2(200.0, LayerRow.ROW_H)
+	row._gui_input(_click(Vector2(LayerRow.CHEVRON_X, 13.0)))
 	await _await_frames(1)
-	var shape_row: LayersPanel._ShapeRow = panel._list.get_child(1)
-	shape_row.size = Vector2(200.0, LayersPanel._ShapeRow.ROW_H)
+	var shape_row: LayerShapeRow = panel._list.get_child(1)
+	shape_row.size = Vector2(200.0, LayerShapeRow.ROW_H)
 	shape_row._gui_input(_right_click(Vector2(shape_row._name_x() + 5.0, 13.0)))
 	var got: Array[int] = []
 	panel.shape_delete_requested.connect(func(seed_id: int) -> void: got.append(seed_id))
@@ -2426,8 +2426,8 @@ func test_shape_rows_track_is_last_sibling_for_tree_guide() -> void:
 	_mount(panel)
 	_two_shapes_expanded(panel)
 	await _await_frames(1)
-	var row1: LayersPanel._ShapeRow = panel._list.get_child(1)
-	var row2: LayersPanel._ShapeRow = panel._list.get_child(2)
+	var row1: LayerShapeRow = panel._list.get_child(1)
+	var row2: LayerShapeRow = panel._list.get_child(2)
 	assert_false(row1._is_last)
 	assert_true(row2._is_last)
 
@@ -2439,12 +2439,12 @@ func test_shape_row_select_shape_action_emits_select_all_sentinel() -> void:
 	var id := doc.layers.order()[0]
 	var fid := TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, id, Color.RED)
 	panel.refresh(doc, id)
-	var row: LayersPanel._Row = panel._list.get_child(0)
-	row.size = Vector2(200.0, LayersPanel._Row.ROW_H)
-	row._gui_input(_click(Vector2(LayersPanel._Row.CHEVRON_X, 13.0)))
+	var row: LayerRow = panel._list.get_child(0)
+	row.size = Vector2(200.0, LayerRow.ROW_H)
+	row._gui_input(_click(Vector2(LayerRow.CHEVRON_X, 13.0)))
 	await _await_frames(1)
-	var shape_row: LayersPanel._ShapeRow = panel._list.get_child(1)
-	shape_row.size = Vector2(200.0, LayersPanel._ShapeRow.ROW_H)
+	var shape_row: LayerShapeRow = panel._list.get_child(1)
+	shape_row.size = Vector2(200.0, LayerShapeRow.ROW_H)
 	shape_row._gui_input(_right_click(Vector2(shape_row._name_x() + 5.0, 13.0)))
 	var got: Array = []
 	panel.shape_select_kind_requested.connect(func(seed_id: int, select_kind: int) -> void: got.append([seed_id, select_kind]))
@@ -2459,12 +2459,12 @@ func test_shape_row_select_faces_action_emits_shape_select_kind_requested() -> v
 	var id := doc.layers.order()[0]
 	var fid := TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, id, Color.RED)
 	panel.refresh(doc, id)
-	var row: LayersPanel._Row = panel._list.get_child(0)
-	row.size = Vector2(200.0, LayersPanel._Row.ROW_H)
-	row._gui_input(_click(Vector2(LayersPanel._Row.CHEVRON_X, 13.0)))
+	var row: LayerRow = panel._list.get_child(0)
+	row.size = Vector2(200.0, LayerRow.ROW_H)
+	row._gui_input(_click(Vector2(LayerRow.CHEVRON_X, 13.0)))
 	await _await_frames(1)
-	var shape_row: LayersPanel._ShapeRow = panel._list.get_child(1)
-	shape_row.size = Vector2(200.0, LayersPanel._ShapeRow.ROW_H)
+	var shape_row: LayerShapeRow = panel._list.get_child(1)
+	shape_row.size = Vector2(200.0, LayerShapeRow.ROW_H)
 	shape_row._gui_input(_right_click(Vector2(shape_row._name_x() + 5.0, 13.0)))
 	var got: Array = []
 	panel.shape_select_kind_requested.connect(func(seed_id: int, select_kind: int) -> void: got.append([seed_id, select_kind]))
@@ -2479,12 +2479,12 @@ func test_shape_row_mark_tint_target_action_emits_shape_tint_target_requested_tr
 	var id := doc.layers.order()[0]
 	var fid := TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, id, Color.RED)
 	panel.refresh(doc, id)
-	var row: LayersPanel._Row = panel._list.get_child(0)
-	row.size = Vector2(200.0, LayersPanel._Row.ROW_H)
-	row._gui_input(_click(Vector2(LayersPanel._Row.CHEVRON_X, 13.0)))
+	var row: LayerRow = panel._list.get_child(0)
+	row.size = Vector2(200.0, LayerRow.ROW_H)
+	row._gui_input(_click(Vector2(LayerRow.CHEVRON_X, 13.0)))
 	await _await_frames(1)
-	var shape_row: LayersPanel._ShapeRow = panel._list.get_child(1)
-	shape_row.size = Vector2(200.0, LayersPanel._ShapeRow.ROW_H)
+	var shape_row: LayerShapeRow = panel._list.get_child(1)
+	shape_row.size = Vector2(200.0, LayerShapeRow.ROW_H)
 	shape_row._gui_input(_right_click(Vector2(shape_row._name_x() + 5.0, 13.0)))
 	var got: Array = []
 	panel.shape_tint_target_requested.connect(func(seed_id: int, value: bool) -> void: got.append([seed_id, value]))
@@ -2500,12 +2500,12 @@ func test_shape_row_context_menu_offers_remove_tint_target_once_marked() -> void
 	var fid := TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, id, Color.RED)
 	doc.faces.set_tint_target(fid, true)
 	panel.refresh(doc, id)
-	var row: LayersPanel._Row = panel._list.get_child(0)
-	row.size = Vector2(200.0, LayersPanel._Row.ROW_H)
-	row._gui_input(_click(Vector2(LayersPanel._Row.CHEVRON_X, 13.0)))
+	var row: LayerRow = panel._list.get_child(0)
+	row.size = Vector2(200.0, LayerRow.ROW_H)
+	row._gui_input(_click(Vector2(LayerRow.CHEVRON_X, 13.0)))
 	await _await_frames(1)
-	var shape_row: LayersPanel._ShapeRow = panel._list.get_child(1)
-	shape_row.size = Vector2(200.0, LayersPanel._ShapeRow.ROW_H)
+	var shape_row: LayerShapeRow = panel._list.get_child(1)
+	shape_row.size = Vector2(200.0, LayerShapeRow.ROW_H)
 	shape_row._gui_input(_right_click(Vector2(shape_row._name_x() + 5.0, 13.0)))
 	assert_eq(panel._shape_popup.get_item_text(12), "Remove Tint Target")
 	var got: Array = []
@@ -2521,12 +2521,12 @@ func test_shape_row_side_left_action_emits_shape_side_requested_with_left() -> v
 	var id := doc.layers.order()[0]
 	var fid := TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, id, Color.RED)
 	panel.refresh(doc, id)
-	var row: LayersPanel._Row = panel._list.get_child(0)
-	row.size = Vector2(200.0, LayersPanel._Row.ROW_H)
-	row._gui_input(_click(Vector2(LayersPanel._Row.CHEVRON_X, 13.0)))
+	var row: LayerRow = panel._list.get_child(0)
+	row.size = Vector2(200.0, LayerRow.ROW_H)
+	row._gui_input(_click(Vector2(LayerRow.CHEVRON_X, 13.0)))
 	await _await_frames(1)
-	var shape_row: LayersPanel._ShapeRow = panel._list.get_child(1)
-	shape_row.size = Vector2(200.0, LayersPanel._ShapeRow.ROW_H)
+	var shape_row: LayerShapeRow = panel._list.get_child(1)
+	shape_row.size = Vector2(200.0, LayerShapeRow.ROW_H)
 	shape_row._gui_input(_right_click(Vector2(shape_row._name_x() + 5.0, 13.0)))
 	var got: Array = []
 	panel.shape_side_requested.connect(func(seed_id: int, axis: String, side: String) -> void: got.append([seed_id, axis, side]))
@@ -2543,12 +2543,12 @@ func test_shape_row_side_right_action_toggles_off_when_already_right() -> void:
 	var fid := TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, id, Color.RED)
 	doc.faces.set_side(fid, "right")
 	panel.refresh(doc, id)
-	var row: LayersPanel._Row = panel._list.get_child(0)
-	row.size = Vector2(200.0, LayersPanel._Row.ROW_H)
-	row._gui_input(_click(Vector2(LayersPanel._Row.CHEVRON_X, 13.0)))
+	var row: LayerRow = panel._list.get_child(0)
+	row.size = Vector2(200.0, LayerRow.ROW_H)
+	row._gui_input(_click(Vector2(LayerRow.CHEVRON_X, 13.0)))
 	await _await_frames(1)
-	var shape_row: LayersPanel._ShapeRow = panel._list.get_child(1)
-	shape_row.size = Vector2(200.0, LayersPanel._ShapeRow.ROW_H)
+	var shape_row: LayerShapeRow = panel._list.get_child(1)
+	shape_row.size = Vector2(200.0, LayerShapeRow.ROW_H)
 	shape_row._gui_input(_right_click(Vector2(shape_row._name_x() + 5.0, 13.0)))
 	var got: Array = []
 	panel.shape_side_requested.connect(func(seed_id: int, axis: String, side: String) -> void: got.append([seed_id, axis, side]))
@@ -2564,12 +2564,12 @@ func test_shape_row_side_v_and_side_r_actions_emit_on_their_own_axis() -> void:
 	var id := doc.layers.order()[0]
 	var fid := TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, id, Color.RED)
 	panel.refresh(doc, id)
-	var row: LayersPanel._Row = panel._list.get_child(0)
-	row.size = Vector2(200.0, LayersPanel._Row.ROW_H)
-	row._gui_input(_click(Vector2(LayersPanel._Row.CHEVRON_X, 13.0)))
+	var row: LayerRow = panel._list.get_child(0)
+	row.size = Vector2(200.0, LayerRow.ROW_H)
+	row._gui_input(_click(Vector2(LayerRow.CHEVRON_X, 13.0)))
 	await _await_frames(1)
-	var shape_row: LayersPanel._ShapeRow = panel._list.get_child(1)
-	shape_row.size = Vector2(200.0, LayersPanel._ShapeRow.ROW_H)
+	var shape_row: LayerShapeRow = panel._list.get_child(1)
+	shape_row.size = Vector2(200.0, LayerShapeRow.ROW_H)
 	shape_row._gui_input(_right_click(Vector2(shape_row._name_x() + 5.0, 13.0)))
 	var got: Array = []
 	panel.shape_side_requested.connect(func(seed_id: int, axis: String, side: String) -> void: got.append([seed_id, axis, side]))
@@ -2584,12 +2584,12 @@ func test_shape_row_use_parent_name_action_toggles_and_emits() -> void:
 	var id := doc.layers.order()[0]
 	var fid := TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, id, Color.RED)
 	panel.refresh(doc, id)
-	var row: LayersPanel._Row = panel._list.get_child(0)
-	row.size = Vector2(200.0, LayersPanel._Row.ROW_H)
-	row._gui_input(_click(Vector2(LayersPanel._Row.CHEVRON_X, 13.0)))
+	var row: LayerRow = panel._list.get_child(0)
+	row.size = Vector2(200.0, LayerRow.ROW_H)
+	row._gui_input(_click(Vector2(LayerRow.CHEVRON_X, 13.0)))
 	await _await_frames(1)
-	var shape_row: LayersPanel._ShapeRow = panel._list.get_child(1)
-	shape_row.size = Vector2(200.0, LayersPanel._ShapeRow.ROW_H)
+	var shape_row: LayerShapeRow = panel._list.get_child(1)
+	shape_row.size = Vector2(200.0, LayerShapeRow.ROW_H)
 	shape_row._gui_input(_right_click(Vector2(shape_row._name_x() + 5.0, 13.0)))
 	assert_false(panel._shape_popup.is_item_checked(panel._shape_popup.get_item_index(LayersPanel._ShapeMenuId.USE_PARENT_NAME)))
 	var got: Array = []
@@ -2608,12 +2608,12 @@ func test_shape_row_use_parent_name_item_disabled_when_layer_forces_it() -> void
 	var fid := TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, id, Color.RED)
 	doc.layers.set_force_children_names(id, true)
 	panel.refresh(doc, id)
-	var row: LayersPanel._Row = panel._list.get_child(0)
-	row.size = Vector2(200.0, LayersPanel._Row.ROW_H)
-	row._gui_input(_click(Vector2(LayersPanel._Row.CHEVRON_X, 13.0)))
+	var row: LayerRow = panel._list.get_child(0)
+	row.size = Vector2(200.0, LayerRow.ROW_H)
+	row._gui_input(_click(Vector2(LayerRow.CHEVRON_X, 13.0)))
 	await _await_frames(1)
-	var shape_row: LayersPanel._ShapeRow = panel._list.get_child(1)
-	shape_row.size = Vector2(200.0, LayersPanel._ShapeRow.ROW_H)
+	var shape_row: LayerShapeRow = panel._list.get_child(1)
+	shape_row.size = Vector2(200.0, LayerShapeRow.ROW_H)
 	shape_row._gui_input(_right_click(Vector2(shape_row._name_x() + 5.0, 13.0)))
 	var item_idx := panel._shape_popup.get_item_index(LayersPanel._ShapeMenuId.USE_PARENT_NAME)
 	assert_true(panel._shape_popup.is_item_checked(item_idx))
@@ -2634,11 +2634,11 @@ func test_shape_row_displays_composed_name_when_pattern_active() -> void:
 	doc.faces.set_side(fid, "left")
 	doc.faces.set_use_parent_name(fid, true)
 	panel.refresh(doc, id)
-	var row: LayersPanel._Row = panel._list.get_child(0)
-	row.size = Vector2(200.0, LayersPanel._Row.ROW_H)
-	row._gui_input(_click(Vector2(LayersPanel._Row.CHEVRON_X, 13.0)))
+	var row: LayerRow = panel._list.get_child(0)
+	row.size = Vector2(200.0, LayerRow.ROW_H)
+	row._gui_input(_click(Vector2(LayerRow.CHEVRON_X, 13.0)))
 	await _await_frames(1)
-	var shape_row: LayersPanel._ShapeRow = panel._list.get_child(1)
+	var shape_row: LayerShapeRow = panel._list.get_child(1)
 	assert_eq(shape_row._name, "Arm")
 	assert_true(shape_row._uses_parent_name_pattern)
 
@@ -2657,16 +2657,16 @@ func test_shape_row_composed_name_follows_layer_rename() -> void:
 	panel.refresh(doc, id)
 	doc.layers.rename(id, "Wing")
 	panel.refresh(doc, id)
-	var row: LayersPanel._Row = panel._list.get_child(0)
-	row.size = Vector2(200.0, LayersPanel._Row.ROW_H)
-	row._gui_input(_click(Vector2(LayersPanel._Row.CHEVRON_X, 13.0)))
+	var row: LayerRow = panel._list.get_child(0)
+	row.size = Vector2(200.0, LayerRow.ROW_H)
+	row._gui_input(_click(Vector2(LayerRow.CHEVRON_X, 13.0)))
 	await _await_frames(1)
-	var shape_row: LayersPanel._ShapeRow = panel._list.get_child(1)
+	var shape_row: LayerShapeRow = panel._list.get_child(1)
 	assert_eq(shape_row._name, "Wing")
 
 
 func test_shape_row_name_color_dims_when_pattern_active() -> void:
-	var row := LayersPanel._ShapeRow.new()
+	var row := LayerShapeRow.new()
 	row.setup(0, 1, "Arm", false, false, false, "left", "", "", true)
 	var base := Color(1.0, 1.0, 1.0, 1.0)
 	var dimmed := row._name_color(base)
@@ -2685,11 +2685,11 @@ func test_flash_shape_warning_finds_live_row_and_sets_warning() -> void:
 	var id := doc.layers.order()[0]
 	var fid := TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, id, Color.RED)
 	panel.refresh(doc, id)
-	var row: LayersPanel._Row = panel._list.get_child(0)
-	row.size = Vector2(200.0, LayersPanel._Row.ROW_H)
-	row._gui_input(_click(Vector2(LayersPanel._Row.CHEVRON_X, 13.0)))
+	var row: LayerRow = panel._list.get_child(0)
+	row.size = Vector2(200.0, LayerRow.ROW_H)
+	row._gui_input(_click(Vector2(LayerRow.CHEVRON_X, 13.0)))
 	await _await_frames(1)
-	var shape_row: LayersPanel._ShapeRow = panel._list.get_child(1)
+	var shape_row: LayerShapeRow = panel._list.get_child(1)
 	panel.flash_shape_warning(fid, "collides")
 	assert_eq(shape_row._warning_text, "collides")
 
@@ -2701,14 +2701,14 @@ func test_flash_layer_warning_finds_live_row_and_sets_warning() -> void:
 	var id := doc.layers.order()[0]
 	panel.refresh(doc, id)
 	panel.flash_layer_warning(id, "collides")
-	var row: LayersPanel._Row = panel._list.get_child(0)
+	var row: LayerRow = panel._list.get_child(0)
 	assert_eq(row._warning_text, "collides")
 
 
 ## flash_warning called directly on an unmounted row (no SceneTree) just sets the state -- no
 ## scheduled auto-clear timer, and no error from a null get_tree().
 func test_flash_warning_on_unmounted_row_degrades_without_error() -> void:
-	var row := LayersPanel._ShapeRow.new()
+	var row := LayerShapeRow.new()
 	row.flash_warning("no tree here")
 	assert_eq(row._warning_text, "no tree here")
 
@@ -2724,12 +2724,12 @@ func test_shape_row_context_menu_omits_tint_target_item_for_gradient_face() -> v
 	var fid := TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, id, Color.RED)
 	doc.faces.set_gradient(fid, FaceGradient.new())
 	panel.refresh(doc, id)
-	var row: LayersPanel._Row = panel._list.get_child(0)
-	row.size = Vector2(200.0, LayersPanel._Row.ROW_H)
-	row._gui_input(_click(Vector2(LayersPanel._Row.CHEVRON_X, 13.0)))
+	var row: LayerRow = panel._list.get_child(0)
+	row.size = Vector2(200.0, LayerRow.ROW_H)
+	row._gui_input(_click(Vector2(LayerRow.CHEVRON_X, 13.0)))
 	await _await_frames(1)
-	var shape_row: LayersPanel._ShapeRow = panel._list.get_child(1)
-	shape_row.size = Vector2(200.0, LayersPanel._ShapeRow.ROW_H)
+	var shape_row: LayerShapeRow = panel._list.get_child(1)
+	shape_row.size = Vector2(200.0, LayerShapeRow.ROW_H)
 	shape_row._gui_input(_right_click(Vector2(shape_row._name_x() + 5.0, 13.0)))
 	for i in panel._shape_popup.item_count:
 		assert_ne(panel._shape_popup.get_item_text(i), "Mark as Tint Target")
@@ -2750,7 +2750,7 @@ func _outlined_shape_doc() -> Dictionary:
 ## Opens the shape menu on `seed_id`'s row of the (already expanded) first layer.
 func _open_shape_menu(panel: LayersPanel, seed_id: int) -> void:
 	var shape_row := _shape_row_for(panel, seed_id)
-	shape_row.size = Vector2(240.0, LayersPanel._ShapeRow.ROW_H)
+	shape_row.size = Vector2(240.0, LayerShapeRow.ROW_H)
 	shape_row._gui_input(_right_click(Vector2(shape_row._name_x() + 5.0, 13.0)))
 
 
@@ -2781,14 +2781,14 @@ func test_a_shape_without_an_outline_is_not_flagged() -> void:
 
 ## The badge's slot sits between the kind badge and the side letters, and the name column leaves room for it.
 func test_outline_badge_slot_sits_between_the_kind_badge_and_the_side_letters() -> void:
-	var row := LayersPanel._ShapeRow.new()
-	row.size = Vector2(240.0, LayersPanel._ShapeRow.ROW_H)
+	var row := LayerShapeRow.new()
+	row.size = Vector2(240.0, LayerShapeRow.ROW_H)
 	assert_lt(row._outline_badge_cx(), row._badge_cx())
 	assert_lt(row._side_label_right_x(), row._outline_badge_cx())
 	row.setup(0, 0, "x", false, false, false, "left")  # a side tag draws the leftmost slot
 	# the name stops before the leftmost slot (the side letters), the Outline badge's included
-	var leftmost := row._side_label_right_x() - LayersPanel._ShapeRow.SIDE_LABEL_W
-	assert_lt(absf(row._right_reserved_w() - (LayersPanel._ShapeRow.EYE_W + row._eye_x() - leftmost)), 0.001)
+	var leftmost := row._side_label_right_x() - LayerShapeRow.SIDE_LABEL_W
+	assert_lt(absf(row._right_reserved_w() - (LayerShapeRow.EYE_W + row._eye_x() - leftmost)), 0.001)
 	row.set_outline(2.0)
 	assert_contains(row._badge_tooltip(), "Outline: 2 u")
 
@@ -2867,18 +2867,18 @@ func test_shape_row_right_click_two_same_layer_shapes_emits_group_requested() ->
 	var s := _two_shapes_expanded(panel)
 	var id: int = s["id"]
 	await _await_frames(1)
-	var row1: LayersPanel._ShapeRow = panel._list.get_child(1)
-	row1.size = Vector2(200.0, LayersPanel._ShapeRow.ROW_H)
+	var row1: LayerShapeRow = panel._list.get_child(1)
+	row1.size = Vector2(200.0, LayerShapeRow.ROW_H)
 	row1._gui_input(_ctrl_click(Vector2(row1._name_x() + 5.0, 13.0)))
 	await _await_frames(1)
 	assert_eq(panel._selected_shape_keys.size(), 1)
-	var row2: LayersPanel._ShapeRow = panel._list.get_child(2)
-	row2.size = Vector2(200.0, LayersPanel._ShapeRow.ROW_H)
+	var row2: LayerShapeRow = panel._list.get_child(2)
+	row2.size = Vector2(200.0, LayerShapeRow.ROW_H)
 	row2._gui_input(_ctrl_click(Vector2(row2._name_x() + 5.0, 13.0)))
 	await _await_frames(1)
 	assert_eq(panel._selected_shape_keys.size(), 2)
 	row2 = panel._list.get_child(2)
-	row2.size = Vector2(200.0, LayersPanel._ShapeRow.ROW_H)
+	row2.size = Vector2(200.0, LayerShapeRow.ROW_H)
 	row2._gui_input(_right_click(Vector2(row2._name_x() + 5.0, 13.0)))
 	assert_eq(panel._shape_popup.get_item_text(0), "Group")  # same layer -- Group leads the multi menu
 	var got: Array = []
@@ -2894,9 +2894,9 @@ func test_shape_row_right_click_two_same_layer_shapes_emits_group_requested() ->
 ## Rows are looked up by id/type rather than by child index in this block: several of these tests
 ## add a layer after the first refresh, which reshuffles every index (rows are rebuilt top-first).
 
-func _layer_row_for(panel: LayersPanel, layer_id: int) -> LayersPanel._Row:
+func _layer_row_for(panel: LayersPanel, layer_id: int) -> LayerRow:
 	for child in panel._list.get_children():
-		if child is LayersPanel._Row and (child as LayersPanel._Row).layer_id == layer_id:
+		if child is LayerRow and (child as LayerRow).layer_id == layer_id:
 			return child
 	return null
 
@@ -2904,7 +2904,7 @@ func _layer_row_for(panel: LayersPanel, layer_id: int) -> LayersPanel._Row:
 func _shape_rows_of(panel: LayersPanel) -> Array:
 	var out: Array = []
 	for child in panel._list.get_children():
-		if child is LayersPanel._ShapeRow:
+		if child is LayerShapeRow:
 			out.append(child)
 	return out
 
@@ -2919,11 +2919,11 @@ func test_shape_row_move_to_layer_submenu_lists_layers_and_grays_out_the_source(
 	TopologyOps.add_default_shape(doc, Vector2i(4, 4), 2, src, Color.RED)
 	panel.refresh(doc, src)
 	var row := _layer_row_for(panel, src)
-	row.size = Vector2(200.0, LayersPanel._Row.ROW_H)
-	row._gui_input(_click(Vector2(LayersPanel._Row.CHEVRON_X, 13.0)))
+	row.size = Vector2(200.0, LayerRow.ROW_H)
+	row._gui_input(_click(Vector2(LayerRow.CHEVRON_X, 13.0)))
 	await _await_frames(1)
-	var shape_row: LayersPanel._ShapeRow = _shape_rows_of(panel)[0]
-	shape_row.size = Vector2(200.0, LayersPanel._ShapeRow.ROW_H)
+	var shape_row: LayerShapeRow = _shape_rows_of(panel)[0]
+	shape_row.size = Vector2(200.0, LayerShapeRow.ROW_H)
 	shape_row._gui_input(_right_click(Vector2(shape_row._name_x() + 5.0, 13.0)))
 	var item_idx := panel._shape_popup.get_item_index(LayersPanel._ShapeMenuId.MOVE_TO_LAYER)
 	assert_false(panel._shape_popup.is_item_disabled(item_idx))  # two other layers to move onto
@@ -2943,12 +2943,12 @@ func test_shape_row_move_to_layer_item_stays_enabled_when_document_has_one_layer
 	var only := doc.layers.order()[0]
 	TopologyOps.add_default_shape(doc, Vector2i(4, 4), 2, only, Color.RED)
 	panel.refresh(doc, only)
-	var row: LayersPanel._Row = panel._list.get_child(0)
-	row.size = Vector2(200.0, LayersPanel._Row.ROW_H)
-	row._gui_input(_click(Vector2(LayersPanel._Row.CHEVRON_X, 13.0)))
+	var row: LayerRow = panel._list.get_child(0)
+	row.size = Vector2(200.0, LayerRow.ROW_H)
+	row._gui_input(_click(Vector2(LayerRow.CHEVRON_X, 13.0)))
 	await _await_frames(1)
-	var shape_row: LayersPanel._ShapeRow = panel._list.get_child(1)
-	shape_row.size = Vector2(200.0, LayersPanel._ShapeRow.ROW_H)
+	var shape_row: LayerShapeRow = panel._list.get_child(1)
+	shape_row.size = Vector2(200.0, LayerShapeRow.ROW_H)
 	shape_row._gui_input(_right_click(Vector2(shape_row._name_x() + 5.0, 13.0)))
 	var item_idx := panel._shape_popup.get_item_index(LayersPanel._ShapeMenuId.MOVE_TO_LAYER)
 	assert_false(panel._shape_popup.is_item_disabled(item_idx))
@@ -2964,8 +2964,8 @@ func test_move_menu_pick_emits_every_selected_shape_in_one_batch() -> void:
 	var target := doc.layers.add("Target")
 	await _await_frames(1)
 	for i in [0, 1]:
-		var r: LayersPanel._ShapeRow = _shape_rows_of(panel)[i]
-		r.size = Vector2(200.0, LayersPanel._ShapeRow.ROW_H)
+		var r: LayerShapeRow = _shape_rows_of(panel)[i]
+		r.size = Vector2(200.0, LayerShapeRow.ROW_H)
 		r._gui_input(_ctrl_click(Vector2(r._name_x() + 5.0, 13.0)))
 		await _await_frames(1)
 	assert_eq(panel._selected_shape_keys.size(), 2)
@@ -2986,8 +2986,8 @@ func test_move_menu_new_layer_pick_emits_every_selected_shape_with_the_sentinel(
 	_two_shapes_expanded(panel)
 	await _await_frames(1)
 	for i in [0, 1]:
-		var r: LayersPanel._ShapeRow = _shape_rows_of(panel)[i]
-		r.size = Vector2(200.0, LayersPanel._ShapeRow.ROW_H)
+		var r: LayerShapeRow = _shape_rows_of(panel)[i]
+		r.size = Vector2(200.0, LayerShapeRow.ROW_H)
 		r._gui_input(_ctrl_click(Vector2(r._name_x() + 5.0, 13.0)))
 		await _await_frames(1)
 	assert_eq(panel._selected_shape_keys.size(), 2)
@@ -3010,11 +3010,11 @@ func test_dropping_a_multi_selected_row_on_a_layer_moves_the_whole_selection() -
 	var target := doc.layers.add("Target")
 	await _await_frames(1)
 	for i in [0, 1]:
-		var r: LayersPanel._ShapeRow = _shape_rows_of(panel)[i]
-		r.size = Vector2(200.0, LayersPanel._ShapeRow.ROW_H)
+		var r: LayerShapeRow = _shape_rows_of(panel)[i]
+		r.size = Vector2(200.0, LayerShapeRow.ROW_H)
 		r._gui_input(_ctrl_click(Vector2(r._name_x() + 5.0, 13.0)))
 		await _await_frames(1)
-	var dragged: LayersPanel._ShapeRow = _shape_rows_of(panel)[0]
+	var dragged: LayerShapeRow = _shape_rows_of(panel)[0]
 	var multi: Array = []
 	var single: Array = []
 	panel.shapes_move_to_layer_requested.connect(func(seed_ids: Array[int], lid: int) -> void: multi.append([seed_ids, lid]))
@@ -3038,7 +3038,7 @@ func test_dropping_an_unselected_row_on_a_layer_moves_just_that_shape() -> void:
 	var single: Array = []
 	panel.shapes_move_to_layer_requested.connect(func(seed_ids: Array[int], lid: int) -> void: multi.append([seed_ids, lid]))
 	panel.shape_move_to_layer_requested.connect(func(seed_id: int, lid: int) -> void: single.append([seed_id, lid]))
-	panel._on_shape_dropped_on_layer((rows[0] as LayersPanel._ShapeRow).seed_id, target)
+	panel._on_shape_dropped_on_layer((rows[0] as LayerShapeRow).seed_id, target)
 	assert_empty(multi)
 	assert_eq(single.size(), 1)
 
@@ -3058,8 +3058,8 @@ func test_right_click_on_a_canvas_multi_selected_row_keeps_the_whole_selection()
 		fids.append(int(f["seed_id"]))
 	panel.refresh(doc, s["id"], fids)
 	assert_eq(panel._selected_shape_keys.size(), 0)  # highlighted only -- the dict never saw them
-	var r: LayersPanel._ShapeRow = _shape_rows_of(panel)[0]
-	r.size = Vector2(200.0, LayersPanel._ShapeRow.ROW_H)
+	var r: LayerShapeRow = _shape_rows_of(panel)[0]
+	r.size = Vector2(200.0, LayerShapeRow.ROW_H)
 	r._gui_input(_right_click(Vector2(r._name_x() + 5.0, 13.0)))
 	assert_eq(panel._selected_shape_keys.size(), 2)
 	assert_eq(panel._shape_popup.get_item_text(0), "Group")  # the MULTI menu, not the single-shape one
@@ -3077,12 +3077,12 @@ func test_plain_click_on_a_multi_selected_row_still_collapses_to_it() -> void:
 	_two_shapes_expanded(panel)
 	await _await_frames(1)
 	for i in [0, 1]:
-		var r: LayersPanel._ShapeRow = _shape_rows_of(panel)[i]
-		r.size = Vector2(200.0, LayersPanel._ShapeRow.ROW_H)
+		var r: LayerShapeRow = _shape_rows_of(panel)[i]
+		r.size = Vector2(200.0, LayerShapeRow.ROW_H)
 		r._gui_input(_ctrl_click(Vector2(r._name_x() + 5.0, 13.0)))
 		await _await_frames(1)
 	assert_eq(panel._selected_shape_keys.size(), 2)
-	var pick: LayersPanel._ShapeRow = _shape_rows_of(panel)[0]
+	var pick: LayerShapeRow = _shape_rows_of(panel)[0]
 	pick._gui_input(_click(Vector2(pick._name_x() + 5.0, 13.0)))
 	await _await_frames(2)
 	assert_eq(panel._selected_shape_keys.size(), 1)
@@ -3094,8 +3094,8 @@ func test_move_menu_pick_skips_shapes_already_on_the_target() -> void:
 	var s := _two_shapes_expanded(panel)
 	var src: int = s["id"]
 	await _await_frames(1)
-	var row1: LayersPanel._ShapeRow = _shape_rows_of(panel)[0]
-	row1.size = Vector2(200.0, LayersPanel._ShapeRow.ROW_H)
+	var row1: LayerShapeRow = _shape_rows_of(panel)[0]
+	row1.size = Vector2(200.0, LayerShapeRow.ROW_H)
 	row1._gui_input(_ctrl_click(Vector2(row1._name_x() + 5.0, 13.0)))
 	await _await_frames(1)
 	var got: Array = []
@@ -3115,21 +3115,21 @@ func test_cross_layer_multi_select_right_click_offers_move_but_not_group() -> vo
 	TopologyOps.add_default_shape(doc, Vector2i(20, 20), 2, b, Color.BLUE)
 	panel.refresh(doc, a)
 	for i in [0, 1]:  # expand both layer rows (b is top-first, so its row comes first)
-		var lrow: LayersPanel._Row = panel._list.get_child(i * 2)
-		lrow.size = Vector2(200.0, LayersPanel._Row.ROW_H)
-		lrow._gui_input(_click(Vector2(LayersPanel._Row.CHEVRON_X, 13.0)))
+		var lrow: LayerRow = panel._list.get_child(i * 2)
+		lrow.size = Vector2(200.0, LayerRow.ROW_H)
+		lrow._gui_input(_click(Vector2(LayerRow.CHEVRON_X, 13.0)))
 		await _await_frames(1)
-	var b_shape: LayersPanel._ShapeRow = panel._list.get_child(1)
-	b_shape.size = Vector2(200.0, LayersPanel._ShapeRow.ROW_H)
+	var b_shape: LayerShapeRow = panel._list.get_child(1)
+	b_shape.size = Vector2(200.0, LayerShapeRow.ROW_H)
 	b_shape._gui_input(_ctrl_click(Vector2(b_shape._name_x() + 5.0, 13.0)))
 	await _await_frames(1)
-	var a_shape: LayersPanel._ShapeRow = panel._list.get_child(3)
-	a_shape.size = Vector2(200.0, LayersPanel._ShapeRow.ROW_H)
+	var a_shape: LayerShapeRow = panel._list.get_child(3)
+	a_shape.size = Vector2(200.0, LayerShapeRow.ROW_H)
 	a_shape._gui_input(_ctrl_click(Vector2(a_shape._name_x() + 5.0, 13.0)))
 	await _await_frames(1)
 	assert_eq(panel._selected_shape_keys.size(), 2)
 	a_shape = panel._list.get_child(3)
-	a_shape.size = Vector2(200.0, LayersPanel._ShapeRow.ROW_H)
+	a_shape.size = Vector2(200.0, LayerShapeRow.ROW_H)
 	a_shape._gui_input(_right_click(Vector2(a_shape._name_x() + 5.0, 13.0)))
 	# Group needs one common source layer; Move to Layer does not -- so only the latter is offered.
 	var texts := _popup_texts(panel._shape_popup)
@@ -3160,9 +3160,9 @@ func test_chevron_expand_persists_across_panel_instances() -> void:
 	TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, id, Color.RED)
 	panel.set_asset_key("assets/thing")
 	panel.refresh(doc, id)
-	var row: LayersPanel._Row = panel._list.get_child(0)
-	row.size = Vector2(200.0, LayersPanel._Row.ROW_H)
-	row._gui_input(_click(Vector2(LayersPanel._Row.CHEVRON_X, 13.0)))
+	var row: LayerRow = panel._list.get_child(0)
+	row.size = Vector2(200.0, LayerRow.ROW_H)
+	row._gui_input(_click(Vector2(LayerRow.CHEVRON_X, 13.0)))
 	await _await_frames(1)
 	assert_eq(panel._list.get_child_count(), 2)  # expanded
 
@@ -3181,12 +3181,12 @@ func test_shape_selection_persists_and_reemits_on_load() -> void:
 	var fid := TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, id, Color.RED)
 	panel.set_asset_key("assets/thing")
 	panel.refresh(doc, id)
-	var row: LayersPanel._Row = panel._list.get_child(0)
-	row.size = Vector2(200.0, LayersPanel._Row.ROW_H)
-	row._gui_input(_click(Vector2(LayersPanel._Row.CHEVRON_X, 13.0)))
+	var row: LayerRow = panel._list.get_child(0)
+	row.size = Vector2(200.0, LayerRow.ROW_H)
+	row._gui_input(_click(Vector2(LayerRow.CHEVRON_X, 13.0)))
 	await _await_frames(1)
-	var shape_row: LayersPanel._ShapeRow = panel._list.get_child(1)
-	shape_row.size = Vector2(200.0, LayersPanel._ShapeRow.ROW_H)
+	var shape_row: LayerShapeRow = panel._list.get_child(1)
+	shape_row.size = Vector2(200.0, LayerShapeRow.ROW_H)
 	shape_row._gui_input(_click(Vector2(shape_row._name_x() + 5.0, 13.0)))
 	await _await_frames(1)
 
@@ -3199,7 +3199,7 @@ func test_shape_selection_persists_and_reemits_on_load() -> void:
 	assert_eq(got[0].size(), 1)
 	assert_eq(int(got[0][0]["seed_id"]), fid)
 	panel2.refresh(doc, id)
-	var restored_row: LayersPanel._ShapeRow = panel2._list.get_child(1)
+	var restored_row: LayerShapeRow = panel2._list.get_child(1)
 	assert_true(restored_row._is_active)
 
 
@@ -3211,9 +3211,9 @@ func test_rekey_asset_moves_state_without_reloading() -> void:
 	TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, id, Color.RED)
 	panel.set_asset_key("old/key")
 	panel.refresh(doc, id)
-	var row: LayersPanel._Row = panel._list.get_child(0)
-	row.size = Vector2(200.0, LayersPanel._Row.ROW_H)
-	row._gui_input(_click(Vector2(LayersPanel._Row.CHEVRON_X, 13.0)))
+	var row: LayerRow = panel._list.get_child(0)
+	row.size = Vector2(200.0, LayerRow.ROW_H)
+	row._gui_input(_click(Vector2(LayerRow.CHEVRON_X, 13.0)))
 	await _await_frames(1)
 	panel.rekey_asset("new/key")  # e.g. the asset was renamed via the FileSystem dock
 
@@ -3235,9 +3235,9 @@ func _one_line_expanded(panel: LayersPanel) -> Dictionary:
 	var lid := doc.lines.add(PackedInt32Array([v1, v2]), layer_id)
 	doc.lines.set_outline(lid, 1.0, Color.BLUE, FaceData.OutlineJoin.MITER, LineData.LineCap.BUTT)
 	panel.refresh(doc, layer_id)
-	var row: LayersPanel._Row = panel._list.get_child(0)
-	row.size = Vector2(200.0, LayersPanel._Row.ROW_H)
-	row._gui_input(_click(Vector2(LayersPanel._Row.CHEVRON_X, 13.0)))
+	var row: LayerRow = panel._list.get_child(0)
+	row.size = Vector2(200.0, LayerRow.ROW_H)
+	row._gui_input(_click(Vector2(LayerRow.CHEVRON_X, 13.0)))
 	return {"doc": doc, "layer_id": layer_id, "line_id": lid}
 
 
@@ -3247,7 +3247,7 @@ func test_a_line_only_layer_has_a_clickable_chevron() -> void:
 	_one_line_expanded(panel)
 	await _await_frames(1)
 	assert_eq(panel._list.get_child_count(), 2)  # layer row + the one Line row
-	assert_true(panel._list.get_child(1) is LayersPanel._LineRow)
+	assert_true(panel._list.get_child(1) is LayerLineRow)
 
 
 func test_line_row_plain_click_selects_and_emits_line_id() -> void:
@@ -3255,8 +3255,8 @@ func test_line_row_plain_click_selects_and_emits_line_id() -> void:
 	_mount(panel)
 	var s := _one_line_expanded(panel)
 	await _await_frames(1)
-	var row: LayersPanel._LineRow = panel._list.get_child(1)
-	row.size = Vector2(200.0, LayersPanel._LineRow.ROW_H)
+	var row: LayerLineRow = panel._list.get_child(1)
+	row.size = Vector2(200.0, LayerLineRow.ROW_H)
 	var got: Array = []
 	panel.panel_selection_changed.connect(func(shapes: Array) -> void: got.append(shapes))
 	var select_got: Array = []
@@ -3266,7 +3266,7 @@ func test_line_row_plain_click_selects_and_emits_line_id() -> void:
 	assert_eq(got[-1].size(), 1)
 	assert_eq(int(got[-1][0]["line_id"]), s["line_id"])
 	await _await_frames(1)
-	var refreshed: LayersPanel._LineRow = panel._list.get_child(1)
+	var refreshed: LayerLineRow = panel._list.get_child(1)
 	assert_true(refreshed._is_active)
 
 
@@ -3275,8 +3275,8 @@ func test_clicking_a_lines_eye_icon_emits_line_visibility_set() -> void:
 	_mount(panel)
 	var s := _one_line_expanded(panel)
 	await _await_frames(1)
-	var row: LayersPanel._LineRow = panel._list.get_child(1)
-	row.size = Vector2(200.0, LayersPanel._LineRow.ROW_H)
+	var row: LayerLineRow = panel._list.get_child(1)
+	row.size = Vector2(200.0, LayerLineRow.ROW_H)
 	var got: Array = []
 	panel.line_visibility_set.connect(func(line_id: int, visible: bool) -> void: got.append([line_id, visible]))
 	row._gui_input(_click(Vector2(row._eye_x() + 8.0, 13.0)))
@@ -3300,16 +3300,16 @@ func test_line_row_eye_click_with_multi_select_emits_line_visibility_batch_set()
 	doc.edges.add(v3, v4, layer_id)
 	var lid2 := doc.lines.add(PackedInt32Array([v3, v4]), layer_id)
 	panel.refresh(doc, layer_id)
-	var layer_row: LayersPanel._Row = panel._list.get_child(0)
-	layer_row.size = Vector2(200.0, LayersPanel._Row.ROW_H)
-	layer_row._gui_input(_click(Vector2(LayersPanel._Row.CHEVRON_X, 13.0)))
+	var layer_row: LayerRow = panel._list.get_child(0)
+	layer_row.size = Vector2(200.0, LayerRow.ROW_H)
+	layer_row._gui_input(_click(Vector2(LayerRow.CHEVRON_X, 13.0)))
 	await _await_frames(1)
-	var row1: LayersPanel._LineRow = panel._list.get_child(1)
-	row1.size = Vector2(200.0, LayersPanel._LineRow.ROW_H)
+	var row1: LayerLineRow = panel._list.get_child(1)
+	row1.size = Vector2(200.0, LayerLineRow.ROW_H)
 	row1._gui_input(_ctrl_click(Vector2(row1._name_x() + 5.0, 13.0)))
 	await _await_frames(1)
-	var row2: LayersPanel._LineRow = panel._list.get_child(2)
-	row2.size = Vector2(200.0, LayersPanel._LineRow.ROW_H)
+	var row2: LayerLineRow = panel._list.get_child(2)
+	row2.size = Vector2(200.0, LayerLineRow.ROW_H)
 	row2._gui_input(_ctrl_click(Vector2(row2._name_x() + 5.0, 13.0)))
 	await _await_frames(1)
 	assert_eq(panel._selected_line_keys.size(), 2)
@@ -3317,8 +3317,8 @@ func test_line_row_eye_click_with_multi_select_emits_line_visibility_batch_set()
 	panel.line_visibility_batch_set.connect(func(ids: Array, on: bool) -> void: batch_got.append([ids, on]))
 	var single_got: Array = []
 	panel.line_visibility_set.connect(func(line_id: int, on: bool) -> void: single_got.append([line_id, on]))
-	var eye_row: LayersPanel._LineRow = panel._list.get_child(1)
-	eye_row.size = Vector2(200.0, LayersPanel._LineRow.ROW_H)
+	var eye_row: LayerLineRow = panel._list.get_child(1)
+	eye_row.size = Vector2(200.0, LayerLineRow.ROW_H)
 	eye_row._gui_input(_click(Vector2(eye_row._eye_x() + 8.0, 13.0)))
 	assert_empty(single_got)
 	assert_eq(batch_got.size(), 1)
@@ -3334,8 +3334,8 @@ func test_ctrl_clicking_a_lines_eye_asks_for_a_solo_not_a_toggle() -> void:
 	_mount(panel)
 	var s := _one_line_expanded(panel)
 	await _await_frames(1)
-	var row: LayersPanel._LineRow = panel._list.get_child(1)
-	row.size = Vector2(200.0, LayersPanel._LineRow.ROW_H)
+	var row: LayerLineRow = panel._list.get_child(1)
+	row.size = Vector2(200.0, LayerLineRow.ROW_H)
 	var solo_got: Array = []
 	panel.visibility_solo_requested.connect(func(layers: Array[int], shapes: Array[int], lines: Array[int]) -> void:
 		solo_got.append([layers, shapes, lines]))
@@ -3354,8 +3354,8 @@ func test_a_lines_eye_tooltip_hints_ctrl_click_only() -> void:
 	_mount(panel)
 	_one_line_expanded(panel)
 	await _await_frames(1)
-	var row: LayersPanel._LineRow = panel._list.get_child(1)
-	row.size = Vector2(200.0, LayersPanel._LineRow.ROW_H)
+	var row: LayerLineRow = panel._list.get_child(1)
+	row.size = Vector2(200.0, LayerLineRow.ROW_H)
 	var tip := row._get_tooltip(Vector2(row._eye_x() + 8.0, 13.0))
 	assert_contains(tip, "Ctrl+click")
 	assert_false(tip.contains("alpha"))
@@ -3367,8 +3367,8 @@ func test_double_click_line_row_starts_rename_and_commit_emits_line_rename_reque
 	_mount(panel)
 	var s := _one_line_expanded(panel)
 	await _await_frames(1)
-	var row: LayersPanel._LineRow = panel._list.get_child(1)
-	row.size = Vector2(200.0, LayersPanel._LineRow.ROW_H)
+	var row: LayerLineRow = panel._list.get_child(1)
+	row.size = Vector2(200.0, LayerLineRow.ROW_H)
 	var got: Array = []
 	panel.line_rename_requested.connect(func(line_id: int, new_name: String) -> void: got.append([line_id, new_name]))
 	row._gui_input(_click(Vector2(row._name_x() + 5.0, 13.0), true))
@@ -3377,15 +3377,15 @@ func test_double_click_line_row_starts_rename_and_commit_emits_line_rename_reque
 	assert_eq(got, [[s["line_id"], "Fence"]])
 
 
-## Delete lives only in the Line row's context menu (see _LineRow._show_trash's own doc comment --
-## the hover-trash icon is deliberately off, same as _ShapeRow, since it would overlap the eye icon).
+## Delete lives only in the Line row's context menu (see LayerLineRow._show_trash's own doc comment --
+## the hover-trash icon is deliberately off, same as LayerShapeRow, since it would overlap the eye icon).
 func test_line_context_menu_delete_emits_line_delete_requested() -> void:
 	var panel := LayersPanel.new()
 	_mount(panel)
 	var s := _one_line_expanded(panel)
 	await _await_frames(1)
-	var row: LayersPanel._LineRow = panel._list.get_child(1)
-	row.size = Vector2(200.0, LayersPanel._LineRow.ROW_H)
+	var row: LayerLineRow = panel._list.get_child(1)
+	row.size = Vector2(200.0, LayerLineRow.ROW_H)
 	row._gui_input(_right_click(Vector2(row._name_x() + 5.0, 13.0)))
 	var got: Array = []
 	panel.line_delete_requested.connect(func(line_id: int) -> void: got.append(line_id))
@@ -3400,8 +3400,8 @@ func test_ctrl_click_line_row_toggles_multi_select_without_selecting() -> void:
 	await _await_frames(1)
 	var select_got: Array = []
 	panel.line_select_requested.connect(func(_l: int, _s: int) -> void: select_got.append(true))
-	var row: LayersPanel._LineRow = panel._list.get_child(1)
-	row.size = Vector2(200.0, LayersPanel._LineRow.ROW_H)
+	var row: LayerLineRow = panel._list.get_child(1)
+	row.size = Vector2(200.0, LayerLineRow.ROW_H)
 	row._gui_input(_ctrl_click(Vector2(row._name_x() + 5.0, 13.0)))
 	assert_eq(select_got, [])  # ctrl-click toggles multi-select, never selects
 	assert_eq(panel._selected_line_keys.size(), 1)
@@ -3418,17 +3418,17 @@ func test_selecting_a_line_clears_a_previously_selected_shape() -> void:
 	doc.edges.add(v1, v2, layer_id)
 	var lid := doc.lines.add(PackedInt32Array([v1, v2]), layer_id)
 	panel.refresh(doc, layer_id)
-	var lrow: LayersPanel._Row = panel._list.get_child(0)
-	lrow.size = Vector2(200.0, LayersPanel._Row.ROW_H)
-	lrow._gui_input(_click(Vector2(LayersPanel._Row.CHEVRON_X, 13.0)))
+	var lrow: LayerRow = panel._list.get_child(0)
+	lrow.size = Vector2(200.0, LayerRow.ROW_H)
+	lrow._gui_input(_click(Vector2(LayerRow.CHEVRON_X, 13.0)))
 	await _await_frames(1)
-	var shape_row: LayersPanel._ShapeRow = panel._list.get_child(1)
-	shape_row.size = Vector2(200.0, LayersPanel._ShapeRow.ROW_H)
+	var shape_row: LayerShapeRow = panel._list.get_child(1)
+	shape_row.size = Vector2(200.0, LayerShapeRow.ROW_H)
 	shape_row._gui_input(_click(Vector2(shape_row._name_x() + 5.0, 13.0)))
 	assert_eq(panel._selected_shape_keys.size(), 1)
 	await _await_frames(1)
-	var line_row: LayersPanel._LineRow = panel._list.get_child(2)
-	line_row.size = Vector2(200.0, LayersPanel._LineRow.ROW_H)
+	var line_row: LayerLineRow = panel._list.get_child(2)
+	line_row.size = Vector2(200.0, LayerLineRow.ROW_H)
 	line_row._gui_input(_click(Vector2(line_row._name_x() + 5.0, 13.0)))
 	assert_eq(panel._selected_shape_keys.size(), 0)
 	assert_eq(panel._selected_line_keys.size(), 1)
@@ -3445,13 +3445,13 @@ func test_line_row_right_click_opens_move_to_layer_menu() -> void:
 	# re-refresh and locate the Line row by type instead of assuming a fixed child index.
 	panel.refresh(doc, s["layer_id"])
 	await _await_frames(1)
-	var row: LayersPanel._LineRow = null
+	var row: LayerLineRow = null
 	for child in panel._list.get_children():
-		if child is LayersPanel._LineRow:
+		if child is LayerLineRow:
 			row = child
 			break
 	assert_not_null(row)
-	row.size = Vector2(200.0, LayersPanel._LineRow.ROW_H)
+	row.size = Vector2(200.0, LayerLineRow.ROW_H)
 	row._gui_input(_right_click(Vector2(row._name_x() + 5.0, 13.0)))
 	assert_true(panel._line_popup.item_count > 0)
 
@@ -3491,13 +3491,13 @@ func test_line_row_move_to_layer_item_stays_enabled_when_document_has_one_layer(
 	_mount(panel)
 	_one_line_expanded(panel)
 	await _await_frames(1)
-	var row: LayersPanel._LineRow = null
+	var row: LayerLineRow = null
 	for child in panel._list.get_children():
-		if child is LayersPanel._LineRow:
+		if child is LayerLineRow:
 			row = child
 			break
 	assert_not_null(row)
-	row.size = Vector2(200.0, LayersPanel._LineRow.ROW_H)
+	row.size = Vector2(200.0, LayerLineRow.ROW_H)
 	row._gui_input(_right_click(Vector2(row._name_x() + 5.0, 13.0)))
 	var idx := panel._line_popup.get_item_index(LayersPanel._LineMenuId.MOVE_TO_LAYER)
 	assert_false(panel._line_popup.is_item_disabled(idx))
@@ -3510,8 +3510,8 @@ func test_line_context_menu_close_path_disabled_below_three_points() -> void:
 	_mount(panel)
 	var s := _one_line_expanded(panel)  # a 2-point line -- can never close
 	await _await_frames(1)
-	var row: LayersPanel._LineRow = panel._list.get_child(1)
-	row.size = Vector2(200.0, LayersPanel._LineRow.ROW_H)
+	var row: LayerLineRow = panel._list.get_child(1)
+	row.size = Vector2(200.0, LayerLineRow.ROW_H)
 	row._gui_input(_right_click(Vector2(row._name_x() + 5.0, 13.0)))
 	assert_true(panel._line_popup.is_item_disabled(panel._line_popup.get_item_index(LayersPanel._LineMenuId.CLOSE_PATH)))
 
@@ -3528,12 +3528,12 @@ func test_line_context_menu_close_path_click_emits_line_close_requested() -> voi
 	doc.edges.add(v2, v3, layer_id)
 	var lid := doc.lines.add(PackedInt32Array([v1, v2, v3]), layer_id)
 	panel.refresh(doc, layer_id)
-	var lrow: LayersPanel._Row = panel._list.get_child(0)
-	lrow.size = Vector2(200.0, LayersPanel._Row.ROW_H)
-	lrow._gui_input(_click(Vector2(LayersPanel._Row.CHEVRON_X, 13.0)))
+	var lrow: LayerRow = panel._list.get_child(0)
+	lrow.size = Vector2(200.0, LayerRow.ROW_H)
+	lrow._gui_input(_click(Vector2(LayerRow.CHEVRON_X, 13.0)))
 	await _await_frames(1)
-	var row: LayersPanel._LineRow = panel._list.get_child(1)
-	row.size = Vector2(200.0, LayersPanel._LineRow.ROW_H)
+	var row: LayerLineRow = panel._list.get_child(1)
+	row.size = Vector2(200.0, LayerLineRow.ROW_H)
 	row._gui_input(_right_click(Vector2(row._name_x() + 5.0, 13.0)))
 	assert_false(panel._line_popup.is_item_disabled(panel._line_popup.get_item_index(LayersPanel._LineMenuId.CLOSE_PATH)))
 	var got: Array = []
@@ -3549,12 +3549,12 @@ func test_shape_context_menu_open_path_disabled_without_a_selected_edge() -> voi
 	var id := doc.layers.order()[0]
 	TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, id, Color.RED)
 	panel.refresh(doc, id)  # no selected_edges passed -- nothing selected
-	var row: LayersPanel._Row = panel._list.get_child(0)
-	row.size = Vector2(200.0, LayersPanel._Row.ROW_H)
-	row._gui_input(_click(Vector2(LayersPanel._Row.CHEVRON_X, 13.0)))
+	var row: LayerRow = panel._list.get_child(0)
+	row.size = Vector2(200.0, LayerRow.ROW_H)
+	row._gui_input(_click(Vector2(LayerRow.CHEVRON_X, 13.0)))
 	await _await_frames(1)
-	var shape_row: LayersPanel._ShapeRow = panel._list.get_child(1)
-	shape_row.size = Vector2(200.0, LayersPanel._ShapeRow.ROW_H)
+	var shape_row: LayerShapeRow = panel._list.get_child(1)
+	shape_row.size = Vector2(200.0, LayerShapeRow.ROW_H)
 	shape_row._gui_input(_right_click(Vector2(shape_row._name_x() + 5.0, 13.0)))
 	assert_true(panel._shape_popup.is_item_disabled(panel._shape_popup.get_item_index(LayersPanel._ShapeMenuId.OPEN_PATH)))
 
@@ -3570,8 +3570,8 @@ func test_shape_context_menu_open_path_enabled_and_emits_with_one_selected_bound
 	# layer on this same refresh() call (see _add_layer_row), so no chevron click is needed here;
 	# clicking it anyway would TOGGLE an already-expanded layer back closed.
 	panel.refresh(doc, id, [] as Array[int], [eid] as Array[int])
-	var shape_row: LayersPanel._ShapeRow = panel._list.get_child(1)
-	shape_row.size = Vector2(200.0, LayersPanel._ShapeRow.ROW_H)
+	var shape_row: LayerShapeRow = panel._list.get_child(1)
+	shape_row.size = Vector2(200.0, LayerShapeRow.ROW_H)
 	shape_row._gui_input(_right_click(Vector2(shape_row._name_x() + 5.0, 13.0)))
 	assert_false(panel._shape_popup.is_item_disabled(panel._shape_popup.get_item_index(LayersPanel._ShapeMenuId.OPEN_PATH)))
 	var got: Array = []
@@ -3591,25 +3591,25 @@ func _outline_doc() -> Dictionary:
 	return {"doc": doc, "id": id, "art": art, "art2": art2, "primary": primary}
 
 
-func _shape_row_for(panel: LayersPanel, seed_id: int) -> LayersPanel._ShapeRow:
+func _shape_row_for(panel: LayersPanel, seed_id: int) -> LayerShapeRow:
 	for child in panel._list.get_children():
-		if child is LayersPanel._ShapeRow and (child as LayersPanel._ShapeRow).seed_id == seed_id:
+		if child is LayerShapeRow and (child as LayerShapeRow).seed_id == seed_id:
 			return child
 	return null
 
 
 func _expand_first_layer(panel: LayersPanel) -> void:
-	var row: LayersPanel._Row = panel._list.get_child(0)
-	row.size = Vector2(200.0, LayersPanel._Row.ROW_H)
-	row._gui_input(_click(Vector2(LayersPanel._Row.CHEVRON_X, 13.0)))
+	var row: LayerRow = panel._list.get_child(0)
+	row.size = Vector2(200.0, LayerRow.ROW_H)
+	row._gui_input(_click(Vector2(LayerRow.CHEVRON_X, 13.0)))
 	await _await_frames(1)
 	panel._thumb_scheduler.flush()  # thumbnails build progressively -- land them all for the asserts
 
 
-func _shape_rows(panel: LayersPanel) -> Array[LayersPanel._ShapeRow]:
-	var out: Array[LayersPanel._ShapeRow] = []
+func _shape_rows(panel: LayersPanel) -> Array[LayerShapeRow]:
+	var out: Array[LayerShapeRow] = []
 	for child in panel._list.get_children():
-		if child is LayersPanel._ShapeRow:
+		if child is LayerShapeRow:
 			out.append(child)
 	return out
 
@@ -3623,8 +3623,8 @@ func test_the_layer_menu_has_one_layer_outline_item_that_opens_the_settings() ->
 	var id := doc.layers.order()[0]
 	TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, id, Color.RED)
 	panel.refresh(doc, id)
-	var row: LayersPanel._Row = panel._list.get_child(0)
-	row.size = Vector2(200.0, LayersPanel._Row.ROW_H)
+	var row: LayerRow = panel._list.get_child(0)
+	row.size = Vector2(200.0, LayerRow.ROW_H)
 	row._gui_input(_right_click(Vector2(60.0, 13.0)))
 	var texts := _popup_texts(panel._popup)
 	assert_true(texts.has("Layer Outline…"))
@@ -3713,7 +3713,7 @@ func test_an_ordinary_shape_row_keeps_its_normal_menu() -> void:
 	panel.refresh(s["doc"], s["id"])
 	await _expand_first_layer(panel)
 	var art_row := _shape_row_for(panel, s["art"])
-	art_row.size = Vector2(200.0, LayersPanel._ShapeRow.ROW_H)
+	art_row.size = Vector2(200.0, LayerShapeRow.ROW_H)
 	art_row._gui_input(_right_click(Vector2(art_row._name_x() + 5.0, 13.0)))
 	var texts := _popup_texts(panel._shape_popup)
 	assert_true(texts.has("Add Outline"))
@@ -3795,7 +3795,7 @@ func test_grid_view_shows_lines_as_tiles() -> void:
 	panel._thumb_scheduler.flush()
 	var tile: LineTile = null
 	for child in panel._items():
-		assert_false(child is LayersPanel._LineRow)
+		assert_false(child is LayerLineRow)
 		if child is LineTile and (child as LineTile).line_id == int(s["line_id"]):
 			tile = child
 	assert_not_null(tile)
@@ -4038,7 +4038,7 @@ func test_a_refresh_reuses_rows_and_tiles() -> void:
 	_mount(panel)
 	var s := _grid_three_shapes(panel)
 	await _expand_first_layer(panel)
-	var layer_row: LayersPanel._Row = panel._list.get_child(0)
+	var layer_row: LayerRow = panel._list.get_child(0)
 	var tile := _tile_for(panel, s["a"])
 	panel.refresh(s["doc"], s["id"])
 	assert_true(is_same(panel._list.get_child(0), layer_row))
@@ -4141,7 +4141,7 @@ func test_list_rows_show_an_icon_left_of_the_name() -> void:
 	assert_eq(rows.size(), 2)
 	for r in rows:
 		assert_true(r.has_art())
-		assert_eq(r._name_x(), LayersPanel._ShapeRow.NAME_X + LayersPanel._ShapeRow.ICON_SIZE + LayersPanel._ShapeRow.ICON_GAP + r._indent)
+		assert_eq(r._name_x(), LayerShapeRow.NAME_X + LayerShapeRow.ICON_SIZE + LayerShapeRow.ICON_GAP + r._indent)
 		assert_lt(r.icon_rect().end.x, r._name_x())
 
 
@@ -4179,7 +4179,7 @@ func test_the_hover_card_shows_for_a_tile_and_a_row_icon_only() -> void:
 	await _await_frames(1)
 	panel._thumb_scheduler.flush()
 	var row := _shape_rows(panel)[0]
-	row.size = Vector2(240, LayersPanel._ShapeRow.ROW_H)
+	row.size = Vector2(240, LayerShapeRow.ROW_H)
 	assert_false(panel._card_try_show(row, Vector2(row._name_x() + 10.0, 13.0)))
 	assert_false(panel._card.is_showing())
 	assert_true(panel._card_try_show(row, row.icon_rect().get_center()))
@@ -4416,12 +4416,12 @@ func _popup_texts(popup: PopupMenu) -> Array[String]:
 ## Both shapes of `_two_shapes_expanded` ctrl-selected, then the second row right-clicked.
 func _right_click_two_shapes(panel: LayersPanel) -> void:
 	for i in [1, 2]:
-		var row: LayersPanel._ShapeRow = panel._list.get_child(i)
-		row.size = Vector2(200.0, LayersPanel._ShapeRow.ROW_H)
+		var row: LayerShapeRow = panel._list.get_child(i)
+		row.size = Vector2(200.0, LayerShapeRow.ROW_H)
 		row._gui_input(_ctrl_click(Vector2(row._name_x() + 5.0, 13.0)))
 		await _await_frames(1)
-	var row2: LayersPanel._ShapeRow = panel._list.get_child(2)
-	row2.size = Vector2(200.0, LayersPanel._ShapeRow.ROW_H)
+	var row2: LayerShapeRow = panel._list.get_child(2)
+	row2.size = Vector2(200.0, LayerShapeRow.ROW_H)
 	row2._gui_input(_right_click(Vector2(row2._name_x() + 5.0, 13.0)))
 
 
@@ -4484,11 +4484,11 @@ func _right_click_two_layers(panel: LayersPanel) -> Dictionary:
 	panel.refresh(doc, top)
 	for lid in [top, bottom]:
 		var row := _layer_row_for(panel, lid)
-		row.size = Vector2(200.0, LayersPanel._Row.ROW_H)
-		row._gui_input(_ctrl_click(Vector2(LayersPanel._Row.NAME_X + 10.0, 13.0)))
+		row.size = Vector2(200.0, LayerRow.ROW_H)
+		row._gui_input(_ctrl_click(Vector2(LayerRow.NAME_X + 10.0, 13.0)))
 		await _await_frames(1)
 	var r := _layer_row_for(panel, bottom)
-	r.size = Vector2(200.0, LayersPanel._Row.ROW_H)
+	r.size = Vector2(200.0, LayerRow.ROW_H)
 	r._gui_input(_right_click(Vector2(60.0, 13.0)))
 	return {"doc": doc, "bottom": bottom, "top": top}
 
@@ -4599,17 +4599,17 @@ func _right_click_two_lines(panel: LayersPanel) -> Dictionary:
 		doc.edges.add(v1, v2, layer_id)
 		lines.append(doc.lines.add(PackedInt32Array([v1, v2]), layer_id))
 	panel.refresh(doc, layer_id)
-	var lrow: LayersPanel._Row = panel._list.get_child(0)
-	lrow.size = Vector2(200.0, LayersPanel._Row.ROW_H)
-	lrow._gui_input(_click(Vector2(LayersPanel._Row.CHEVRON_X, 13.0)))
+	var lrow: LayerRow = panel._list.get_child(0)
+	lrow.size = Vector2(200.0, LayerRow.ROW_H)
+	lrow._gui_input(_click(Vector2(LayerRow.CHEVRON_X, 13.0)))
 	await _await_frames(1)
 	for i in [1, 2]:
-		var row: LayersPanel._LineRow = panel._list.get_child(i)
-		row.size = Vector2(200.0, LayersPanel._LineRow.ROW_H)
+		var row: LayerLineRow = panel._list.get_child(i)
+		row.size = Vector2(200.0, LayerLineRow.ROW_H)
 		row._gui_input(_ctrl_click(Vector2(row._name_x() + 5.0, 13.0)))
 		await _await_frames(1)
-	var row2: LayersPanel._LineRow = panel._list.get_child(2)
-	row2.size = Vector2(200.0, LayersPanel._LineRow.ROW_H)
+	var row2: LayerLineRow = panel._list.get_child(2)
+	row2.size = Vector2(200.0, LayerLineRow.ROW_H)
 	row2._gui_input(_right_click(Vector2(row2._name_x() + 5.0, 13.0)))
 	return {"doc": doc, "layer_id": layer_id, "lines": lines}
 
@@ -4659,7 +4659,7 @@ func test_line_multi_move_new_layer_emits_every_selected_line_with_the_sentinel(
 
 func _layer_menu_texts(panel: LayersPanel, layer_id: int) -> Array[String]:
 	var row := _layer_row_for(panel, layer_id)
-	row.size = Vector2(200.0, LayersPanel._Row.ROW_H)
+	row.size = Vector2(200.0, LayerRow.ROW_H)
 	row._gui_input(_right_click(Vector2(60.0, 13.0)))
 	return _popup_texts(panel._popup)
 
@@ -4672,7 +4672,7 @@ func test_a_plain_shape_offers_exclude_and_then_include() -> void:
 	panel.refresh(doc, s["id"])
 	await _expand_first_layer(panel)
 	var art_row := _shape_row_for(panel, s["art"])
-	art_row.size = Vector2(200.0, LayersPanel._ShapeRow.ROW_H)
+	art_row.size = Vector2(200.0, LayerShapeRow.ROW_H)
 	art_row._gui_input(_right_click(Vector2(art_row._name_x() + 5.0, 13.0)))
 	assert_true(_popup_texts(panel._shape_popup).has("Exclude from Layer Outline"))
 	assert_false(_popup_texts(panel._shape_popup).has("Include in Layer Outline"))
@@ -4683,7 +4683,7 @@ func test_a_plain_shape_offers_exclude_and_then_include() -> void:
 	panel.refresh(doc, s["id"])
 	await _await_frames(1)
 	art_row = _shape_row_for(panel, s["art"])
-	art_row.size = Vector2(200.0, LayersPanel._ShapeRow.ROW_H)
+	art_row.size = Vector2(200.0, LayerShapeRow.ROW_H)
 	art_row._gui_input(_right_click(Vector2(art_row._name_x() + 5.0, 13.0)))
 	assert_true(_popup_texts(panel._shape_popup).has("Include in Layer Outline"))
 	assert_false(_popup_texts(panel._shape_popup).has("Exclude from Layer Outline"))
@@ -4797,7 +4797,7 @@ func test_a_click_on_the_badge_asks_for_the_settings_and_selects_nothing() -> vo
 	var s := _outline_doc()
 	panel.refresh(s["doc"], s["id"])
 	var row := _layer_row_for(panel, s["id"])
-	row.size = Vector2(240.0, LayersPanel._Row.ROW_H)
+	row.size = Vector2(240.0, LayerRow.ROW_H)
 	var asked: Array[int] = []
 	var picked: Array[int] = []
 	panel.layer_outline_settings_requested.connect(func(id: int) -> void: asked.append(id))
@@ -4813,12 +4813,12 @@ func test_a_click_beside_the_badge_still_selects_the_row() -> void:
 	var s := _outline_doc()
 	panel.refresh(s["doc"], s["id"])
 	var row := _layer_row_for(panel, s["id"])
-	row.size = Vector2(240.0, LayersPanel._Row.ROW_H)
+	row.size = Vector2(240.0, LayerRow.ROW_H)
 	var asked: Array[int] = []
 	var picked: Array[int] = []
 	panel.layer_outline_settings_requested.connect(func(id: int) -> void: asked.append(id))
 	panel.select_requested.connect(func(id: int) -> void: picked.append(id))
-	row._gui_input(_click(Vector2(LayersPanel._Row.NAME_X + 30.0, 13.0)))
+	row._gui_input(_click(Vector2(LayerRow.NAME_X + 30.0, 13.0)))
 	assert_empty(asked)
 	assert_eq(picked, [s["id"]])
 
@@ -4831,7 +4831,7 @@ func test_a_layer_without_an_outline_ignores_a_click_where_the_badge_would_be() 
 	TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, id, Color.RED)
 	panel.refresh(doc, id)
 	var row := _layer_row_for(panel, id)
-	row.size = Vector2(240.0, LayersPanel._Row.ROW_H)
+	row.size = Vector2(240.0, LayerRow.ROW_H)
 	var asked: Array[int] = []
 	panel.layer_outline_settings_requested.connect(func(lid: int) -> void: asked.append(lid))
 	row._gui_input(_click(Vector2(row._layer_outline_badge_cx(), 13.0)))
@@ -4839,12 +4839,12 @@ func test_a_layer_without_an_outline_ignores_a_click_where_the_badge_would_be() 
 
 
 func test_the_badge_slot_sits_left_of_the_component_badge_and_the_side_label() -> void:
-	var row := LayersPanel._Row.new()
-	row.size = Vector2(240.0, LayersPanel._Row.ROW_H)
+	var row := LayerRow.new()
+	row.size = Vector2(240.0, LayerRow.ROW_H)
 	assert_lt(row._layer_outline_badge_cx(), row._badge_cx())
 	assert_lt(row._side_label_right_x(), row._layer_outline_badge_cx())
 	row.setup(1, "x", true, false, false, Color(0, 0, 0, 0), false, false, false, false, false, "left")  # a side tag draws the leftmost slot
-	assert_gt(row._right_reserved_w(), LayersPanel._Row.ICON_W * 2.0 + LayersPanel._Row.SIDE_LABEL_W)
+	assert_gt(row._right_reserved_w(), LayerRow.ICON_W * 2.0 + LayerRow.SIDE_LABEL_W)
 
 
 # --- the name column only clears what the row draws ---------------------------------------------------
@@ -4852,24 +4852,24 @@ func test_the_badge_slot_sits_left_of_the_component_badge_and_the_side_label() -
 ## A layer row with no badge reserves just its eye + lock, and its name runs up to them -- the trash column
 ## it never shows is not reserved either.
 func test_a_bare_layer_row_gives_its_name_everything_left_of_the_eye_and_lock() -> void:
-	var row := LayersPanel._Row.new()
-	row.size = Vector2(240.0, LayersPanel._Row.ROW_H)
+	var row := LayerRow.new()
+	row.size = Vector2(240.0, LayerRow.ROW_H)
 	row.setup(1, "a_long_layer_name", true, false, false)
-	assert_eq(row._right_reserved_w(), LayersPanel._Row.ICON_W * 2.0)
+	assert_eq(row._right_reserved_w(), LayerRow.ICON_W * 2.0)
 	assert_eq(row._trash_reserved_w(), 0.0)
-	var expected := 240.0 - row._name_x() - PanelRow.TRASH_MARGIN - LayersPanel._Row.ICON_W * 2.0 - 4.0
+	var expected := 240.0 - row._name_x() - PanelRow.TRASH_MARGIN - LayerRow.ICON_W * 2.0 - 4.0
 	assert_lt(absf(row._name_avail() - expected), 0.001)
 	assert_lt(row._name_x() + row._name_avail(), row._eye_x())
 
 
 ## Each drawn badge pulls the name's edge in to its own slot (and the slots left of it stay reserved).
 func test_a_layer_row_reserves_up_to_its_leftmost_drawn_badge() -> void:
-	var row := LayersPanel._Row.new()
-	row.size = Vector2(240.0, LayersPanel._Row.ROW_H)
-	var eyes: float = LayersPanel._Row.ICON_W * 2.0
-	var dot: float = LayersPanel._Row.DOT_GAP + LayersPanel._Row.DOT_R * 2.0
-	var kind: float = LayersPanel._Row.BADGE_GAP + LayersPanel._Row.BADGE_ICON_R * 2.0
-	var outline: float = LayersPanel._Row.LAYER_OUTLINE_BADGE_GAP + LayersPanel._Row.LAYER_OUTLINE_BADGE_R * 2.0
+	var row := LayerRow.new()
+	row.size = Vector2(240.0, LayerRow.ROW_H)
+	var eyes: float = LayerRow.ICON_W * 2.0
+	var dot: float = LayerRow.DOT_GAP + LayerRow.DOT_R * 2.0
+	var kind: float = LayerRow.BADGE_GAP + LayerRow.BADGE_ICON_R * 2.0
+	var outline: float = LayerRow.LAYER_OUTLINE_BADGE_GAP + LayerRow.LAYER_OUTLINE_BADGE_R * 2.0
 	row.setup(1, "x", true, false, false, Color.RED)
 	assert_eq(row._right_reserved_w(), eyes + dot)
 	row.setup(1, "x", true, false, false, Color(0, 0, 0, 0), false, false, true)  # a component
@@ -4883,23 +4883,23 @@ func test_a_layer_row_reserves_up_to_its_leftmost_drawn_badge() -> void:
 
 ## The same on a shape row: only the tint / kind / Outline / side slots in use are cleared.
 func test_a_shape_row_reserves_up_to_its_leftmost_drawn_badge() -> void:
-	var row := LayersPanel._ShapeRow.new()
-	row.size = Vector2(240.0, LayersPanel._ShapeRow.ROW_H)
-	var tint: float = LayersPanel._ShapeRow.TINT_GAP + LayersPanel._ShapeRow.TINT_ICON_R * 2.0
-	var kind: float = LayersPanel._ShapeRow.BADGE_GAP + LayersPanel._ShapeRow.BADGE_ICON_R * 2.0
+	var row := LayerShapeRow.new()
+	row.size = Vector2(240.0, LayerShapeRow.ROW_H)
+	var tint: float = LayerShapeRow.TINT_GAP + LayerShapeRow.TINT_ICON_R * 2.0
+	var kind: float = LayerShapeRow.BADGE_GAP + LayerShapeRow.BADGE_ICON_R * 2.0
 	row.setup(0, 0, "x", false)
-	assert_eq(row._right_reserved_w(), LayersPanel._ShapeRow.EYE_W)
+	assert_eq(row._right_reserved_w(), LayerShapeRow.EYE_W)
 	assert_eq(row._trash_reserved_w(), 0.0)
 	row.setup(0, 0, "x", false, false, true)  # a tint target
-	assert_eq(row._right_reserved_w(), LayersPanel._ShapeRow.EYE_W + tint)
+	assert_eq(row._right_reserved_w(), LayerShapeRow.EYE_W + tint)
 	row.setup(0, 0, "x", false, false, false, "", "", "", false, true)  # a shape component
-	assert_eq(row._right_reserved_w(), LayersPanel._ShapeRow.EYE_W + tint + kind)
+	assert_eq(row._right_reserved_w(), LayerShapeRow.EYE_W + tint + kind)
 
 
 ## A Line row reserves its eye alone, and its name reaches it.
 func test_a_line_row_name_runs_up_to_its_eye() -> void:
-	var row := LayersPanel._LineRow.new()
-	row.size = Vector2(240.0, LayersPanel._LineRow.ROW_H)
+	var row := LayerLineRow.new()
+	row.size = Vector2(240.0, LayerLineRow.ROW_H)
 	assert_eq(row._trash_reserved_w(), 0.0)
 	assert_lt(row._name_x() + row._name_avail(), row._eye_x())
 
@@ -4964,12 +4964,12 @@ func test_an_only_child_sub_layer_row_shows_its_z_index_too() -> void:
 
 
 func test_z_label_shifts_the_name_right_without_reserving_right_hand_width() -> void:
-	var row := LayersPanel._Row.new()
-	row.size = Vector2(300.0, LayersPanel._Row.ROW_H)
+	var row := LayerRow.new()
+	row.size = Vector2(300.0, LayerRow.ROW_H)
 	var bare_name_x := row._name_x()
 	var bare_reserved := row._right_reserved_w()
 	row.set_stack_z(2, 3)
-	assert_eq(row._name_x(), bare_name_x + LayersPanel._Row.Z_LABEL_W)
+	assert_eq(row._name_x(), bare_name_x + LayerRow.Z_LABEL_W)
 	assert_eq(row._right_reserved_w(), bare_reserved)  # a right-hand slot would squeeze the name by ~100 px
 	row.set_stack_z(0, 3)
 	assert_eq(row._name_x(), bare_name_x)

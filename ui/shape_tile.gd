@@ -3,7 +3,7 @@ extends ShapeItem
 ## A shape unit in the Layers panel's grid view: its art (`ShapeThumbnail`) fitted to the tile's
 ## square -- aspect kept, centred, so every shape reads at one size whatever its real extent (or, in
 ## relative-scale mode, at the layer's shared scale). Same signals, state and gestures as the list's
-## `_ShapeRow` (`ShapeItem`); only the layout differs: the eye sits in the top-right corner (shown on
+## `LayerShapeRow` (`ShapeItem`); only the layout differs: the eye sits in the top-right corner (shown on
 ## hover, or always while hidden / dimmed), badges in the top-left, side letters bottom-left, a
 ## reorder drop lands left/right of the tile. No name is drawn -- the hover card (or tooltip) carries
 ## it, with the shape's size in cells. A rename edits in a top-level strip over the bottom edge. The
@@ -90,7 +90,7 @@ func _draw_badges() -> void:
 
 
 ## Eye corner first (left: toggle, Ctrl+left: solo, right: preview alpha), else the body's context menu /
-## modifier clicks -- the row's own order (`_ShapeRow._pre_input`).
+## modifier clicks -- the row's own order (`LayerShapeRow._pre_input`).
 func _pre_input(mb: InputEventMouseButton) -> bool:
 	var on_eye := _eye_rect().has_point(mb.position)
 	if mb.button_index == MOUSE_BUTTON_RIGHT:

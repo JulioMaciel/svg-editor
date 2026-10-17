@@ -341,7 +341,7 @@ func test_the_layers_panels_solo_signal_reaches_the_shell_and_the_rows_follow() 
 	assert_false(shell._doc.layers.get_layer(b).visible)
 	var rows := {}
 	for child in shell._layers._list.get_children():
-		var row := child as LayersPanel._Row
+		var row := child as LayerRow
 		if row != null:
 			rows[row.layer_id] = row._visible_on
 	assert_eq(rows, {a: true, b: false})

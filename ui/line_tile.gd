@@ -2,7 +2,7 @@ class_name LineTile
 extends LineItem
 ## A Line (.claude/docs/LINES.md) in the Layers panel's grid view: its outline band (`ShapeThumbnail
 ## .build_line`) fitted to the tile's square, in its layer's `TileFlow` after the shape tiles (the
-## list's own order). Same gestures as the list's `_LineRow` (`LineItem`): press, ctrl/shift/alt, eye
+## list's own order). Same gestures as the list's `LayerLineRow` (`LineItem`): press, ctrl/shift/alt, eye
 ## (top-right corner), right-click menu, top-level rename. No drag -- a Line row doesn't drag either --
 ## and no preview alpha. The chrome and thumbnail state are `TileLook`, shared with `ShapeTile`. See
 ## .claude/docs/LAYERS_PANEL.md "Grid view".

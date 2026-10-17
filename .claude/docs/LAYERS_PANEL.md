@@ -3,7 +3,7 @@
 Layers-panel and Layer-mode behaviour with no feature doc of their own. Moved verbatim from CLAUDE.md's
 Standing decisions (2026-09-26); CLAUDE.md keeps short invariants pointing here. Full-path name
 uniqueness lives in `NAME_UNIQUENESS.md`. The grid (thumbnail) view and the resizable dock are at the
-end ("Grid view").
+end ("Grid view"). The row classes live in `ui/layers/` (`LayerRow`, `LayerShapeRow`, `LayerLineRow`, `LayersBoxOverlay`).
 
 ## Directional duplicate naming
 
@@ -128,7 +128,7 @@ vertices) and every row of it lights, because those faces really are selected.
 
 **An outline is a badge on its shape's row, never a row of its own** (the per-shape Border was retired into the
 Outline, 2026-10-06; before that it had its own folded entry and lit its shape's row). An outlined shape's row
-(`ShapeItem.set_outline(width_cells)`, drawn by `_ShapeRow._draw_outline_badge` in the slot the Border badge held) and
+(`ShapeItem.set_outline(width_cells)`, drawn by `LayerShapeRow._draw_outline_badge` in the slot the Border badge held) and
 tile show a badge, its tooltip reading "Outline: N u" (`f.outline_width`, grid units). The shape menu's
 **Add Outline** / **Remove Outline** (`TopologyOps.outline_add_targets` / `outline_remove_targets`, the same predicates
 as the Outline page's buttons; every compound member takes it, an instance is refused) act on the whole
@@ -271,7 +271,7 @@ first) .. N = top, the sub-layer's index in `LayerStore`'s flat order +1, never 
   (`reorder` is still region-bound) brings it back into its parent's region. `from_json` no longer repairs
   interleaving (that one-time pass is deleted -- a z-indexed order is stored data). Known gap: a Component
   instance's cloned sub-layers are placed by the clone, so a master's displaced sub-layer is not mirrored on them.
-- **The row.** A sub-layer draws **`z<N>`** (accent colour) directly IN FRONT of its name (`_Row.set_stack_z`,
+- **The row.** A sub-layer draws **`z<N>`** (accent colour) directly IN FRONT of its name (`LayerRow.set_stack_z`,
   `_draw_z_badge`); `_name_x()` moves the name right by `Z_LABEL_W` while it shows. It is deliberately not a
   right-hand slot: those reserve width through every slot to their right (`_right_reserved_w`), which would cost the
   name ~100 px. A top-level layer shows none; the tooltip says `Z-index 2 of 4 (1 = bottom)`.
@@ -337,7 +337,7 @@ x2`, `deleted 3 layers`, `moved 2 line(s) to L4`).
 ## The hole badge and Make / Release Hole on a shape row
 
 A shape carrying hole rings (`FaceData.holes`) wears a hole badge — a solid square with an empty middle, accent colour
-(`ShapeItem._draw_hole_badge`) — between the Outline badge and the side-tag letters on a list row (`_ShapeRow._hole_badge_cx`)
+(`ShapeItem._draw_hole_badge`) — between the Outline badge and the side-tag letters on a list row (`LayerShapeRow._hole_badge_cx`)
 and after the Outline badge in a tile's corner; its tooltip says "N holes". There are no hole sub-rows. The shape menu offers
 **Make Hole** (greyed, the refusal as its tooltip, while `FaceHoles.plan_make` refuses) and, only on a holed shape, **Release
 Holes**; the multi-select menu offers them while at least one selected shape qualifies. Both emit `shapes_make_hole_requested` /
@@ -346,7 +346,7 @@ Holes**; the multi-select menu offers them while at least one selected shape qua
 ## The Layer Outline badge on a layer row
 
 A layer that HAS a Layer Outline (`LayerOutline.has_outline`) says so on its own row, collapsed or not: a ring around
-a core in the accent colour (`_Row._draw_layer_outline_badge`; the shape row's Outline badge is a square), in its own
+a core in the accent colour (`LayerRow._draw_layer_outline_badge`; the shape row's Outline badge is a square), in its own
 always-reserved slot left of the Component/Instance badge -- `_layer_outline_badge_cx`, with `_side_label_right_x` and
 `_right_reserved_w` shifted by it, like every other right-side slot. Its tooltip is the recipe in words
 (`OutlineRecipe.summary`: "Layer Outline: 0.3 + 0.1 u, miter -- click to edit"). A left click on it is a button of
@@ -401,7 +401,7 @@ parts cascade, `LineStore.set_hidden`):
 There is no "un-solo": undo, or re-show with the eyes (a hidden layer comes back whole). Hidden layers and
 shapes are missing from the baked atlas (`ATLAS_EXPORT.md`), so a solo bakes a stripped one until restored
 -- exactly as hiding them by hand does. The row flips nothing locally (`LayersLeaf._eye_pressed` /
-`_Row._pre_input` emit `solo_requested`); the panel's `visibility_solo_requested(layer_ids, seed_ids,
+`LayerRow._pre_input` emit `solo_requested`); the panel's `visibility_solo_requested(layer_ids, seed_ids,
 line_ids)` reaches `LayerRowsController.on_visibility_solo` (`record_change` + `emit_changed`, never
 `begin/end_change` -- the row is mid-press), whose deferred refresh redraws every eye. Grid assets only --
 the SVG kind has its node panel. Logs `[hide] solo keep=N hid layers=A shapes=B lines=C shown=D` (verbose
@@ -456,7 +456,7 @@ the text labels are tooltips, to fit 245 px), then a **name filter** and **Expan
   click; Shift extends a range from the anchor (`_nav_cursor` is where the next key starts).
 - **Box select** (both views): a press on EMPTY space -- a flow's gaps and margin, below the last row;
   rows and tiles accept their own presses -- then a drag past 4 px draws a rubber band (top-level
-  `_BoxOverlay`) that live-highlights the shape and Line items it touches, across layers, and
+  `LayersBoxOverlay`) that live-highlights the shape and Line items it touches, across layers, and
   auto-scrolls near the dock's edges (the band is kept in `_list` coordinates). The release selects
   them -- replacing the selection, or adding with Ctrl; leaves only (layers and leaves never mix). A
   plain click on empty space clears the selection. Logs `[layers] box n=N`.
@@ -477,10 +477,10 @@ dock -- shape rows, tiles, Line rows: press, eye toggle (`PanelRow.draw_eye_glyp
 layer rows use too), ctrl/shift/alt, context request. `ShapeItem` (`ui/shape_item.gd`) extends it with
 everything a SHAPE shows and does whatever its layout: state (ids, badges, side tags, Layer Outline
 recipe), glyphs, the drag payload (`{"shape_row", layer_id, seed_id}` -- so a tile dropped on a layer
-row moves the shape exactly like a row), the reorder drop. The list's `LayersPanel._ShapeRow` and
+row moves the shape exactly like a row), the reorder drop. The list's `LayerShapeRow` and
 `ShapeTile` extend it and own only geometry (a tile drops before/after by its left/right half; its eye
 is a top-right corner; badges show at 40 px and up). `LineItem` (`ui/line_item.gd`) is the Line twin
-(`_LineRow`, `LineTile`) -- a separate family, since line and face ids are different id spaces. A
+(`LayerLineRow`, `LineTile`) -- a separate family, since line and face ids are different id spaces. A
 tile's thumbnail state and chrome (contrast well, art or placeholder, frames, corner eye) are
 `TileLook` (`ui/tile_look.gd`, composition -- the two tile classes extend different bases), and every
 piece of cached art is drawn by `ThumbnailPainter` (`ui/thumbnail_painter.gd`). `LayersPanel
@@ -524,7 +524,7 @@ compound never shows its cut line outlined.
 - **List icons.** A shape row and a Line row show an 18 px icon left of the name (`icon_rect`; the
   name moves right by the icon, `_name_x`); a layer row shows a COMPOSITE icon -- every unit and Line
   of the layer and of its sub-layers, in paint order (layers bottom-first,
-  Lines above faces), drawn from the cache under one union bbox (`_fill_layer_icon`, `_Row
+  Lines above faces), drawn from the cache under one union bbox (`_fill_layer_icon`, `LayerRow
   .icon_parts`), even while collapsed. A unit is looked up ONCE per pass however many pictures show it
   (`_pass_hits`); a landing redraws its row/tile at once and every composite holding it once per frame
   (`_icon_layers_of`, `_dirty_icons`).

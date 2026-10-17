@@ -236,9 +236,9 @@ func _apply_active_highlight() -> void:
 ## always-visible until this pass). Grid-mode rows hide all three (tooltip_text shows the name on
 ## hover instead) and rely on a right-click PopupMenu (Edit/Delete) so the same actions stay
 ## reachable in every mode. Owns its own click
-## handling (rather than relying on container input bubbling) — mirrors LayersPanel._Row.
+## handling (rather than relying on container input bubbling) — mirrors LayerRow.
 ## Double-clicking the name (Rows/Compact only) swaps it for a LineEdit (same inline-rename idiom
-## as LayersPanel._Row); Grid mode reaches rename via the right-click Edit action instead.
+## as LayerRow); Grid mode reaches rename via the right-click Edit action instead.
 class _Row extends HBoxContainer:
 	signal selected(id: int)
 	signal edit_pressed(id: int)

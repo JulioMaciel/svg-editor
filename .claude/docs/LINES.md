@@ -226,12 +226,12 @@ can arrive from a Layers-panel row click regardless of which edit mode was activ
 
 ## Layers panel rows — `ui/layers_panel.gd`
 
-**A new, deliberately LEAN `_LineRow` class** — name, eye toggle, right-click context menu — NOT a
-reuse of `_ShapeRow`. Line ids and face ids are different id spaces (both stores start at 1), so a
+**A new, deliberately LEAN `LayerLineRow` class** — name, eye toggle, right-click context menu — NOT a
+reuse of `LayerShapeRow`. Line ids and face ids are different id spaces (both stores start at 1), so a
 shared row class risks its context menu reading a Line's own id as a face id (Add Outline
-makes no sense on a Line at all). `_LineRow` skips `_ShapeRow`'s entire outline/tint/component/
+makes no sense on a Line at all). `LayerLineRow` skips `LayerShapeRow`'s entire outline/tint/component/
 side-tag/drag-reorder machinery — deliberately out of v1 scope (see "Known gaps" below) — and
-**overrides `_show_trash() -> false`**, `_ShapeRow`'s own convention: the eye icon and a hover-trash
+**overrides `_show_trash() -> false`**, `LayerShapeRow`'s own convention: the eye icon and a hover-trash
 icon would occupy the same rightmost slot and collide, so Delete lives only in the context menu.
 
 **A separate `_selected_line_keys` multi-select dict**, not folded into `_selected_shape_keys`, for

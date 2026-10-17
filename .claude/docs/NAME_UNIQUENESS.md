@@ -71,7 +71,7 @@ that existing, intentional mechanism.
 
 ## The layer side-tag carve-out
 
-Layers get the same badge-based pairing (`ui/layers_panel.gd`'s `_Row` also calls
+Layers get the same badge-based pairing (`ui/layers/layer_row.gd`'s `LayerRow` also calls
 `_draw_side_badge`), used by the "Directional duplicate naming" standing decision — duplicating a
 layer tagged `left` produces a sibling tagged `right` with the SAME name text (e.g. `"eye"`(left) /
 `"eye"`(right)), intentionally. Unlike shapes, layers had **no existing tag-tuple collision guard

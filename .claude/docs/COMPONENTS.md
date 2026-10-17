@@ -269,9 +269,9 @@ adjacent "Allow Color Overrides"/"Lock Colors" toggle.
   Color Overrides"/"Lock Colors"** (toggles `instance_unlocked`), and **"Detach from Component"** (a
   manual single-instance version of the delete dialog's Detach path).
 
-`_Row` (`ui/layers_panel.gd`) gained a badge slot left of the color-tag dot (`_badge_cx`, reserved
+`LayerRow` (`ui/layers/layer_row.gd`) gained a badge slot left of the color-tag dot (`_badge_cx`, reserved
 unconditionally in `_right_reserved_w`, same "always reserved, only drawn when relevant" convention the
-tint-target badge on `_ShapeRow` already uses): a filled diamond for a Component master, a hollow
+tint-target badge on `LayerShapeRow` already uses): a filled diamond for a Component master, a hollow
 diamond (filled center dot while locked) for an Instance root. Explanation lives in the row's own
 `tooltip_text`, same idiom as the shape-row tint badge's tooltip.
 
@@ -364,7 +364,7 @@ dispatched through new `shape_component_master_requested`/`add_shape_instance_re
 redirect described in "Moving an instance" above —
 `ShapeComponentOps.instances_intersecting_vertex_set` is the shape-scoped half of that same check.
 
-`_ShapeRow` gained the same filled-diamond-master / hollow-diamond-instance badge `_Row` already
+`LayerShapeRow` gained the same filled-diamond-master / hollow-diamond-instance badge `LayerRow` already
 draws for layer rows (small duplicate into this sibling row class, same precedent `_draw_side_badge`/
 `_draw_eye` already set), placed left of the existing tint-target badge slot.
 

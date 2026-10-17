@@ -311,7 +311,7 @@ removed, edited, recoloured, copied and pasted. Everything else only opens the O
   another op page ends the mode and closes it. **Key**: `ShortcutActions.MODE_OUTLINE`, default the non-numpad **0**
   (rebindable like every action) enters / leaves Outline mode; bare 0 used to be "Cycle curve kind": that default moved to
   **Shift+0** (`test_defaults_have_no_cross_action_combo_collisions` forbids two defaults on one combo).
-- **Layer row badge** (`LayersPanel._Row.set_layer_outline`, fed in `_make_row` from `LayerOutline.has_outline` +
+- **Layer row badge** (`LayerRow.set_layer_outline`, fed in `_make_row` from `LayerOutline.has_outline` +
   `OutlineRecipe.summary()`): a ring around a core in its own always-reserved slot left of the
   Component/Instance badge (`_layer_outline_badge_cx`, `_right_reserved_w`). It shows on a COLLAPSED layer too — the
   outline's own rows are hidden then. Tooltip "Layer Outline: 0.3 u -- click to edit"; a left click on it emits
