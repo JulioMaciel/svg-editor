@@ -331,7 +331,7 @@ func test_split_halves_pair_without_sharing_vertices() -> void:
 	var doc := AssetDocument.new()
 	var fid := _poly(doc, [Vector2(0, 0), Vector2(4, 0), Vector2(8, 0), Vector2(8, 6), Vector2(4, 6), Vector2(0, 6)])
 	var loop := doc.faces.get_face(fid).loop
-	TopologyOps.split_face(doc, fid, loop[1], loop[4])
+	VertexEdgeOps.split_face(doc, fid, loop[1], loop[4])
 	var right := -1
 	for f in doc.faces.ids():
 		if f != fid:

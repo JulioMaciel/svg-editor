@@ -71,7 +71,7 @@ func test_dissolve_a_hole_corner_keeps_a_three_corner_hole() -> void:
 	var doc := _doc()
 	var d := Fx.donut(doc, _layer(doc), Vector2i(0, 0), 10, 3)
 	var hole: PackedInt32Array = d["hole"]
-	TopologyOps.dissolve_vertex(doc, hole[0])
+	VertexEdgeOps.dissolve_vertex(doc, hole[0])
 	var f := doc.faces.get_face(int(d["face"]))
 	assert_size(f.holes, 1)
 	assert_size(f.holes[0], 3)
@@ -84,9 +84,9 @@ func test_dissolving_a_triangular_hole_corner_drops_the_hole() -> void:
 	var layer := _layer(doc)
 	var d := Fx.donut(doc, layer, Vector2i(0, 0), 10, 3)
 	var hole: PackedInt32Array = d["hole"]
-	TopologyOps.dissolve_vertex(doc, hole[0])
+	VertexEdgeOps.dissolve_vertex(doc, hole[0])
 	var ring := doc.faces.get_face(int(d["face"])).holes[0]
-	TopologyOps.dissolve_vertex(doc, ring[0])  # 3 -> 2 corners: not a ring any more
+	VertexEdgeOps.dissolve_vertex(doc, ring[0])  # 3 -> 2 corners: not a ring any more
 	assert_false(doc.faces.get_face(int(d["face"])).has_holes())
 
 
@@ -94,10 +94,10 @@ func test_merge_vertices_collapses_a_hole_below_three_corners() -> void:
 	var doc := _doc()
 	var d := Fx.donut(doc, _layer(doc), Vector2i(0, 0), 10, 3)
 	var hole: PackedInt32Array = d["hole"]
-	TopologyOps.merge_vertices(doc, [hole[0], hole[1]] as Array[int])
+	VertexEdgeOps.merge_vertices(doc, [hole[0], hole[1]] as Array[int])
 	var ring := doc.faces.get_face(int(d["face"])).holes[0]
 	assert_size(ring, 3)
-	TopologyOps.merge_vertices(doc, [ring[0], ring[1]] as Array[int])
+	VertexEdgeOps.merge_vertices(doc, [ring[0], ring[1]] as Array[int])
 	assert_false(doc.faces.get_face(int(d["face"])).has_holes())
 
 
@@ -106,7 +106,7 @@ func test_insert_vertex_on_a_hole_edge_threads_into_the_hole_ring() -> void:
 	var d := Fx.donut(doc, _layer(doc), Vector2i(0, 0), 10, 3)
 	var hole: PackedInt32Array = d["hole"]
 	var eid := doc.edges.find_between(hole[0], hole[1])
-	var v := TopologyOps.insert_vertex_on_edge(doc, eid, Vector2(5, 3))
+	var v := VertexEdgeOps.insert_vertex_on_edge(doc, eid, Vector2(5, 3))
 	var f := doc.faces.get_face(int(d["face"]))
 	assert_size(f.holes[0], 5)
 	assert_true(f.holes[0].has(v))
@@ -120,7 +120,7 @@ func test_split_edge_exact_threads_into_a_hole_ring() -> void:
 	var c1 := PackedVector2Array([Vector2(7, 3), Vector2(7, 3), Vector2(7, 5), Vector2(7, 5)])
 	var c2 := PackedVector2Array([Vector2(7, 5), Vector2(7, 5), Vector2(7, 7), Vector2(7, 7)])
 	var curves: Array[PackedVector2Array] = [c1, c2]
-	var ids := TopologyOps.split_edge_exact(doc, hole[1], hole[2], PackedVector2Array([Vector2(7, 5)]), curves)
+	var ids := VertexEdgeOps.split_edge_exact(doc, hole[1], hole[2], PackedVector2Array([Vector2(7, 5)]), curves)
 	assert_size(ids, 1)
 	assert_size(doc.faces.get_face(int(d["face"])).holes[0], 5)
 
@@ -157,7 +157,7 @@ func test_ops_that_cannot_keep_holes_refuse_them() -> void:
 	var plain := Fx.square(doc, _layer(doc), Vector2i(20, 0), 4)
 	assert_eq(TopologyOps.holed_refusal(doc, plain), "")
 	var outer: PackedInt32Array = d["outer"]
-	assert_eq(TopologyOps.split_candidate_face(doc, outer[0], outer[2]), -1)
+	assert_eq(VertexEdgeOps.split_candidate_face(doc, outer[0], outer[2]), -1)
 	var eid := doc.edges.find_between(outer[0], outer[1])
 	assert_false(TopologyOps.open_face_candidate(doc, fid, eid))
 	assert_false(ShapeComponentOps.can_become_shape_component(doc, fid))
@@ -212,8 +212,8 @@ func test_split_hands_each_hole_to_its_own_half() -> void:
 	var w := _wide(doc, _layer(doc))
 	var fid := int(w["face"])
 	var outer: PackedInt32Array = w["outer"]
-	assert_eq(TopologyOps.split_candidate_face(doc, outer[1], outer[4]), fid)
-	var nfid := TopologyOps.split_face(doc, fid, outer[1], outer[4])
+	assert_eq(VertexEdgeOps.split_candidate_face(doc, outer[1], outer[4]), fid)
+	var nfid := VertexEdgeOps.split_face(doc, fid, outer[1], outer[4])
 	assert_ne(nfid, -1)
 	var kept := doc.faces.get_face(fid)  # the arc v1..v4: the right half
 	var added := doc.faces.get_face(nfid)
@@ -234,7 +234,7 @@ func test_split_with_every_hole_on_one_side_leaves_the_other_half_plain() -> voi
 	var fid := doc.faces.add(outer, layer, Color.WHITE)
 	var holes: Array[PackedInt32Array] = [hole]
 	doc.faces.set_holes(fid, holes)
-	var nfid := TopologyOps.split_face(doc, fid, outer[1], outer[4])
+	var nfid := VertexEdgeOps.split_face(doc, fid, outer[1], outer[4])
 	assert_false(doc.faces.get_face(fid).has_holes())
 	assert_eq(doc.faces.get_face(nfid).holes.size(), 1)
 
@@ -244,14 +244,14 @@ func test_a_chord_through_or_along_a_hole_is_no_cut() -> void:
 	var layer := _layer(doc)
 	var w := _wide(doc, layer, _rect_pts(8, 3, 12, 7))  # the left hole now straddles x = 10
 	var outer: PackedInt32Array = w["outer"]
-	assert_eq(TopologyOps.split_candidate_face(doc, outer[1], outer[4]), -1)
+	assert_eq(VertexEdgeOps.split_candidate_face(doc, outer[1], outer[4]), -1)
 	var before := doc.faces.size()
-	assert_eq(TopologyOps.split_face(doc, int(w["face"]), outer[1], outer[4]), -1)
+	assert_eq(VertexEdgeOps.split_face(doc, int(w["face"]), outer[1], outer[4]), -1)
 	assert_eq(doc.faces.size(), before, "nothing mutated")
 	var doc2 := _doc()
 	var w2 := _wide(doc2, _layer(doc2), _rect_pts(6, 3, 10, 7))  # its right side lies ON the chord
 	var o2: PackedInt32Array = w2["outer"]
-	assert_eq(TopologyOps.split_candidate_face(doc2, o2[1], o2[4]), -1)
+	assert_eq(VertexEdgeOps.split_candidate_face(doc2, o2[1], o2[4]), -1)
 
 
 func test_a_curved_hole_side_that_bulges_across_the_chord_is_no_cut() -> void:
@@ -259,9 +259,9 @@ func test_a_curved_hole_side_that_bulges_across_the_chord_is_no_cut() -> void:
 	var w := _wide(doc, _layer(doc), _rect_pts(2, 3, 5, 7))  # the hole ends 5 cells short of the chord
 	var outer: PackedInt32Array = w["outer"]
 	var hole: PackedInt32Array = w["left"]
-	assert_eq(TopologyOps.split_candidate_face(doc, outer[1], outer[4]), int(w["face"]))
+	assert_eq(VertexEdgeOps.split_candidate_face(doc, outer[1], outer[4]), int(w["face"]))
 	var e := doc.edges.get_edge(doc.edges.find_between(hole[1], hole[2]))
 	e.curve = EdgeData.CurveKind.CUBIC
 	e.cp1 = Vector2(8, 0)
 	e.cp2 = Vector2(8, 0)
-	assert_eq(TopologyOps.split_candidate_face(doc, outer[1], outer[4]), -1)
+	assert_eq(VertexEdgeOps.split_candidate_face(doc, outer[1], outer[4]), -1)

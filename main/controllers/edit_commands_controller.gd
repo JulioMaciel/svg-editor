@@ -51,7 +51,7 @@ func delete_selected() -> void:
 	for eid in selection.of_kind(SelectionModel.Kind.EDGE):
 		TopologyOps.delete_edge_or_straighten(doc, eid)
 	for vid in selection.of_kind(SelectionModel.Kind.VERTEX):
-		TopologyOps.dissolve_vertex(doc, vid)
+		VertexEdgeOps.dissolve_vertex(doc, vid)
 	selection.clear()
 	_ctx.end_change()
 	DebugLog.line("[delete]")

@@ -247,7 +247,7 @@ func split_target() -> int:
 	var ids := _ctx.selection.of_kind(SelectionModel.Kind.VERTEX)
 	if ids.size() != 2:
 		return -1
-	return TopologyOps.split_candidate_face(_ctx.doc, ids[0], ids[1])
+	return VertexEdgeOps.split_candidate_face(_ctx.doc, ids[0], ids[1])
 
 
 ## Cuts the shape between exactly 2 selected non-adjacent vertices into two faces along a new straight edge
@@ -261,7 +261,7 @@ func split() -> void:
 	if fid == -1:
 		return
 	_ctx.begin_change()
-	var nfid := TopologyOps.split_face(_ctx.doc, fid, ids[0], ids[1])
+	var nfid := VertexEdgeOps.split_face(_ctx.doc, fid, ids[0], ids[1])
 	_ctx.end_change()
 	var kept := TopologyOps.shape_component(_ctx.doc, fid)
 	var added := TopologyOps.shape_component(_ctx.doc, nfid)

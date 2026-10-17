@@ -25,7 +25,7 @@ extends RefCounted
 ## SOURCE shapes' own sides (the target's untouched edges, and along the cut the cutter's edges),
 ## split exactly where one hands over to the other. Every shape left standing (the cutter itself, a
 ## shape kept whole) is split at those same junctions in `apply()` (`splits`, via
-## TopologyOps.split_edge_exact) -- the same sub-curves, computed by the same call, so both sides of
+## VertexEdgeOps.split_edge_exact) -- the same sub-curves, computed by the same call, so both sides of
 ## every seam sample identically on the canvas and in the bake, and nothing can show through. A
 ## junction is a new vertex on the cutter too; the curve through it is the same curve.
 ##
@@ -168,7 +168,7 @@ static func _is_target(doc: AssetDocument, fid: int) -> bool:
 
 
 ## True when `fid` survives Apply and may still gain junction vertices on its own sides
-## (`TopologyOps.split_edge_exact`) -- what `_is_target` protects. A refused face still cuts; its seams then match only to curve-sampling precision.
+## (`VertexEdgeOps.split_edge_exact`) -- what `_is_target` protects. A refused face still cuts; its seams then match only to curve-sampling precision.
 static func _splittable(doc: AssetDocument, fid: int) -> bool:
 	var f := doc.faces.get_face(fid)
 	if f == null or f.loop.size() < 3:
@@ -983,7 +983,7 @@ static func apply(doc: AssetDocument, p: Dictionary) -> Dictionary:
 
 	var split := 0
 	for sp: Dictionary in splits:
-		split += TopologyOps.split_edge_exact(doc, int(sp["va"]), int(sp["vb"]), sp["points"],
+		split += VertexEdgeOps.split_edge_exact(doc, int(sp["va"]), int(sp["vb"]), sp["points"],
 			sp["curves"]).size()
 
 	var new_faces: Array[int] = []

@@ -6,7 +6,7 @@ extends RefCounted
 
 ## The subset of `face_ids` (order preserved) eligible for `hull_faces`: each id must exist, have a
 ## real loop (>= 3 vertices), and not be a Shape Component master/instance -- the
-## same refusal set `TopologyOps.split_candidate_face` uses (a Component instance is rewritten from its master
+## same refusal set `VertexEdgeOps.split_candidate_face` uses (a Component instance is rewritten from its master
 ## every tick, so hulling any of them into a
 ## brand-new face would immediately desync). A compound member is fine: `hull_faces` deletes per
 ## outline (`TopologyOps.delete_parts`), so its unselected siblings stay. Returns an EMPTY array (never a
@@ -110,9 +110,9 @@ static func hull_refusal(doc: AssetDocument, target: int, others: Array[int]) ->
 ## takes the TARGET's paint (fill, gradient cloned, outline), picked on the canvas (TARGET_PICK.md): it
 ## replaces the old implicit donors (the last candidate in `doc.faces.ids()`, an insertion-order trap, and
 ## in keep mode the backmost). Re-validates through `hull_refusal` rather than trusting the caller (same
-## rule `TopologyOps.split_face` follows for `TopologyOps.split_candidate_face`); returns -1 and mutates nothing on a refusal. The
+## rule `VertexEdgeOps.split_face` follows for `VertexEdgeOps.split_candidate_face`); returns -1 and mutates nothing on a refusal. The
 ## new face mints entirely FRESH vertices for its own loop -- never reuses one of the doomed originals' ids,
-## same reasoning `TopologyOps.split_face` always mints fresh vertices rather than share a coincident one.
+## same reasoning `VertexEdgeOps.split_face` always mints fresh vertices rather than share a coincident one.
 ## Layer and z-slot: the target's own (the hull takes its place). Deliberately NOT inherited: name/side/
 ## side_v/side_r/use_parent_name -- collapsing several shapes' worth of tags onto one new face has no single
 ## right answer, and copying the target's would collide under the parent-name pattern the moment a sibling

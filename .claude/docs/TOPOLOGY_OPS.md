@@ -23,9 +23,9 @@ scope and layer visibility on purpose.
 
 **Split cuts one shape into two along a straight chord; a shared predicate is the only way in.**
 The default toolbar's Split button (Vertex mode, exactly 2 selected vertices) calls
-`TopologyOps.split_face(doc, face_id, a, b)` — the only op that divides a face. Legality (`a`/`b`
+`VertexEdgeOps.split_face(doc, face_id, a, b)` — the only op that divides a face. Legality (`a`/`b`
 both on the face's loop, non-adjacent both ways so both halves keep 3+ vertices,
-not a Shape Component master/instance) lives in ONE function, `TopologyOps.split_candidate_face(doc,
+not a Shape Component master/instance) lives in ONE function, `VertexEdgeOps.split_candidate_face(doc,
 a, b) -> int`, used by BOTH the toolbar's enablement refresh (`ShapeOpsController.refresh_enabled`)
 and `split_face` itself — the button can never be enabled on a cut the op then refuses. The original
 face id survives on the arc it already had (name, side tags, z-order all untouched, `a`/`b` stay

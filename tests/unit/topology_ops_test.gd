@@ -238,7 +238,7 @@ func test_dissolve_vertex_at_junction_prunes_orphaned_branch_tips() -> void:
 	TopologyOps.connect_vertices(doc, j, t1, 0)
 	TopologyOps.connect_vertices(doc, j, t2, 0)
 	TopologyOps.connect_vertices(doc, j, t3, 0)
-	TopologyOps.dissolve_vertex(doc, j)  # degree 3 -> falls back to delete_vertex, not the reconnect path
+	VertexEdgeOps.dissolve_vertex(doc, j)  # degree 3 -> falls back to delete_vertex, not the reconnect path
 	assert_false(doc.vertices.has(j))
 	assert_false(doc.vertices.has(t1))
 	assert_false(doc.vertices.has(t2))
@@ -726,7 +726,7 @@ func test_insert_vertex_on_edge_splits_and_updates_loop() -> void:
 	var e := doc.edges.get_edge(eid)
 	var a := e.a
 	var b := e.b
-	var v := TopologyOps.insert_vertex_on_edge(doc, eid, Vector2i(20, 20))
+	var v := VertexEdgeOps.insert_vertex_on_edge(doc, eid, Vector2i(20, 20))
 	assert_ne(v, -1)
 	assert_eq(doc.vertices.size(), 5)
 	assert_eq(doc.edges.size(), 5)        # removed 1, added 2
@@ -754,7 +754,7 @@ func test_insert_vertex_on_edge_accepts_fractional_position() -> void:
 	var layer := doc.layers.order()[0]
 	TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, layer, Color.RED)
 	var eid := doc.edges.ids()[0]
-	var v := TopologyOps.insert_vertex_on_edge(doc, eid, Vector2(20.3, 20.0))
+	var v := VertexEdgeOps.insert_vertex_on_edge(doc, eid, Vector2(20.3, 20.0))
 	assert_ne(v, -1)
 	assert_eq(doc.vertices.get_pos(v), Vector2(20.3, 20.0))
 
@@ -769,12 +769,12 @@ func test_insert_vertex_on_edge_at_endpoint_returns_existing_vertex() -> void:
 	var b := e.b
 	var vcount := doc.vertices.size()
 	var ecount := doc.edges.size()
-	var v_a := TopologyOps.insert_vertex_on_edge(doc, eid, Vector2i(doc.vertices.get_pos(a)))
+	var v_a := VertexEdgeOps.insert_vertex_on_edge(doc, eid, Vector2i(doc.vertices.get_pos(a)))
 	assert_eq(v_a, a)
 	assert_eq(doc.vertices.size(), vcount)
 	assert_eq(doc.edges.size(), ecount)
 	assert_true(doc.edges.has(eid))
-	var v_b := TopologyOps.insert_vertex_on_edge(doc, eid, Vector2i(doc.vertices.get_pos(b)))
+	var v_b := VertexEdgeOps.insert_vertex_on_edge(doc, eid, Vector2i(doc.vertices.get_pos(b)))
 	assert_eq(v_b, b)
 	assert_eq(doc.vertices.size(), vcount)
 	assert_eq(doc.edges.size(), ecount)
@@ -785,9 +785,9 @@ func test_dissolve_vertex_reverses_insert() -> void:
 	var doc := AssetDocument.new()
 	var layer := doc.layers.order()[0]
 	var fid := TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, layer, Color.RED)
-	var v := TopologyOps.insert_vertex_on_edge(doc, doc.edges.ids()[0], Vector2i(20, 20))
+	var v := VertexEdgeOps.insert_vertex_on_edge(doc, doc.edges.ids()[0], Vector2i(20, 20))
 	assert_eq(doc.faces.get_face(fid).loop.size(), 5)
-	TopologyOps.dissolve_vertex(doc, v)
+	VertexEdgeOps.dissolve_vertex(doc, v)
 	assert_false(doc.vertices.has(v))
 	assert_eq(doc.edges.size(), 4)
 	assert_eq(doc.faces.get_face(fid).loop.size(), 4)
@@ -802,7 +802,7 @@ func test_insert_vertex_on_edge_curved_splits_into_two_curved_halves() -> void:
 	var e := doc.edges.get_edge(eid)
 	e.curve = EdgeData.CurveKind.QUAD
 	e.cp1 = Vector2(0, 6)  # bow peak near grid (5, 1.5)
-	var v := TopologyOps.insert_vertex_on_edge(doc, eid, Vector2i(5, 2))
+	var v := VertexEdgeOps.insert_vertex_on_edge(doc, eid, Vector2i(5, 2))
 	assert_ne(v, -1)
 	var e1 := doc.edges.get_edge(doc.edges.find_between(v1, v))
 	var e2 := doc.edges.get_edge(doc.edges.find_between(v, v2))
@@ -822,7 +822,7 @@ func test_dissolve_vertex_between_curved_edges_falls_back_to_straight() -> void:
 	doc.edges.get_edge(e0).cp1 = Vector2(0, 3)
 	doc.edges.get_edge(e1).curve = EdgeData.CurveKind.CUBIC
 	doc.edges.get_edge(e1).cp1 = Vector2(1, -1)
-	TopologyOps.dissolve_vertex(doc, v1)
+	VertexEdgeOps.dissolve_vertex(doc, v1)
 	var merged := doc.edges.get_edge(doc.edges.find_between(v0, v2))
 	assert_not_null(merged)
 	assert_false(merged.is_curved())
@@ -838,7 +838,7 @@ func test_dissolve_falls_back_to_cascade_when_not_two_edges() -> void:
 	doc.edges.add(c, p1, layer)
 	doc.edges.add(c, p2, layer)
 	doc.edges.add(c, p3, layer)
-	TopologyOps.dissolve_vertex(doc, c)
+	VertexEdgeOps.dissolve_vertex(doc, c)
 	assert_false(doc.vertices.has(c))
 	assert_eq(doc.edges.size(), 0)   # 3 incident edges -> cascade removed all
 
@@ -2866,7 +2866,7 @@ func test_merge_vertices_welds_two_coincident_corners() -> void:
 	var va := int(doc.faces.get_face(a).loop[0])
 	var vb := int(doc.faces.get_face(b).loop[0])
 	var before := doc.vertices.size()
-	TopologyOps.merge_vertices(doc, [va, vb] as Array[int])
+	VertexEdgeOps.merge_vertices(doc, [va, vb] as Array[int])
 	assert_eq(doc.vertices.size(), before - 1)
 	assert_false(doc.vertices.has(vb))
 	assert_true(doc.vertices.has(va))
@@ -2884,7 +2884,7 @@ func test_merge_vertices_keeps_find_between_consistent() -> void:
 	var vb := int(loop_b[0])
 	var vb_next := int(loop_b[1])
 	assert_ne(doc.edges.find_between(vb, vb_next), -1)
-	TopologyOps.merge_vertices(doc, [va, vb] as Array[int])
+	VertexEdgeOps.merge_vertices(doc, [va, vb] as Array[int])
 	assert_eq(doc.edges.find_between(vb, vb_next), -1)     # the dead endpoint is gone from the index
 	assert_ne(doc.edges.find_between(va, vb_next), -1)     # ...and the survivor's pair resolves
 	# Nothing left in the store may still claim a merged-away endpoint.
@@ -2905,7 +2905,7 @@ func test_merge_vertices_drops_edges_that_collapse() -> void:
 	var v0 := int(loop[0])
 	var v1 := int(loop[1])
 	var before := doc.edges.size()
-	TopologyOps.merge_vertices(doc, [v0, v1] as Array[int])
+	VertexEdgeOps.merge_vertices(doc, [v0, v1] as Array[int])
 	assert_lt(doc.edges.size(), before)
 	# every surviving edge still resolves through the index
 	for eid in doc.edges.ids():
@@ -2940,7 +2940,7 @@ func test_split_face_cuts_a_square_into_two_triangles() -> void:
 	var a := int(loop[0])
 	var b := int(loop[2])
 	var before_vertices := doc.vertices.size()
-	var nfid := TopologyOps.split_face(doc, fid, a, b)
+	var nfid := VertexEdgeOps.split_face(doc, fid, a, b)
 	assert_ne(nfid, -1)
 	# The new half gets its OWN coincident pair of vertices, never `a`/`b` themselves -- the two
 	# halves must share no vertex/edge at all (see split_face's own doc comment).
@@ -2967,8 +2967,8 @@ func test_split_face_refuses_adjacent_vertices() -> void:
 	var loop := doc.faces.get_face(fid).loop
 	var before_edges := doc.edges.size()
 	var before_faces := doc.faces.size()
-	assert_eq(TopologyOps.split_face(doc, fid, int(loop[0]), int(loop[1])), -1)  # adjacent
-	assert_eq(TopologyOps.split_face(doc, fid, int(loop[3]), int(loop[0])), -1)  # adjacent (wraparound)
+	assert_eq(VertexEdgeOps.split_face(doc, fid, int(loop[0]), int(loop[1])), -1)  # adjacent
+	assert_eq(VertexEdgeOps.split_face(doc, fid, int(loop[3]), int(loop[0])), -1)  # adjacent (wraparound)
 	assert_eq(doc.edges.size(), before_edges)
 	assert_eq(doc.faces.size(), before_faces)
 
@@ -2979,7 +2979,7 @@ func test_split_face_refuses_a_triangle() -> void:
 	var fid := TopologyOps.add_polygon_shape(doc,
 			[Vector2i(0, 0), Vector2i(4, 0), Vector2i(2, 4)] as Array[Vector2i], layer, Color.RED)
 	var loop := doc.faces.get_face(fid).loop
-	assert_eq(TopologyOps.split_face(doc, fid, int(loop[0]), int(loop[2])), -1)
+	assert_eq(VertexEdgeOps.split_face(doc, fid, int(loop[0]), int(loop[2])), -1)
 
 
 func test_split_face_refuses_when_a_vertex_is_not_on_the_face() -> void:
@@ -2989,7 +2989,7 @@ func test_split_face_refuses_when_a_vertex_is_not_on_the_face() -> void:
 	var other := TopologyOps.add_default_shape(doc, Vector2i(40, 40), 4, layer, Color.BLUE)
 	var a := int(doc.faces.get_face(fid).loop[0])
 	var stray := int(doc.faces.get_face(other).loop[0])
-	assert_eq(TopologyOps.split_face(doc, fid, a, stray), -1)
+	assert_eq(VertexEdgeOps.split_face(doc, fid, a, stray), -1)
 
 
 func test_split_face_refuses_a_shape_component_master_and_instance() -> void:
@@ -2998,10 +2998,10 @@ func test_split_face_refuses_a_shape_component_master_and_instance() -> void:
 	var master := TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, layer, Color.RED)
 	ShapeComponentOps.set_shape_component_master(doc, master, true)
 	var master_loop := doc.faces.get_face(master).loop
-	assert_eq(TopologyOps.split_face(doc, master, int(master_loop[0]), int(master_loop[2])), -1)
+	assert_eq(VertexEdgeOps.split_face(doc, master, int(master_loop[0]), int(master_loop[2])), -1)
 	var instance_id := ShapeComponentOps.add_shape_instance(doc, master)
 	var instance_loop := doc.faces.get_face(instance_id).loop
-	assert_eq(TopologyOps.split_face(doc, instance_id, int(instance_loop[0]), int(instance_loop[2])), -1)
+	assert_eq(VertexEdgeOps.split_face(doc, instance_id, int(instance_loop[0]), int(instance_loop[2])), -1)
 
 
 func test_split_face_carries_fill_gradient_pattern_and_layer_but_not_name_or_side_tags() -> void:
@@ -3016,7 +3016,7 @@ func test_split_face_carries_fill_gradient_pattern_and_layer_but_not_name_or_sid
 	doc.faces.set_tint_target(fid, true)
 	doc.faces.set_layer_outline_excluded(fid, true)
 	var loop := doc.faces.get_face(fid).loop
-	var nfid := TopologyOps.split_face(doc, fid, int(loop[0]), int(loop[2]))
+	var nfid := VertexEdgeOps.split_face(doc, fid, int(loop[0]), int(loop[2]))
 	assert_ne(nfid, -1)
 	var nf := doc.faces.get_face(nfid)
 	assert_true(nf.layer_outline_excluded)
@@ -3036,7 +3036,7 @@ func test_split_face_carries_the_whole_painted_outline() -> void:
 	var fid := TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, layer, Color.RED)
 	doc.faces.set_outline(fid, 1.5, Color.BLUE, FaceData.OutlineAlign.OUTSIDE, FaceData.OutlineJoin.ROUND)
 	var loop := doc.faces.get_face(fid).loop
-	var nfid := TopologyOps.split_face(doc, fid, int(loop[0]), int(loop[2]))
+	var nfid := VertexEdgeOps.split_face(doc, fid, int(loop[0]), int(loop[2]))
 	assert_ne(nfid, -1)
 	var nf := doc.faces.get_face(nfid)
 	assert_eq(nf.outline_width, 1.5)
@@ -3050,7 +3050,7 @@ func test_split_face_places_new_half_directly_behind_the_original() -> void:
 	var layer: int = doc.layers.order()[0]
 	var fid := TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, layer, Color.RED)
 	var loop := doc.faces.get_face(fid).loop
-	var nfid := TopologyOps.split_face(doc, fid, int(loop[0]), int(loop[2]))
+	var nfid := VertexEdgeOps.split_face(doc, fid, int(loop[0]), int(loop[2]))
 	var order := doc.faces.ids()
 	assert_eq(order[order.find(fid) - 1], nfid)
 
@@ -3065,7 +3065,7 @@ func test_split_face_keeps_store_indexes_consistent() -> void:
 	var loop := doc.faces.get_face(fid).loop
 	var a := int(loop[0])
 	var b := int(loop[2])
-	var nfid := TopologyOps.split_face(doc, fid, a, b)
+	var nfid := VertexEdgeOps.split_face(doc, fid, a, b)
 	for eid in doc.edges.ids():
 		var e := doc.edges.get_edge(eid)
 		assert_ne(doc.edges.find_between(e.a, e.b), -1)
@@ -3088,7 +3088,7 @@ func test_split_face_halves_do_not_flood_into_each_other() -> void:
 	var loop := doc.faces.get_face(fid).loop
 	var a := int(loop[0])
 	var b := int(loop[2])
-	var nfid := TopologyOps.split_face(doc, fid, a, b)
+	var nfid := VertexEdgeOps.split_face(doc, fid, a, b)
 	var comp_kept: Dictionary = TopologyOps.connected_component(doc, SelectionModel.Kind.FACE, fid)
 	assert_eq(comp_kept["faces"], [fid])
 	var comp_new: Dictionary = TopologyOps.connected_component(doc, SelectionModel.Kind.FACE, nfid)
@@ -3108,7 +3108,7 @@ func test_split_face_new_half_boundary_edges_all_resolve() -> void:
 	var loop := doc.faces.get_face(fid).loop
 	var a := int(loop[0])
 	var b := int(loop[2])
-	var nfid := TopologyOps.split_face(doc, fid, a, b)
+	var nfid := VertexEdgeOps.split_face(doc, fid, a, b)
 	assert_eq(TopologyOps.boundary_edge_ids(doc, nfid).size(), doc.faces.get_face(nfid).loop.size())
 	assert_eq(TopologyOps.boundary_edge_ids(doc, fid).size(), doc.faces.get_face(fid).loop.size())
 	# And no edge anywhere still runs between a vertex of one half and a vertex of the other.
@@ -3149,7 +3149,7 @@ func test_split_face_boundary_edge_shared_with_another_face_is_not_repointed() -
 	TopologyOps.connect_vertices(doc, y, v3, layer)
 	var shared_eid := doc.edges.find_between(v2, v3)  # already exists from add_default_shape
 	assert_ne(shared_eid, -1)
-	var nfid := TopologyOps.split_face(doc, fid, v0, v2)
+	var nfid := VertexEdgeOps.split_face(doc, fid, v0, v2)
 	assert_ne(nfid, -1)
 	# The original shared edge is untouched, still connecting v2/v3, so the neighbor's own loop
 	# still resolves in full.
@@ -3206,7 +3206,7 @@ func test_split_face_repointed_boundary_edge_keeps_its_curve_geometry() -> void:
 	e.cp2 = Vector2(0, 6)
 	var before := e.sample(doc.vertices.get_pos(v3), doc.vertices.get_pos(v2), 8)
 
-	var nfid := TopologyOps.split_face(doc, fid, v0, v2)
+	var nfid := VertexEdgeOps.split_face(doc, fid, v0, v2)
 	assert_ne(nfid, -1)
 	var v2copy := int(doc.faces.get_face(nfid).loop[0])  # the new half's stand-in for v2
 	assert_eq(doc.vertices.get_pos(v2copy), doc.vertices.get_pos(v2))
@@ -3229,7 +3229,7 @@ func test_split_candidate_face_picks_the_topmost_of_two_stacked_valid_faces() ->
 	var c := doc.vertices.add(doc.vertices.get_pos(bottom_loop[1]) + Vector2(1, -1))
 	var d := doc.vertices.add(doc.vertices.get_pos(bottom_loop[3]) + Vector2(-1, 1))
 	var top := doc.faces.add(PackedInt32Array([a, c, b, d]), layer, Color.BLUE)
-	assert_eq(TopologyOps.split_candidate_face(doc, a, b), top)  # last in paint order wins
+	assert_eq(VertexEdgeOps.split_candidate_face(doc, a, b), top)  # last in paint order wins
 
 
 func test_split_candidate_face_returns_minus_one_when_no_legal_cut_exists() -> void:
@@ -3237,9 +3237,9 @@ func test_split_candidate_face_returns_minus_one_when_no_legal_cut_exists() -> v
 	var layer: int = doc.layers.order()[0]
 	var fid := TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, layer, Color.RED)
 	var loop := doc.faces.get_face(fid).loop
-	assert_eq(TopologyOps.split_candidate_face(doc, int(loop[0]), int(loop[1])), -1)  # adjacent
-	assert_eq(TopologyOps.split_candidate_face(doc, -1, int(loop[0])), -1)
-	assert_eq(TopologyOps.split_candidate_face(doc, int(loop[0]), int(loop[0])), -1)
+	assert_eq(VertexEdgeOps.split_candidate_face(doc, int(loop[0]), int(loop[1])), -1)  # adjacent
+	assert_eq(VertexEdgeOps.split_candidate_face(doc, -1, int(loop[0])), -1)
+	assert_eq(VertexEdgeOps.split_candidate_face(doc, int(loop[0]), int(loop[0])), -1)
 
 
 # --- hull_faces / hull_candidate_faces ---------------------------------------
@@ -4108,7 +4108,7 @@ func test_split_keeps_both_halves_in_the_compound() -> void:
 	var s := _compound()
 	var doc: AssetDocument = s["doc"]
 	var loop := doc.faces.get_face(s["primary"]).loop
-	var nfid := TopologyOps.split_face(doc, s["primary"], int(loop[0]), int(loop[2]))
+	var nfid := VertexEdgeOps.split_face(doc, s["primary"], int(loop[0]), int(loop[2]))
 	assert_ne(nfid, -1)
 	assert_eq(doc.faces.get_face(nfid).part_of, s["primary"])
 
@@ -4564,7 +4564,7 @@ func test_split_edge_exact_changes_no_geometry_and_threads_every_loop() -> void:
 		curves.append(Bezier.cubic_segment(p0, c[0], c[1], p1, ts[i], ts[i + 1]))
 	points.append(curves[0][3])
 	points.append(curves[1][3])
-	var mids := TopologyOps.split_edge_exact(doc, e.a, e.b, points, curves)
+	var mids := VertexEdgeOps.split_edge_exact(doc, e.a, e.b, points, curves)
 	assert_eq(mids.size(), 2)
 	assert_eq(doc.faces.get_face(fx["f"]).loop.size(), 6)
 	assert_eq(doc.faces.get_face(fx["g"]).loop.size(), 5)
@@ -4590,7 +4590,7 @@ func test_split_edge_exact_splits_a_straight_side_and_a_line_chain() -> void:
 	var p := Vector2(4, 0)
 	var curves: Array[PackedVector2Array] = [PackedVector2Array([Vector2(0, 0), Vector2(0, 0), p, p]),
 		PackedVector2Array([p, p, Vector2(10, 0), Vector2(10, 0)])]
-	var mids := TopologyOps.split_edge_exact(doc, a, b, PackedVector2Array([p]), curves)
+	var mids := VertexEdgeOps.split_edge_exact(doc, a, b, PackedVector2Array([p]), curves)
 	assert_eq(mids.size(), 1)
 	assert_eq(doc.vertices.get_pos(mids[0]), p)
 	assert_eq(doc.lines.get_line(lid).chain, PackedInt32Array([b, mids[0], a]))

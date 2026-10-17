@@ -43,7 +43,7 @@ func add(a: int, b: int, layer: int) -> int:
 
 
 ## The only sanctioned way to rewrite an existing edge's endpoints -- writing e.a/e.b directly would
-## leave _by_pair pointing at the old pair. Used by TopologyOps.merge_vertices.
+## leave _by_pair pointing at the old pair. Used by VertexEdgeOps.merge_vertices.
 func set_endpoints(id: int, a: int, b: int) -> void:
 	var e := get_edge(id)
 	if e == null:

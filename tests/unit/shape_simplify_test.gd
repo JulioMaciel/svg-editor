@@ -238,7 +238,7 @@ func test_apply_is_rejected_wholesale_when_a_face_changed_underneath_it() -> voi
 	var doc: AssetDocument = d["doc"]
 	var fid := int(d["fid"])
 	var p := ShapeSimplify.plan(doc, [fid], 60.0)
-	TopologyOps.dissolve_vertex(doc, int(doc.faces.get_face(fid).loop[0]))
+	VertexEdgeOps.dissolve_vertex(doc, int(doc.faces.get_face(fid).loop[0]))
 	var loop_now := doc.faces.get_face(fid).loop.size()
 	var res := ShapeSimplify.apply(doc, p)
 	assert_empty(res["faces"])

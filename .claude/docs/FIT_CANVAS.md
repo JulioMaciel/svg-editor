@@ -148,7 +148,7 @@ test is the wrong criterion anyway: two unrelated shapes' corners touching is ha
 that matters is **does each shape still draw**, so:
 
 - the scale always goes through; `_merge_stacked_corners` merges CONSECUTIVE corners of one face the
-  scale left on a single point (`TopologyOps.merge_vertices`), but only when both belong to that face
+  scale left on a single point (`VertexEdgeOps.merge_vertices`), but only when both belong to that face
   alone and carry just its two sides, and never on a Component master/instance or anything in
   a Component tree — so a merge can never weld two shapes or desync a derived one;
 - a face that falls below 3 distinct corners is removed and counted (`collapsed`, "N shape(s) shrank

@@ -197,9 +197,9 @@ func _press(cell: Vector2i, additive: bool, alt_held: bool) -> void:
 		# An edge on a compound's cut line is split on BOTH pieces, and the two new vertices drag as
 		# one (SeamTwins) -- splitting only one side would leave the cut no longer exactly shared.
 		var twin_edge := SeamTwins.edge_twin(ctx.doc, id)
-		var v := TopologyOps.insert_vertex_on_edge(ctx.doc, id, at)
+		var v := VertexEdgeOps.insert_vertex_on_edge(ctx.doc, id, at)
 		if twin_edge != -1:
-			TopologyOps.insert_vertex_on_edge(ctx.doc, twin_edge, at)
+			VertexEdgeOps.insert_vertex_on_edge(ctx.doc, twin_edge, at)
 		ctx.canvas.add_edit_focus_vertex(v)
 		ctx.selection.select_only(SelectionModel.Kind.VERTEX, v)
 		_move_vertices = [v]
@@ -500,7 +500,7 @@ func on_secondary(cell: Vector2i) -> void:
 		var hit := _pick()
 		if hit["kind"] == SelectionModel.Kind.VERTEX:
 			ctx.begin_change()
-			TopologyOps.dissolve_vertex(ctx.doc, hit["id"])
+			VertexEdgeOps.dissolve_vertex(ctx.doc, hit["id"])
 			ctx.selection.clear()
 			ctx.end_change()
 			DebugLog.line("[edit] dissolve v%d" % hit["id"])
@@ -508,7 +508,7 @@ func on_secondary(cell: Vector2i) -> void:
 		var hit := _pick()
 		if hit["kind"] == SelectionModel.Kind.EDGE:
 			ctx.begin_change()
-			var v := TopologyOps.insert_vertex_on_edge(ctx.doc, hit["id"], _insert_point(cell))
+			var v := VertexEdgeOps.insert_vertex_on_edge(ctx.doc, hit["id"], _insert_point(cell))
 			ctx.canvas.add_edit_focus_vertex(v)
 			ctx.selection.clear()
 			for eid in ctx.doc.edges.using_vertex(v):  # select the two halves for follow-up

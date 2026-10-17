@@ -521,7 +521,7 @@ func test_an_unpicked_seam_twin_splits_at_the_same_junctions() -> void:
 	var layer := doc.layers.order()[0]
 	var a := TopologyOps.add_default_shape(doc, Vector2i(0, 0), 2, layer, Color.BLUE)  # 4x4
 	var loop := doc.faces.get_face(a).loop
-	var b := TopologyOps.split_face(doc, a, int(loop[0]), int(loop[2]))  # diagonal seam
+	var b := VertexEdgeOps.split_face(doc, a, int(loop[0]), int(loop[2]))  # diagonal seam
 	assert_ne(b, -1)
 	var p0 := doc.vertices.get_pos(int(loop[0]))
 	var p2 := doc.vertices.get_pos(int(loop[2]))

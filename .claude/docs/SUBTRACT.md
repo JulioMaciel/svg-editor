@@ -136,7 +136,7 @@ selected shape in front of it. Three passes:
    whichever ring registered it. Then every source face that survives Apply lists its split sides
    in `splits` (`Stitcher.side_split`), the very same pieces.
 
-`apply()` splits the surviving faces' sides FIRST (`TopologyOps.split_edge_exact` — new vertices
+`apply()` splits the surviving faces' sides FIRST (`VertexEdgeOps.split_edge_exact` — new vertices
 exactly at the junctions, pieces stored CUBIC or STRAIGHT, threaded into every face loop and Line
 chain that walks the side), then mints the replacements (`EXACT_STRAIGHT_EPS`: only a genuinely
 straight piece is stored straight), then deletes the originals. **Why split the survivors:** a seam
@@ -701,7 +701,7 @@ along the cut, the cutter's own curve -- each segment of Clipper's ring placed o
 follows, and every hand-over solved once as the true crossing of the two source curves (a plan-wide
 junction registry). Every side is split at EVERY junction registered on it, and the faces that
 survive Apply (the cutter, a shape kept whole) are split at the same junctions first
-(`TopologyOps.split_edge_exact`, `plan.splits`): both sides of a seam are then the SAME curve pieces,
+(`VertexEdgeOps.split_edge_exact`, `plan.splits`): both sides of a seam are then the SAME curve pieces,
 which is the only way the canvas (flatness-driven sampling per edge) and the bake draw a flush seam
 without dropping pixels. No vertex is snapped on this path. The cutter therefore gains vertices (on
 its own curve -- its outline does not change); a Component and a

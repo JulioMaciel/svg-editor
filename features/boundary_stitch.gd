@@ -22,7 +22,7 @@ extends RefCounted
 ## Junctions are plan-wide (`Stitcher`): every ring of a plan that passes one crossing gets the SAME
 ## point, and every source side is split at EVERY junction registered on it -- whichever ring
 ## registered it. That is what makes a seam watertight: the trimmed shape's seam edges and the front
-## shape's own edges (split at the same junctions, by `TopologyOps.split_edge_exact` from
+## shape's own edges (split at the same junctions, by `VertexEdgeOps.split_edge_exact` from
 ## `Stitcher.side_split`) are the same sub-curves, computed by the same call, so the canvas and the
 ## bake sample both sides of a seam identically. A junction registered by a ring that later fails to
 ## rebuild stays registered: it lies ON the curves, so splitting there changes no geometry.

@@ -40,7 +40,7 @@ maps to an ARRAY because coincident duplicate edges are an expected state, see `
 .md`'s Match Vertices). It used to scan every edge, and both `TopologyOps.boundary_edge_ids` and
 `ViewCurveSampler.ring_points` call it once per face loop side per frame. **Never write
 `EdgeData.a`/`.b` directly — use `EdgeStore.set_endpoints`**, or the index is stranded (only
-`TopologyOps.merge_vertices` ever needed to). (2) **Whole-document sweeps get a batched form**:
+`VertexEdgeOps.merge_vertices` ever needed to). (2) **Whole-document sweeps get a batched form**:
 `ShapeComponentOps.instance_locked_vertices` replaces asking the three per-vertex
 `owning_instance_vertex`/`is_instance_border_vertex` predicates once per vertex in
 `_draw_vertices` — `is_instance_border_vertex` alone walks `faces.using_vertex`, itself O(faces ×

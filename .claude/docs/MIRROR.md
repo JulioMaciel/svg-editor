@@ -52,7 +52,7 @@ and Line chain is then planned on its untouched geometry:
     a CUBIC's far slot becomes the near slot reflected.
   - a side to **split**. It is cut exactly where it crosses the axis (nearest the keep end, via
     sampling plus bisection), and the new ON_AXIS vertex closes the loop. The kept half is the exact
-    de Casteljau sub-curve (`TopologyOps.split_edge_exact`, which threads faces AND Lines). The new
+    de Casteljau sub-curve (`VertexEdgeOps.split_edge_exact`, which threads faces AND Lines). The new
     vertex sits exactly on the axis, unsnapped. Like Subtract's junctions it is a curve crossing,
     one of the documented exceptions to the 0.1 grid.
 - **Touching the axis only** (KEEP + ON_AXIS, nothing across). If a replace-side part overlaps its

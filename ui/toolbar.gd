@@ -456,7 +456,7 @@ func set_make_shape_enabled(enabled: bool) -> void:
 
 ## Greys out the Split button -- shell calls this on every selection change, enabled only in Vertex
 ## mode when exactly 2 non-adjacent vertices of one shape are selected (see
-## TopologyOps.split_candidate_face).
+## VertexEdgeOps.split_candidate_face).
 func set_split_enabled(enabled: bool) -> void:
 	if _split_btn != null:
 		_split_btn.disabled = not enabled

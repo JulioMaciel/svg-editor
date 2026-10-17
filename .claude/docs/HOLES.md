@@ -132,7 +132,7 @@ step and reaches the status line (`Make Hole: 'Name' …`).
 - Bridge carries holes: both shapes' hole rings end on the keeper (`set_holes`, ids and curves untouched; the absorbed
   shape's hole edges move to the keeper's layer). Corners stay on the outer rings. `HoleFit.rings_fit` / `outside_area` are the
   shared "do these rings still describe a region" tests.
-- Split hands every hole ring to the half it lies on (`TopologyOps.split_hole_sides`); a chord that crosses or touches a hole is
+- Split hands every hole ring to the half it lies on (`VertexEdgeOps.split_hole_sides`); a chord that crosses or touches a hole is
   refused, never cuts through. `TOPOLOGY_OPS.md` "Split".
 - Grow walks every ring (outer the keeper's way, holes the other way, by slot); the sides left close into cycles: the one winding like
   the keeper is the outline, the rest are holes (`plan.holes`), so a union around a gap is a holed shape, not a refusal. A hole that is

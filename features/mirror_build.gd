@@ -286,7 +286,7 @@ func _split_at_axis(eid: int, keep_is_a: bool) -> int:
 		_abs_cubic(halves["curve_a"], pa, split), _abs_cubic(halves["curve_b"], split, pb)]
 	var a := e.a
 	var b := e.b
-	var mids := TopologyOps.split_edge_exact(doc, a, b, PackedVector2Array([split]), curves)
+	var mids := VertexEdgeOps.split_edge_exact(doc, a, b, PackedVector2Array([split]), curves)
 	if mids.is_empty():
 		return -1
 	var mid := int(mids[0])

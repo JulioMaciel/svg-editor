@@ -628,7 +628,7 @@ static func _simplifiable_ids(doc: AssetDocument) -> Array[int]:
 ## corners must belong to this one face alone and carry nothing but its own two sides (the pinning
 ## rules ShapeSimplify uses), the face must be an ordinary shape (not a Component master or
 ## instance, nor in a Component tree), so the merge can never weld two shapes together or desync a
-## derived one. A face that drops below 3 distinct corners is removed by TopologyOps.merge_vertices
+## derived one. A face that drops below 3 distinct corners is removed by VertexEdgeOps.merge_vertices
 ## itself, which the caller counts as collapsed. Returns how many merges ran.
 static func _merge_stacked_corners(doc: AssetDocument) -> int:
 	var merged := 0
@@ -644,7 +644,7 @@ static func _merge_stacked_corners(doc: AssetDocument) -> int:
 			var pair := _stacked_pair(doc, f, fid)
 			if pair.is_empty():
 				break
-			TopologyOps.merge_vertices(doc, pair)
+			VertexEdgeOps.merge_vertices(doc, pair)
 			merged += 1
 	return merged
 
