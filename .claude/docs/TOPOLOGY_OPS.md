@@ -55,11 +55,11 @@ through a hole (cutting one open is a different op, not built). The hole rings k
 shared predicate is the only way in.** The toolbar's Hull button (Face or Shape mode, a shape selected)
 opens the shared `TargetPickPanel` (`TARGET_PICK.md`): select the shapes to wrap, press Pick, click the
 shape whose PAINT the hull should take (the **target**; it is wrapped too and need not be selected), Apply.
-That calls `TopologyOps.hull_faces(doc, target, others, delete_originals)`, which replaces every eligible
+That calls `HullOps.hull_faces(doc, target, others, delete_originals)`, which replaces every eligible
 face with ONE new face whose loop is their convex hull (`Geometry2D.convex_hull`, normalized to this repo's
-CW winding via `signed_area`). The legality is ONE function, `TopologyOps.hull_refusal(doc, target,
+CW winding via `signed_area`). The legality is ONE function, `HullOps.hull_refusal(doc, target,
 others) -> String` (a reason the panel shows verbatim, "" = runnable): the target exists and is hullable,
-`TopologyOps.hull_candidate_faces` (real loop, not a Shape-Component master-or-instance, 2+
+`HullOps.hull_candidate_faces` (real loop, not a Shape-Component master-or-instance, 2+
 survivors) keeps at least one other, and the hull is not degenerate. An ineligible OTHER is skipped as it
 always was (the panel counts the skipped ones); an ineligible TARGET refuses. `hull_faces` re-checks it, so
 Apply can never run on a set the panel refused, and an all-collinear hull is now reported BEFORE Apply

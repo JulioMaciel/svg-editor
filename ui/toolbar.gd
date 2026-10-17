@@ -494,7 +494,7 @@ func set_select_by_color_enabled(enabled: bool) -> void:
 
 ## Greys out the Hull button -- shell calls this on every selection change, enabled only in Face or
 ## Shape mode with a shape selected. The finer legality lives in the panel's refusal line
-## (TopologyOps.hull_refusal needs the target, which is only picked once the panel is open).
+## (HullOps.hull_refusal needs the target, which is only picked once the panel is open).
 func set_hull_enabled(enabled: bool) -> void:
 	if _hull_btn != null:
 		_hull_btn.disabled = not enabled

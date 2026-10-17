@@ -5,7 +5,7 @@ extends RefCounted
 ## shell owns begin_change/end_change.
 ##
 ## ONE `plan` drives the panel's report AND the commit, so the two cannot drift. It wraps each op's own
-## planner (ShapeGrow.plan, TopologyOps.hull_refusal, ShapeBridge.plan), passing the target where that planner reads its
+## planner (ShapeGrow.plan, HullOps.hull_refusal, ShapeBridge.plan), passing the target where that planner reads its
 ## main shape. A missing target or missing others is GUIDANCE ("guide": true), not a refusal: the panel
 ## shows it dim, and Apply stays off all the same.
 
@@ -98,7 +98,7 @@ static func apply(doc: AssetDocument, p: Dictionary) -> int:
 		Op.HULL:
 			var others: Array[int] = []
 			others.assign(p["others"])
-			return TopologyOps.hull_faces(doc, int(p["target"]), others, bool(p["raw"]["delete"]))
+			return HullOps.hull_faces(doc, int(p["target"]), others, bool(p["raw"]["delete"]))
 		Op.BRIDGE:
 			return ShapeBridge.apply(doc, p["raw"])
 	return -1
@@ -132,13 +132,13 @@ static func _plan_hull(doc: AssetDocument, target: int, others: Array[int], dele
 	if others.is_empty():
 		_guide(out, "Select the shapes to wrap")
 		return
-	var why := TopologyOps.hull_refusal(doc, target, others)
+	var why := HullOps.hull_refusal(doc, target, others)
 	if why != "":
 		out["refusal"] = named(doc, why)
 		return
 	var members: Array[int] = [target]
 	members.append_array(others)
-	var wrapped := TopologyOps.hull_candidate_faces(doc, members)
+	var wrapped := HullOps.hull_candidate_faces(doc, members)
 	out["raw"] = {"delete": delete_originals, "wrapped": wrapped}
 	var info := "wraps %d shape(s) in all; %s" % [wrapped.size(),
 		"they are replaced" if delete_originals else "they stay in front of it"]

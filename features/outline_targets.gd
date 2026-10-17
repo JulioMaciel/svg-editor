@@ -6,7 +6,7 @@ extends RefCounted
 
 ## The subset of `face_ids` (order preserved) eligible for a real painted Outline -- see
 ## .claude/docs/SHAPE_OUTLINES.md. Each id must exist and have a real loop (>= 3 vertices). Unlike
-## `hull_candidate_faces` this does NOT refuse a Shape Component MASTER (its outline
+## `HullOps.hull_candidate_faces` this does NOT refuse a Shape Component MASTER (its outline
 ## propagates to instances, which is the point). A Shape Component INSTANCE is refused: its whole
 ## paint is rewritten from its master on every `end_change()`
 ## (`ShapeComponentOps._sync_instance`), so an outline set directly on it would be silently undone on
