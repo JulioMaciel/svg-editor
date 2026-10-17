@@ -159,7 +159,7 @@ always render in the "outside" color, since a Layer-mode match is by constructio
 layer's own geometry. Two more Layer-mode gestures came with it: **Flip** H/V now applies to a layer
 (`OpScope.face_shape_layer_mode` — `flip_shape` just reflects about the selection bbox; Mirror Shape shares
 the gate since `ShapeMirror` pairs a layer's separate shapes across the axis, `.claude/docs/MIRROR.md`),
-and **right-click** opens a layer z-order menu (`TopologyOps.bring_layer_*`/
+and **right-click** opens a layer z-order menu (`ZOrderOps.bring_layer_*`/
 `send_layer_*` over the already-family-aware `LayerStore.reorder`) instead of the Face/Shape arrange
 menu, whose within-layer face ordering does nothing when the whole layer is selected.
 

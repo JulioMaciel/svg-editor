@@ -117,7 +117,7 @@ build_exe.ps1                     # release -> build\svg-editor.exe (PCK embedde
 - **Symbol lookups** (definition / references / symbols in `.gd`): use the `LSP` tool before grepping. It is the project plugin
   `.claude/skills/godot-lsp` (`bridge.js` = stdio bridge to a headless Godot editor's LSP, started on the first `.gd` access, killed with
   the session, log `build/lsp_bridge.log`; `node .claude/skills/godot-lsp/smoke.js` to check). Diagnostics are off. Grep if it is unavailable.
-- Big files (`ui/canvas_view.gd`, `ui/layers_panel.gd`, `features/topology_ops.gd`, `main/editor_shell.gd`, the big
+- Big files (`ui/canvas_view.gd`, `ui/layers_panel.gd`, `features/topology_ops.gd`, `main/editor_shell.gd`, `ui/canvas/canvas_poly_cache.gd`, the big
   `tests/unit/*_test.gd`, `.claude/docs/*.md`): `grep -n "func name"` then read a range. A `PreToolUse` hook
   (`.claude/hooks/read_guard.js`) denies a whole-file Read of a .gd/.md over 40 KB.
 - Keep outputs small (`head`, filtered test suites). Suggest `/clear` between features: all knowledge is in-repo.
@@ -128,6 +128,14 @@ build_exe.ps1                     # release -> build\svg-editor.exe (PCK embedde
   (`SESSION_LOG.md`); `Autosaver` (debounced dirty flag, one per persisted thing; a flush returning `false`
   retries). Session = last `.svgart` path in Settings. `documents/` model, `features/` pure ops + tools,
   `ui/` panels, `tools/` CLIs and benches, `tests/`.
+- **Split-out helpers** (each a file of its own; `grep -n "^func "` the file, not the old monolith):
+  `TopologyOps` keeps the core (create/snap, delete cascades, shapes, compounds, queries, visibility); its other families are
+  `features/{z_order_ops,curve_edge_ops,outline_targets,hull_ops,vertex_edge_ops,shape_naming,layer_edit_ops,scale_ops}.gd`
+  (`ZOrderOps`, `CurveEdgeOps`, `OutlineTargets`, `HullOps`, `VertexEdgeOps`, `ShapeNaming`, `LayerEditOps`, `ScaleOps`).
+  `CanvasView` delegates to `ui/canvas/` (`CanvasCamera` `_cam`, `CanvasPreviews` `previews`, `CanvasGhosts` `ghosts`,
+  `CanvasPolyCache` `_polys`); `LayersPanel` to `ui/layers/` (`LayerRow`/`LayerShapeRow`/`LayerLineRow`/`LayersBoxOverlay`, and the
+  friend menus `LayersShapeMenu`/`LayersLayerMenu`/`LayersLineMenu`, built `new(panel)`, emitting the panel's signals); the shell to
+  `SettingsController` + the pure `UiStateFilter`.
 - **Edit-mode buttons** (Vertex/Edge/Face/Shape/Curve/Layer/**Outline**, key 0) are `ui/mode_bar.gd` (`ModeBar`), a flat strip docked
   on top of the canvas host, in `ToolBar.button_group()`, built in `_init()`. `editor_shell._refresh_tool_ui` must call BOTH
   `_toolbar.set_active` and `_mode_bar.set_active`; hidden for SVG docs (`_apply_document_kind` re-frames the canvas).
