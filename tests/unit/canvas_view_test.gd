@@ -1344,7 +1344,7 @@ func test_a_simple_faces_outline_is_just_its_own_polygon() -> void:
 
 
 ## --- curve tessellation + the per-face polygon cache ---------------------------------------------
-## See CanvasView._curve_steps / _face_poly_cache: a redraw runs on every motion event of every
+## See ViewCurveSampler.steps / _face_poly_cache: a redraw runs on every motion event of every
 ## drag, so how many points a bow samples into (and whether that work repeats at all) is the
 ## difference between a smooth curve-handle drag and single-digit FPS.
 

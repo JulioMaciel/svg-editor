@@ -36,9 +36,6 @@ const MIDDLE_CLICK_MOVE_TOL := 4.0  # px moved during a middle-button press befo
 const ALIGN_TOL := 8.0  # screen px within which a dragged vertex's x/y magnet-snaps to a candidate's
 const HOVER_EDGE_WIDTH := 6.0  # floor for a hovered edge's on-screen width — markedly thicker than its own outline width
 const TILING_GHOST_ALPHA := 0.28  # opacity of the 8 wrapped tile copies in seamless-tiling preview
-const CURVE_FLATNESS_PX := 0.2  # max screen-px deviation a sampled curve may have from the true bezier — see _curve_steps
-const CURVE_STEPS_MIN := 3
-const CURVE_STEPS_MAX := 64
 const DECIMAL_GRID_MIN_PX := 4.0  # on-screen spacing below which the 0.1-cell sub-grid is not drawn -- see decimal_grid_drawn
 
 var _doc: AssetDocument
@@ -4516,35 +4513,17 @@ func _face_signature(f: FaceData) -> PackedFloat32Array:
 ## World-space (grid cells) twin of `_face_points` — the form the cache stores, since it survives
 ## pan and (up to a `_quantized_unit` step) zoom untouched.
 func _face_world_points(f: FaceData, unit: float = -1.0) -> PackedVector2Array:
-	return _ring_world_points(f.loop, unit)
+	return ViewCurveSampler.ring_points(_doc, f.loop, _sample_unit_for(unit))
 
 
 ## `_face_world_points` for every hole ring of `f` (HOLES.md), in `f.holes` order -- empty for a hole-free face.
 func _hole_world_points(f: FaceData, unit: float = -1.0) -> Array[PackedVector2Array]:
-	var out: Array[PackedVector2Array] = []
-	for hole in f.holes:
-		out.append(_ring_world_points(hole, unit))
-	return out
-
-
-## One ring of a face (its outer `loop` or a hole): the corners straight, or the boundary walked edge by edge.
-func _ring_world_points(ring: PackedInt32Array, unit: float = -1.0) -> PackedVector2Array:
-	if not _doc.curved_faces:
-		var pts := PackedVector2Array()
-		for vid in ring:
-			pts.append(Vector2(_doc.vertices.get_pos(vid)))
-		return pts
-	return _curved_ring_points(ring, unit)
+	return ViewCurveSampler.hole_points(_doc, f, _sample_unit_for(unit))
 
 
 ## `_face_world_points`'s open-chain twin, for a Line (.claude/docs/LINES.md).
 func _line_world_points(l: LineData) -> PackedVector2Array:
-	if not _doc.curved_faces:
-		var pts := PackedVector2Array()
-		for vid in l.chain:
-			pts.append(Vector2(_doc.vertices.get_pos(vid)))
-		return pts
-	return _curved_line_points(l)
+	return ViewCurveSampler.line_points(_doc, l, _sample_unit_for(-1.0))
 
 
 ## Applies the current pan/zoom to a world-space polyline in one pass.
@@ -4557,90 +4536,17 @@ func _project_world(world: PackedVector2Array) -> PackedVector2Array:
 	return out
 
 
-## Walks `f`'s loop, sampling each side's boundary edge (straight chord if none is found) in the
-## loop's own direction, and concatenates them into one OPEN world-space polyline — same
-## contract as the straight path (N corner-equivalent points, no closing duplicate; `_draw_faces`
-## closes it when drawing an outline, and the fill's triangulation auto-closes it). Consecutive
-## sides share their joining vertex, so each side after the first skips its first sampled point;
-## the last side additionally skips its last (which is loop[0], already the first point emitted).
-func _curved_face_points(f: FaceData, unit: float = -1.0) -> PackedVector2Array:
-	return _curved_ring_points(f.loop, unit)
-
-
-## `_curved_face_points` for any ring of a face -- its outer loop or one hole.
-func _curved_ring_points(ring: PackedInt32Array, unit: float = -1.0) -> PackedVector2Array:
-	var n := ring.size()
-	var out := PackedVector2Array()
-	for i in n:
-		var va := int(ring[i])
-		var vb := int(ring[(i + 1) % n])
-		var eid := _doc.edges.find_between(va, vb)
-		var seg: PackedVector2Array
-		if eid == -1:
-			seg = PackedVector2Array([Vector2(_doc.vertices.get_pos(va)), Vector2(_doc.vertices.get_pos(vb))])
-		else:
-			var e := _doc.edges.get_edge(eid)
-			seg = _edge_world_points(e, unit)
-			if e.a != va:
-				seg.reverse()
-		var start_idx := 1 if not out.is_empty() else 0
-		var end_idx := seg.size() - 1 if i == n - 1 else seg.size()
-		for k in range(start_idx, end_idx):
-			out.append(seg[k])
-	return out
-
-
-## `_curved_face_points`'s open-chain twin, for a Line -- `chain.size() - 1` pairs, no wraparound.
-func _curved_line_points(l: LineData) -> PackedVector2Array:
-	var n := l.chain.size()
-	var out := PackedVector2Array()
-	for i in n - 1:
-		var va := int(l.chain[i])
-		var vb := int(l.chain[i + 1])
-		var eid := _doc.edges.find_between(va, vb)
-		var seg: PackedVector2Array
-		if eid == -1:
-			seg = PackedVector2Array([Vector2(_doc.vertices.get_pos(va)), Vector2(_doc.vertices.get_pos(vb))])
-		else:
-			var e := _doc.edges.get_edge(eid)
-			seg = _edge_world_points(e)
-			if e.a != va:
-				seg.reverse()
-		var start_idx := 1 if not out.is_empty() else 0
-		for k in range(start_idx, seg.size()):
-			out.append(seg[k])
-	return out
-
-
-## World/grid-cell-space points approximating edge `e`'s path — `[pa, pb]` for STRAIGHT, an
-## adaptively-sampled curve otherwise (see `_curve_steps`). Used for curved-face-boundary sampling
-## (see `_curved_face_points`); an edge has no outline of its own to draw with these points.
+## World/grid-cell-space points approximating edge `e`'s path — see `ViewCurveSampler.edge_points`.
 func _edge_world_points(e: EdgeData, unit: float = -1.0) -> PackedVector2Array:
-	var pa := Vector2(_doc.vertices.get_pos(e.a))
-	var pb := Vector2(_doc.vertices.get_pos(e.b))
-	if not e.is_curved():
-		return PackedVector2Array([pa, pb])
-	return e.sample(pa, pb, _curve_steps(e, pa, pb, unit))
+	return ViewCurveSampler.edge_points(_doc, e, unit if unit > 0.0 else _quantized_unit())
 
 
-## How many segments `e`'s bezier needs to look smooth at the current zoom. Driven by the curve's
-## own FLATNESS, not by its chord length: the error of an n-segment polyline approximation of a
-## bezier is bounded by max|B''| / (8n^2), and max|B''| is constant (2·|pa - 2c + pb|) for a QUAD
-## and 6·max of the two second differences for a CUBIC — so a barely-bowed edge needs a handful of
-## segments no matter how long or how zoomed-in it is, where the old chord-length rule spent the
-## full 64 on it. Sampled against `_quantized_unit` rather than live zoom so an ordinary wheel notch
-## doesn't change the answer and invalidate every cached face polygon (see `_face_signature`).
-func _curve_steps(e: EdgeData, pa: Vector2, pb: Vector2, unit: float = -1.0) -> int:
-	var c := e.abs_controls(pa, pb)
-	var accel := 0.0
-	if e.curve == EdgeData.CurveKind.QUAD and c.size() == 1:
-		accel = 2.0 * (pa - 2.0 * c[0] + pb).length()
-	elif c.size() == 2:
-		accel = 6.0 * maxf((pa - 2.0 * c[0] + c[1]).length(), (c[0] - 2.0 * c[1] + pb).length())
-	else:
-		return CURVE_STEPS_MIN
-	accel *= unit if unit > 0.0 else _quantized_unit()
-	return clampi(int(ceil(sqrt(accel / (8.0 * CURVE_FLATNESS_PX)))), CURVE_STEPS_MIN, CURVE_STEPS_MAX)
+## The unit a face / hole / Line ring is sampled at: `unit` when given, else the sticky quantized one -- only
+## a curved-faces document samples at all, so a straight one never initialises the sticky unit from here.
+func _sample_unit_for(unit: float) -> float:
+	if unit > 0.0:
+		return unit
+	return _quantized_unit() if _doc.curved_faces else 0.0
 
 
 ## The screen px per grid cell curve sample counts are computed for -- a power of two at or above the

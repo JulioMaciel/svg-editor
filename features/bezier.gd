@@ -1,7 +1,7 @@
 class_name Bezier
 extends RefCounted
 ## Pure bezier evaluation + flatness-driven sample counts, shared by the canvas draw path
-## (CanvasView._curve_steps) and the SVG asset model (SvgSubpath.sample / SvgFlatten). Extracted so
+## (ViewCurveSampler.steps) and the SVG asset model (SvgSubpath.sample / SvgFlatten). Extracted so
 ## there is ONE flatness rule in the codebase rather than a third tessellator: this project already
 ## carries two (CanvasView's adaptive one and FaceBoundarySampler's flat CURVE_STEPS := 12, kept
 ## deliberately frozen so grid assets keep baking byte-identically), and a third would be one too

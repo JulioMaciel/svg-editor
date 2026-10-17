@@ -811,7 +811,7 @@ static func _scaled_positions(doc: AssetDocument, target: Dictionary, center: Ve
 ## grid the commit will actually land on (see `_snap_positions`); Free mode's are left fractional —
 ## either way the preview matches the commit exactly. A face's loop is walked edge-by-edge and
 ## curve-sampled (scaled `cp1`/`cp2`, same as `commit_duplicate_scaled`) when `doc.curved_faces` is
-## on, mirroring `CanvasView._curved_face_points` — straight loop points otherwise — so a curved
+## on, mirroring `ViewCurveSampler.ring_points` — straight loop points otherwise — so a curved
 ## boundary bows in the live preview instead of only appearing once committed.
 static func preview_scaled_geometry(doc: AssetDocument, target: Dictionary, center: Vector2, radius: float,
 		shrink: float, mode: int, free_placement: bool = false) -> Dictionary:
@@ -855,7 +855,7 @@ static func preview_scaled_geometry(doc: AssetDocument, target: Dictionary, cent
 ## points when `doc.curved_faces` is off, otherwise walks each side via `_scaled_edge_segment` and
 ## concatenates (consecutive sides share their joining vertex, so each side after the first skips
 ## its own first point), same idiom as `FaceBoundarySampler.face_polygon`/`CanvasView
-## ._curved_face_points` but reading `snapped` preview positions instead of live doc ones.
+## .ViewCurveSampler.ring_points` but reading `snapped` preview positions instead of live doc ones.
 static func _scaled_face_points(doc: AssetDocument, f: FaceData, snapped: Dictionary, factor: float) -> PackedVector2Array:
 	if not doc.curved_faces:
 		var straight := PackedVector2Array()
@@ -3042,7 +3042,7 @@ static func _hull_side_source(records: Array, pa: Vector2, pb: Vector2) -> Dicti
 ## `hull_poly` -- the test `hull_faces` uses to decide whether a candidate's own curve gets copied
 ## onto the matching hull side (an inward bow would carve a bite out of what's supposed to stay
 ## convex). A single midpoint probe is enough here -- with 3+ hull corners and at most one bow per
-## side, no adaptive step count is needed, unlike the draw path's `CanvasView._curve_steps`.
+## side, no adaptive step count is needed, unlike the draw path's `ViewCurveSampler.steps`.
 static func _hull_edge_bows_outward(e: EdgeData, pa: Vector2, pb: Vector2, hull_poly: PackedVector2Array) -> bool:
 	var mid := e.sample(pa, pb, 2)[1]
 	return not Geometry2D.is_point_in_polygon(mid, hull_poly)

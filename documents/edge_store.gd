@@ -14,7 +14,7 @@ var _order: Array[int] = []
 var _next_id: int = 1
 ## Endpoint-pair index backing find_between: canonical {min,max} vertex pair -> the ids joining it,
 ## in insertion order. Exists purely for speed -- find_between used to scan every edge, and the
-## canvas draw path calls it once per face loop side per frame (CanvasView._curved_face_points and
+## canvas draw path calls it once per face loop side per frame (ViewCurveSampler.ring_points and
 ## TopologyOps.boundary_edge_ids both), which made a redraw O(faces x loop x edges) and dropped a
 ## curve-handle drag on a few-hundred-edge asset to single-digit FPS. Kept in sync by every mutator
 ## here; the ONE thing that must never happen is an edge's a/b being written directly from outside

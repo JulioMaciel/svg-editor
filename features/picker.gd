@@ -319,7 +319,7 @@ static func _point_in_face(doc: AssetDocument, f: FaceData, screen: Vector2, pan
 ## Screen-space boundary of face `f`: straight loop corners, or — when `doc.curved_faces` is on,
 ## same as what's actually rendered — its boundary walked edge-by-edge so a curved side's bulge is
 ## hit-testable too. Was previously always-straight, missing clicks in a curved side's bulge that
-## sits outside the straight loop polygon entirely (mirrors CanvasView._curved_face_points, world-
+## sits outside the straight loop polygon entirely (mirrors ViewCurveSampler.ring_points, world-
 ## space instead of screen-space input).
 static func _face_screen_points(doc: AssetDocument, f: FaceData, pan: Vector2, zoom: float, cell_px: float) -> PackedVector2Array:
 	return _ring_screen_points(doc, f.loop, pan, zoom, cell_px)

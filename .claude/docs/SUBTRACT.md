@@ -141,7 +141,7 @@ exactly at the junctions, pieces stored CUBIC or STRAIGHT, threaded into every f
 chain that walks the side), then mints the replacements (`EXACT_STRAIGHT_EPS`: only a genuinely
 straight piece is stored straight), then deletes the originals. **Why split the survivors:** a seam
 is watertight only when both of its sides are the SAME curve with the same ends, because both the
-canvas (`_curve_steps`, flatness-driven per edge) and the bake (`face_polygon` per edge) sample
+canvas (`ViewCurveSampler.steps`, flatness-driven per edge) and the bake (`face_polygon` per edge) sample
 edge by edge. A trimmed shape's seam edge from junction to junction against the front's unsplit
 side would sample differently — up to the 0.2 px flatness apart on the canvas, enough to drop
 pixels along every curved seam. With both split at the same junctions, both sides are the same

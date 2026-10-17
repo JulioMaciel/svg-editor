@@ -38,7 +38,7 @@ and are now fixed; the same trap is easy to re-introduce. (1) **`EdgeStore.find_
 backed by an endpoint-pair index (`_by_pair`, canonical `{min,max}` → ids in insertion order; a pair
 maps to an ARRAY because coincident duplicate edges are an expected state, see `.claude/docs/CURVES
 .md`'s Match Vertices). It used to scan every edge, and both `TopologyOps.boundary_edge_ids` and
-`CanvasView._curved_face_points` call it once per face loop side per frame. **Never write
+`ViewCurveSampler.ring_points` call it once per face loop side per frame. **Never write
 `EdgeData.a`/`.b` directly — use `EdgeStore.set_endpoints`**, or the index is stranded (only
 `TopologyOps.merge_vertices` ever needed to). (2) **Whole-document sweeps get a batched form**:
 `ShapeComponentOps.instance_locked_vertices` replaces asking the three per-vertex
@@ -106,7 +106,7 @@ per motion event. Every face fill now goes through **`_draw_face_polygon`**, whi
 `canvas_item_add_triangle_array` with indices cached next to the face's own points (the same idiom
 `_draw_linear_gradient_fill` already used) — **never call `draw_colored_polygon` on a face polygon
 again**; it stays only for previews and tiling ghosts, which are small and rebuilt from scratch
-anyway. (2) **Curve sample counts are flatness-driven, not chord-length-driven** (`_curve_steps`):
+anyway. (2) **Curve sample counts are flatness-driven, not chord-length-driven** (`ViewCurveSampler.steps`):
 the error of an n-segment approximation of a bezier is bounded by `max|B''| / (8n²)` with `max|B''|`
 constant per curve, so a barely-bowed edge needs a handful of segments however long or zoomed-in it
 is — the old `screen_len / 6` rule spent the full 64 on it. The cache is keyed by `_face_signature`,

@@ -4,7 +4,7 @@ extends SceneTree
 ## costs while dragging -- run it before and after anything touching the draw or resync path:
 ##   pair    -- ToolContext.emit_live_change()'s Shape Instance / layer Instance resync
 ##   bounds  -- TopologyOps.boundary_edge_ids over every face (CanvasView._draw_faces_and_edges)
-##   points  -- edges.find_between per loop side over every face (CanvasView._curved_face_points)
+##   points  -- edges.find_between per loop side over every face (ViewCurveSampler.ring_points)
 ##   owning  -- TopologyOps.face_owning_edge once (EditTool._shape_edges_for, per motion event)
 ##   vlock   -- ShapeComponentOps.instance_locked_vertices once (CanvasView._draw_vertices)
 ##

@@ -109,8 +109,8 @@ loop is traced by hover/selection/boundary-edge drawing for EVERY visible face e
 of selection state, which is why it's cached. A Line's hover/selection outline traces its CHAIN
 skeleton (not its band — the same "loop, not outline" rule a face's own outline follows), but only
 for the currently hovered/selected line(s) — a small, bounded set, not every visible line every
-frame — so `_line_world_points(l)`/`_curved_line_points(l)` (the `_face_world_points`/
-`_curved_face_points` open-chain twins) are computed fresh each time with no measurable cost.
+frame — so `_line_world_points(l)`/`ViewCurveSampler.line_points` (the `_face_world_points`/
+`ViewCurveSampler.ring_points` open-chain twins) are computed fresh each time with no measurable cost.
 
 **Draw order: every Line of a layer draws ABOVE every face of that layer.** `FaceStore._order` and
 `LineStore._order` are independent flat lists with no defined interleaving between the two kinds —
