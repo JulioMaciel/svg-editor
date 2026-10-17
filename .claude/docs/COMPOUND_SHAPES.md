@@ -41,7 +41,7 @@ compounds: a Split's halves meet by position too and deliberately stay independe
 seam positions (`ShapeSimplify.seam_positions`) and Fit's `SnapRepair` moves twins together, each its
 own way.
 
-## Outlines skip the cuts — `CanvasView._compound_seam_edges`
+## Outlines skip the cuts — `CompoundSeams.edges`
 
 The pieces of a split region meet along straight cut lines that are not part of the shape's outline,
 so a hover or selection outline that traced every piece's loop drew them as lines across the shape —
@@ -53,7 +53,7 @@ too. Only pieces BOTH in the set count, so a lone selected piece (Face mode) sti
 sides, and Vertex/Edge mode shows the seam edges as the real, editable edges they are. Selection seams
 are computed once per `_ensure_selection_highlight` rebuild, hover seams cached per
 [art serial, hovered ids] (`_hover_seam_edges`); a set with no compound part costs one pass over it.
-All of them go through `_compound_seam_sides` (face -> its seam sides' edges): positions are matched
+All of them go through `CompoundSeams.sides` (face -> its seam sides' edges): positions are matched
 first and an edge resolved only for a side with a twin.
 
 **The Edge/Curve wireframe dims seams** (2026-09-29) — the top-right View Options panel's **Seams**
@@ -273,7 +273,7 @@ on a primary takes every part): a doomed primary first hands the compound -- and
 tags -- to its largest surviving member (`promote_compound_primary`). Subtract and Hull do. Row drag-reorder
 (`TopologyOps.reorder_shape`) is now an explicit splice of the row's whole `shape_unit`. The canvas's
 hover/selection outline skips the straight sides two hovered/selected pieces of one compound share by
-position (`CanvasView._compound_seam_edges`) -- a whole compound outlines its silhouette, never its
+position (`CompoundSeams.edges`) -- a whole compound outlines its silhouette, never its
 cut lines; a lone piece still shows its own. Full detail in `.claude/docs/COMPOUND_SHAPES.md`.
 
 **Holes are rings, not pieces** (user decision, 2026-10-10). A grid face carries its hole rings
