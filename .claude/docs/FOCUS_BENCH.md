@@ -24,7 +24,7 @@ Layers / Paint / Assets stay usable. Grid assets only (`FocusBenchController.ref
 the live document (`FocusBenchController.accept`: re-plan → refuse BEFORE `begin_change` → `begin_change` / apply / `end_change`
 = one undo step → `[focus]` line). Tiers (`FocusOps.Kind`): APPLY (apply on the clone), GHOST (Simplify: an in-place ghost on
 After), FIELDS (Outline fields written on the clone). Each tab wraps its tool's own planner (`TargetOps`, `ShapeSimplify.plan_tol`,
-`ShapeSubtract`, `OutlineExpand`, `TopologyOps.move_shape_to_layer` / `delete_shape`); a missing pick is GUIDANCE (`guide`), not a
+`ShapeSubtract`, `OutlineExpand`, `LayerEditOps.move_shape_to_layer` / `delete_shape`); a missing pick is GUIDANCE (`guide`), not a
 refusal. Component masters / instances are refused for Move / Remove. Hull / Grow / Subtract receive every MEMBER face of the operand shapes (never the picked shape's own); an Outline that writes nothing new is a refusal (no empty undo step); Subtract's cutter never joins the step.
 
 ## Session (`FocusSession`)

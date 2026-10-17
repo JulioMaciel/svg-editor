@@ -248,7 +248,7 @@ static func _apply_select(doc: AssetDocument, ops: Array[int], p: Dictionary, ou
 		var layer := resolve_layer(doc, int(req["layer"]), int(req["parent"]))
 		out["layer"] = layer
 		for id in ops:
-			TopologyOps.move_shape_to_layer(doc, id, layer)
+			LayerEditOps.move_shape_to_layer(doc, id, layer)
 		return ops
 	for id in ops:
 		if doc.faces.has(id):  # an earlier delete may have taken a part of it

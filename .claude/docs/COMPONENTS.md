@@ -60,7 +60,7 @@ feature.
 
 Refuses (`-1`) if the master isn't `component_master`, or is itself instance-linked (no nested
 instancing). Creates the instance root as a sibling directly above the master (`doc.layers.add`/
-`add_sub_layer` + `reorder`, same placement `TopologyOps.duplicate_layer` uses), sets the link fields,
+`add_sub_layer` + `reorder`, same placement `LayerEditOps.duplicate_layer` uses), sets the link fields,
 default anchor = the master's own current bbox top-left corner + `(1, 1)` (visible by default,
 mirrors `ClipboardOps.PASTE_OFFSET`) via `_default_instance_anchor`, then calls
 `_resync_one_instance` once — creation and every later tick share one code path.
@@ -183,7 +183,7 @@ cancels convention as `RenderCategoryPopup`) instead of deleting immediately. Th
   one undo step.
 
 Deleting an instance layer directly, or duplicating/copying a master or instance
-(`TopologyOps.duplicate_layer`/`ClipboardOps.copy_layer`+`paste_layer`), needs **no special-casing** —
+(`LayerEditOps.duplicate_layer`/`ClipboardOps.copy_layer`+`paste_layer`), needs **no special-casing** —
 neither path touches the new `LayerData` fields, so a duplicate/paste naturally comes out plain and
 unlinked (verified by test, not just assumed — see `tests/unit/topology_ops_test.gd`'s Component/
 Instance section).

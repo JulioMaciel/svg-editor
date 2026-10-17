@@ -187,7 +187,7 @@ func test_locked_group_face_not_picked() -> void:
 	var e := doc.vertices.add(Vector2i(24, 0))
 	var g := doc.vertices.add(Vector2i(24, 4))
 	doc.faces.add(PackedInt32Array([d, e, g]), layer, Color.BLUE)
-	var sub_id := TopologyOps.create_group(doc, layer, [f1, doc.faces.ids()[1]], "")
+	var sub_id := LayerEditOps.create_group(doc, layer, [f1, doc.faces.ids()[1]], "")
 	doc.layers.set_locked(sub_id, true)
 	var hit := Picker.pick(doc, Vector2(70, 30), Vector2.ZERO, 1.0, 24.0, 9.0)
 	assert_eq(hit["kind"], Picker.NONE)
@@ -201,7 +201,7 @@ func test_locked_group_edge_not_picked() -> void:
 	var layer := doc.layers.order()[0]
 	var f1 := TopologyOps.add_default_shape(doc, Vector2i(2, 2), 2, layer, Color.GREEN)
 	var f2 := TopologyOps.add_default_shape(doc, Vector2i(24, 24), 2, layer, Color.BLUE)
-	var sub_id := TopologyOps.create_group(doc, layer, [f1, f2], "")
+	var sub_id := LayerEditOps.create_group(doc, layer, [f1, f2], "")
 	doc.layers.set_locked(sub_id, true)
 	var hit := Picker.pick(doc, Vector2(96, 48), Vector2.ZERO, 1.0, 24.0, 9.0)  # f1's right boundary edge (grid x=4, screen 96), midpoint y
 	assert_eq(hit["kind"], Picker.NONE)

@@ -6,7 +6,7 @@ extends ShapeItem
 ## row, tree depth or not). A shape that carries a live outline wears a badge (`has_outline()`). Renameable
 ## (double-click, same PanelRow inline LineEdit as a layer row) and
 ## drag-to-reorder within its own layer (see ZOrderOps.reorder_shape). Dragged onto a DIFFERENT
-## layer's own row instead moves the whole shape unit there (see TopologyOps.move_shape_to_layer,
+## layer's own row instead moves the whole shape unit there (see LayerEditOps.move_shape_to_layer,
 ## `LayerRow.shape_layer_drop_requested`) -- the same path a drag into a "Group" sub-layer's own row
 ## uses, no special-casing needed. Not trash-deletable -- a shape is deleted via its geometry, not
 ## this row. Ctrl/shift-click toggles this row into LayersPanel's local multi-select set (for

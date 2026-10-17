@@ -140,7 +140,7 @@ func test_duplicate_layer_copies_the_holes() -> void:
 	var doc := _doc()
 	var layer := _layer(doc)
 	var d := Fx.donut(doc, layer, Vector2i(0, 0), 10, 3)
-	var copy := TopologyOps.duplicate_layer(doc, layer)
+	var copy := LayerEditOps.duplicate_layer(doc, layer)
 	var new_faces := doc.faces.ids_in_layer(copy)
 	assert_size(new_faces, 1)
 	var nf := doc.faces.get_face(new_faces[0])

@@ -13,7 +13,7 @@ Not started until explicitly discussed and planned. See `CLAUDE.md` for standing
   Lifting it needs either per-Line paint order within a layer or an own-layer split.
 - Grid Filter (`features/grid_filter.gd`/`ui/grid_filter_panel.gd`) has no Line rows at all yet —
   narrowing by fill/area/layer/etc. only ever matches faces, never lines.
-- A Line has no side tags/badges, no `use_parent_name`, and `TopologyOps.duplicate_layer`/
+- A Line has no side tags/badges, no `use_parent_name`, and `LayerEditOps.duplicate_layer`/
   `ClipboardOps.copy_layer`/`paste_layer` don't carry a layer's own Lines along (only
   `ClipboardOps.copy_selection`/`paste_selection`, a direct Ctrl+C/Ctrl+V on a selected Line, does).
 - Open Path (`TopologyOps.open_face`) has no canvas right-click arrange-menu entry — the Layers

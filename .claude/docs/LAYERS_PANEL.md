@@ -7,7 +7,7 @@ end ("Grid view"). The row classes live in `ui/layers/` (`LayerRow`, `LayerShape
 
 ## Directional duplicate naming
 
-**Directional duplicate naming.** `TopologyOps.duplicate_layer`/`ComponentOps.add_instance`
+**Directional duplicate naming.** `LayerEditOps.duplicate_layer`/`ComponentOps.add_instance`
 auto-derive the opposite side when copying a layer/making a component's first instance. Two
 sources feed this, explicit tag first: 3 independent axis tags on `LayerData`/`FaceData` — `side`
 (horizontal: `""`/`"left"`/`"center"`/`"right"`), `side_v` (vertical: `""`/`"top"`/`"center"`/
@@ -166,7 +166,7 @@ menu, whose within-layer face ordering does nothing when the whole layer is sele
 ## Reassigning shapes to another layer
 
 **Reassigning shapes to another layer: four entry points, two ops, one menu builder.**
-`TopologyOps.move_shape_to_layer` (one shape unit — its compound parts ride along) and
+`LayerEditOps.move_shape_to_layer` (one shape unit — its compound parts ride along) and
 `move_selection_to_layer` (the raw canvas selection) are the only two mutations; everything else is
 UI. The entry points are the Layers panel's drag-a-shape-row-onto-a-layer-row
 (`shape_move_to_layer_requested`, single shape), a layer row's "Move Selection Here"
@@ -183,7 +183,7 @@ shapes already sitting on the target before emitting, so the shell's batch is ne
 never pushes a dead undo step (see "Every persisted document mutation is an undo step"); (3) the
 sole source layer is grayed out, but a selection already spread across two or more layers grays out
 nothing — moving onto any one of them consolidates the rest there. A cross-layer multi-select gets
-the menu WITHOUT "Group" (`TopologyOps.create_group` needs one common parent), which is why
+the menu WITHOUT "Group" (`LayerEditOps.create_group` needs one common parent), which is why
 `LayersPanel._on_shape_context` no longer bails out on one. A Shape Component/Instance refuses to
 move at all (its geometry is resynced from its master's layer every tick) and flashes the row red.
 
@@ -233,7 +233,7 @@ plain item. A right-click inside a 2+ layer multi-select builds the same cascade
   recurses over `children_of`, and only `can_set_parent` decides.
 - **"To Root" is `set_parent(id, -1)`.** It lands the layer directly above the family it leaves -- the
   nearest spot that keeps every family contiguous, so no layer outside that family changes paint position
-  (the former topmost child does not move at all). `TopologyOps.move_layer_to_parent` re-dedupes its name
+  (the former topmost child does not move at all). `LayerEditOps.move_layer_to_parent` re-dedupes its name
   against the top-level layers (`NAME_UNIQUENESS.md`).
 - **Ids.** Item id = layer id; "To Root" is `LayerMoveMenu.ROOT` (`parent_for` maps it to -1 before it
   leaves the panel -- `layer_move_to_parent_requested` / `layers_move_to_parent_requested` carry the model's

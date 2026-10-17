@@ -11,7 +11,7 @@ extends RefCounted
 ## SAME rule `set_parent` refuses by, so an entry is enabled exactly when picking it works -- including
 ## the one-level nesting cap, which is why a sub-layer is listed but grayed out (it cannot hold layers).
 ## `populate` turns a plan into PopupMenus. Never mutates the document; the caller turns a pick into
-## TopologyOps.move_layer_to_parent, mapping `ROOT` to -1 first (`parent_for`).
+## LayerEditOps.move_layer_to_parent, mapping `ROOT` to -1 first (`parent_for`).
 
 ## "To Root"'s item id. Real layer ids count up from 0, so a huge value can never be one; it cannot be
 ## negative instead (PopupMenu reports an item whose id is below 0 on `id_pressed` as its INDEX).

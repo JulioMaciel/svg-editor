@@ -12,7 +12,7 @@ extends RefCounted
 ## "New Layer" entry, whose id is `LayerTargets.NEW_LAYER`.
 ##
 ## Pure view helper -- never touches the document. Callers turn the chosen id into a
-## TopologyOps.move_shape_to_layer / move_selection_to_layer call themselves, resolving `NEW_LAYER`
+## LayerEditOps.move_shape_to_layer / move_selection_to_layer call themselves, resolving `NEW_LAYER`
 ## into a freshly minted layer first (LayersService.move_target).
 
 const _INDENT := "      "  # sub-layer rows only; PopupMenu has no per-item indent of its own

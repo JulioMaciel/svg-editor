@@ -271,7 +271,7 @@ static func instances_of_any(doc: AssetDocument, master_root_ids: Array[int]) ->
 
 ## Creates a new instance of component master `master_root_id`: a fresh sibling layer directly
 ## above it (a sub-layer of the same parent if the master is one, else top-level -- same placement
-## TopologyOps.duplicate_layer uses), linked and fully synced once. Returns the new instance root id,
+## LayerEditOps.duplicate_layer uses), linked and fully synced once. Returns the new instance root id,
 ## or -1 on refusal (unknown/non-master master, or the master is itself an instance). Default
 ## `instance_offset` is the master's own current bbox top-left corner +(1,1) -- see
 ## LayerData.instance_offset's own doc comment for why that's an ABSOLUTE anchor, not a delta.
@@ -282,7 +282,7 @@ static func instances_of_any(doc: AssetDocument, master_root_ids: Array[int]) ->
 ## swap). Otherwise, if the master's name carries a lone directional cue
 ## (left/right/l/r/up/down/top/bottom), the instance is named with the opposite term instead of
 ## "<name> instance" -- e.g. "eye L" -> "eye R" (legacy behavior for an untagged master,
-## unchanged), matching the same "Directional duplicate naming" convention TopologyOps.duplicate_layer
+## unchanged), matching the same "Directional duplicate naming" convention LayerEditOps.duplicate_layer
 ## already uses (CLAUDE.md), so the flagship symmetric-parts use case (two eyes) reads naturally. A
 ## SECOND instance of the same master falls back to the plain "<name> instance" suffix -- "opposite"
 ## only makes sense once. Deliberately does NOT also auto-flip (unlike duplicate_layer's own swap) --

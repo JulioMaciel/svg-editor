@@ -21,12 +21,12 @@ var color_tag: Color = Color(0, 0, 0, 0)  # alpha 0 = no tag; a real tag is alwa
 var parent_id: int = -1  # -1 = top-level layer; otherwise the owning layer's id (one level only)
 var side: String = ""  # horizontal axis: "", "left", "center", "right" -- explicit Layers-panel
 	# side tag (context menu), shown as an icon instead of hand-typed name text. Read by
-	# TopologyOps.duplicate_layer/ComponentOps.add_instance to auto-tag+flip the opposite side;
+	# LayerEditOps.duplicate_layer/ComponentOps.add_instance to auto-tag+flip the opposite side;
 	# falls back to their old name-regex detection when all 3 axes are "" (untagged layers keep
 	# working exactly as before).
 var side_v: String = ""  # vertical axis: "", "top", "center", "bottom" -- same idiom as `side`,
 	# independent field so a layer can carry both a horizontal and a vertical tag at once (e.g.
-	# "top-left"). TopologyOps.duplicate_layer flips vertically when this is "top"/"bottom".
+	# "top-left"). LayerEditOps.duplicate_layer flips vertically when this is "top"/"bottom".
 var side_r: String = ""  # radial axis: "", "inner", "outer" -- same idiom as `side`, no "center"
 	# (no meaningful inner/outer midpoint). Never drives a flip, only a tag swap on duplicate.
 var force_children_names: bool = false  # forces EVERY direct shape child of this layer into

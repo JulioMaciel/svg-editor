@@ -118,7 +118,7 @@ func on_move_to_parent(ids: Array[int], new_parent_id: int) -> void:
 	_ctx.begin_change()
 	var moved := 0
 	for id in movable:
-		if TopologyOps.move_layer_to_parent(_ctx.doc, id, new_parent_id):
+		if LayerEditOps.move_layer_to_parent(_ctx.doc, id, new_parent_id):
 			moved += 1
 	_ctx.end_change()
 	_svc.refresh()
@@ -349,7 +349,7 @@ func on_duplicate(ids: Array[int]) -> void:
 	_ctx.begin_change()
 	var last := -1
 	for id in ids:
-		var new_id := TopologyOps.duplicate_layer(_ctx.doc, id)
+		var new_id := LayerEditOps.duplicate_layer(_ctx.doc, id)
 		if new_id != -1:
 			last = new_id
 	_ctx.end_change()
@@ -364,7 +364,7 @@ func on_merge_down(id: int) -> void:
 	if _ctx.doc.layers.index_of(id) <= 0:
 		return  # bottom-most (or unknown): nothing below to merge into
 	_ctx.begin_change()
-	TopologyOps.merge_layer_down(_ctx.doc, id)
+	LayerEditOps.merge_layer_down(_ctx.doc, id)
 	_ctx.end_change()
 	if not _ctx.doc.layers.has(_ctx.active_layer):
 		_svc.set_active(_svc.top_layer())
@@ -376,7 +376,7 @@ func on_move_selection(id: int) -> void:
 		DebugLog.line("[layers] move selection to L%d: nothing selected" % id)
 		return
 	_ctx.begin_change()
-	TopologyOps.move_selection_to_layer(_ctx.doc, _ctx.selection, id)
+	LayerEditOps.move_selection_to_layer(_ctx.doc, _ctx.selection, id)
 	_ctx.end_change()
 	_svc.refresh()
 

@@ -160,7 +160,7 @@ func on_shape_rename(seed_id: int, new_name: String) -> void:
 	_ctx.record_change()
 	if _ctx.doc.faces.get_use_parent_name(seed_id):
 		_ctx.doc.faces.set_use_parent_name(seed_id, false)  # a deliberate manual edit opts back out
-	TopologyOps.set_shape_name(_ctx.doc, seed_id, new_name)
+	LayerEditOps.set_shape_name(_ctx.doc, seed_id, new_name)
 	dirtied.emit()
 	_svc.refresh()
 
@@ -192,7 +192,7 @@ func on_shape_move_to_layer(seed_id: int, target_layer_id: int) -> void:
 		_layers.flash_shape_warning(seed_id, "A Shape Component/Instance must stay on its own layer")
 		return
 	_ctx.begin_change()
-	var moved := TopologyOps.move_shape_to_layer(_ctx.doc, seed_id, target_layer_id)
+	var moved := LayerEditOps.move_shape_to_layer(_ctx.doc, seed_id, target_layer_id)
 	_ctx.end_change()
 	if moved:
 		_svc.refresh()
@@ -215,7 +215,7 @@ func on_shapes_move_to_layer(seed_ids: Array[int], target_layer_id: int) -> void
 	var target := _svc.move_target(target_layer_id)
 	var moved := 0
 	for seed_id in movable:
-		if TopologyOps.move_shape_to_layer(_ctx.doc, seed_id, target):
+		if LayerEditOps.move_shape_to_layer(_ctx.doc, seed_id, target):
 			moved += 1
 	_ctx.end_change()
 	DebugLog.line("[layers] moved %d shape(s) to L%d" % [moved, target])
@@ -225,7 +225,7 @@ func on_shapes_move_to_layer(seed_ids: Array[int], target_layer_id: int) -> void
 
 func on_line_move_to_layer(line_id: int, target_layer_id: int) -> void:
 	_ctx.begin_change()
-	var moved := TopologyOps.move_line_to_layer(_ctx.doc, line_id, _svc.move_target(target_layer_id))
+	var moved := LayerEditOps.move_line_to_layer(_ctx.doc, line_id, _svc.move_target(target_layer_id))
 	_ctx.end_change()
 	if moved:
 		_svc.refresh()
@@ -238,7 +238,7 @@ func on_lines_move_to_layer(line_ids: Array[int], target_layer_id: int) -> void:
 	var target := _svc.move_target(target_layer_id)
 	var moved := 0
 	for line_id in line_ids:
-		if TopologyOps.move_line_to_layer(_ctx.doc, line_id, target):
+		if LayerEditOps.move_line_to_layer(_ctx.doc, line_id, target):
 			moved += 1
 	_ctx.end_change()
 	DebugLog.line("[layers] moved %d line(s) to L%d" % [moved, target])
@@ -250,7 +250,7 @@ func on_lines_move_to_layer(line_ids: Array[int], target_layer_id: int) -> void:
 ## tag / rename / reorder come for free).
 func on_group(layer_id: int, member_ids: Array[int]) -> void:
 	_ctx.begin_change()
-	var sub_id := TopologyOps.create_group(_ctx.doc, layer_id, member_ids, "")
+	var sub_id := LayerEditOps.create_group(_ctx.doc, layer_id, member_ids, "")
 	_ctx.end_change()
 	if sub_id != -1:
 		_svc.set_active(sub_id)
@@ -281,9 +281,9 @@ func on_duplicate(seed_ids: Array[int]) -> void:
 		var swapped_name := ShapeNaming.opposite_directional_name(f.name)
 		if swapped_name != "":
 			TopologyOps.flip_shape(_ctx.doc, new_ids, TopologyOps.FlipDir.HORIZONTAL)
-			var new_seed_id := TopologyOps.mapped_new_seed(seed_id, comp, new_ids)
+			var new_seed_id := LayerEditOps.mapped_new_seed(seed_id, comp, new_ids)
 			if new_seed_id != -1:
-				TopologyOps.set_shape_name(_ctx.doc, new_seed_id, swapped_name)
+				LayerEditOps.set_shape_name(_ctx.doc, new_seed_id, swapped_name)
 		for kind: String in pasted:
 			(pasted[kind] as Array).append_array(new_ids.get(kind, []))
 		DebugLog.line("[layers] duplicated shape seed=%d -> layer %d" % [seed_id, f.layer])

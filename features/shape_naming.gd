@@ -194,4 +194,4 @@ static func dedupe_shape_name_after_layer_change(doc: AssetDocument, seed_id: in
 		return
 	var fixed := dedupe_shape_sibling_name(doc, new_layer, seed_id, f.name)
 	if fixed != f.name:
-		TopologyOps.set_shape_name(doc, seed_id, fixed)
+		LayerEditOps.set_shape_name(doc, seed_id, fixed)

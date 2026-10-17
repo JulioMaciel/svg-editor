@@ -433,7 +433,7 @@ clears it. Every other entry (opening the mode on an un-outlined layer, Apply, C
 ### Export as Shape
 
 `LayerOutline.release` clears `layer_outline` / `layer_outline_ring` on every primary of the layer (what
-`TopologyOps._clear_layer_outline` does for a moved shape): geometry, fill, stacking, hidden state and names are
+`LayerEditOps._clear_layer_outline` does for a moved shape): geometry, fill, stacking, hidden state and names are
 untouched, so the canvas does not change; the shapes stop being filtered out of the Layers panel (`_refresh_layer_shapes`)
 and no Update / Remove / Fit Canvas strip touches them. The recipe stays on the layer, like Remove, so the main button
 reads **Add Outline** again. Gotcha: the next Add wraps the released rim as ordinary art (it grows around it).
@@ -475,10 +475,10 @@ L[..]`). `SESSION_LOG.md` "Toolbar coverage".
 ## Cascades
 
 Everything a compound shape does (`COMPOUND_SHAPES.md`) applies. On top of that:
-- `TopologyOps.duplicate_layer` copies the flag, its ring and the recipe onto the copy;
+- `LayerEditOps.duplicate_layer` copies the flag, its ring and the recipe onto the copy;
   `promote_compound_primary` and `split_disconnected_compound` carry the ring with the flag.
 - `move_shape_to_layer`, `move_selection_to_layer` (only on a real layer change) and
-  `merge_layer_down` clear the flag and the ring (`TopologyOps._clear_layer_outline`) — on another layer it
+  `merge_layer_down` clear the flag and the ring (`LayerEditOps._clear_layer_outline`) — on another layer it
   outlines nothing, and that layer's Update would otherwise silently delete it. It stays one shape (an old
   outline keeps its parts, if it was gap-split).
 - Fit Canvas strips every ring and rebuilds them from the recipe, keeping each ring's hidden state.

@@ -462,7 +462,7 @@ func test_detach_shape_instance_freezes_geometry_and_stops_sync() -> void:
 	assert_eq(doc.faces.get_face(inst).fill, Color.RED)  # no longer tracks the master at all
 
 
-## --- Same-layer invariant guards (TopologyOps.move_shape_to_layer / delete_shape gating lives in
+## --- Same-layer invariant guards (LayerEditOps.move_shape_to_layer / delete_shape gating lives in
 ## main/editor_shell.gd -- these test the pure ShapeComponentOps predicates that gate them) --------
 
 func test_move_to_layer_guard_predicate_true_for_master_and_instance() -> void:

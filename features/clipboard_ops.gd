@@ -255,7 +255,7 @@ static func paste_selection(dest_doc: AssetDocument, blob: Dictionary, target_la
 
 ## Creates a brand-new layer in `dest_doc` from a copy_layer() blob and inserts its entities at
 ## zero offset (unlike paste_selection's default — a pasted layer is a new layer, not overlapping
-## geometry the user needs to visually separate, same as the existing TopologyOps.duplicate_layer
+## geometry the user needs to visually separate, same as the existing LayerEditOps.duplicate_layer
 ## convention). Returns the new layer id, or -1 if `blob` isn't a layer-kind blob.
 static func paste_layer(dest_doc: AssetDocument, blob: Dictionary) -> int:
 	if blob.get("kind", "") != "layer":

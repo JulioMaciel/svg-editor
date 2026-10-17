@@ -89,7 +89,7 @@ different tags is left alone.
 
 - **Layer rename** (`LayerRowsController.on_rename`) and **shape rename**
   (`ShapeRowsController.on_shape_rename`) run the proposed name through the matching wrapper before writing.
-- **`TopologyOps.duplicate_layer`** runs its computed `new_name` (either the directional-opposite
+- **`LayerEditOps.duplicate_layer`** runs its computed `new_name` (either the directional-opposite
   swap, or the plain `"<name> copy"` fallback) through `dedupe_layer_sibling_name` before creating
   the new layer — fixes "duplicate a plain layer twice" (`"Body copy"` → `"Body copy_2"`).
 - **`TopologyOps.commit_duplicate_scaled`** (the ordinary shape-duplicate op) already had its own
@@ -176,7 +176,7 @@ tagged identically) are a genuine collision; running the one-time migration belo
 shipped `human` asset confirmed its two `"ear"`/two `"eye"`/two `"eyebrown"` sub-layer pairs are
 each correctly left/right-tagged already, so it fixed nothing there — a real bug would look exactly
 like that pair but untagged. Wired into `LayerRowsController.on_rename`/`ShapeRowsController.on_shape_rename`,
-and `TopologyOps.duplicate_layer`'s `"<name> copy"` fallback;
+and `LayerEditOps.duplicate_layer`'s `"<name> copy"` fallback;
 `TopologyOps.commit_duplicate_scaled`'s own pre-existing whole-document shape-name dedupe
 (`_incremented_shape_name`) got its suffix separator unified to `_N` too (was `" N"`, a bare
 space) without changing its broader scope. A MOVE is the other way a full path changes:

@@ -4058,7 +4058,7 @@ func test_a_reused_tile_routes_with_its_new_layer() -> void:
 	panel._expanded[other] = true
 	panel.refresh(doc, s["id"])
 	var tile := _tile_for(panel, s["a"])
-	assert_true(TopologyOps.move_shape_to_layer(doc, s["a"], other))
+	assert_true(LayerEditOps.move_shape_to_layer(doc, s["a"], other))
 	panel.refresh(doc, s["id"])
 	assert_true(is_same(_tile_for(panel, s["a"]), tile))
 	assert_eq(tile.layer_id, other)

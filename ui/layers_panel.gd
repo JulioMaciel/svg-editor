@@ -42,7 +42,7 @@ extends VBoxContainer
 ## _add_move_to_layer_submenu.
 ##
 ## Multiple shape rows can also be grouped: right-click on a multi-selected set of ≥2 same-layer
-## rows offers "Group", which creates a SUB-LAYER (see LayerData.parent_id, TopologyOps.create_group)
+## rows offers "Group", which creates a SUB-LAYER (see LayerData.parent_id, LayerEditOps.create_group)
 ## and reassigns the selected shapes onto it -- a "Group" is a sub-layer, not a separate data concept
 ## (see CLAUDE.md "Groups are sub-layers"), so it renders as an ordinary expandable layer row (the
 ## same `LayerRow`/`_add_layer_row` recursion any sub-layer uses) and already gets opacity/color-tag/
@@ -65,7 +65,7 @@ signal add_requested
 ## .parent_id) -- adds a new sub-layer directly above `parent_id` in z-order.
 signal add_sub_layer_requested(parent_id: int)
 ## Right-click "Move > <layer>" / "Move > To Root" on a layer row -- reparents it under the chosen
-## top-level layer, or un-nests it when `new_parent_id` is -1 (see TopologyOps.move_layer_to_parent).
+## top-level layer, or un-nests it when `new_parent_id` is -1 (see LayerEditOps.move_layer_to_parent).
 ## Which entries are pickable is LayerMoveMenu's call (LayerStore.can_set_parent).
 signal layer_move_to_parent_requested(layer_id: int, new_parent_id: int)
 signal delete_requested(id: int)
@@ -152,10 +152,10 @@ signal shape_rename_requested(seed_id: int, new_name: String)
 signal shape_reorder_requested(layer_id: int, seed_id: int, target_seed_id: int, before: bool)
 ## A LayerShapeRow was dragged from a different layer and dropped directly on `target_layer_id`'s own row
 ## (not one of its shape children) -- moves the whole shape unit there, see
-## TopologyOps.move_shape_to_layer.
+## LayerEditOps.move_shape_to_layer.
 signal shape_move_to_layer_requested(seed_id: int, target_layer_id: int)
 ## Right-click "Move to Layer > <layer>" on 1..N multi-selected shape rows -- reassigns every
-## selected shape unit (its Outline included, see TopologyOps.move_shape_to_layer) onto
+## selected shape unit (its Outline included, see LayerEditOps.move_shape_to_layer) onto
 ## `target_layer_id` in one undo step. The menu counterpart of the drag-and-drop
 ## shape_move_to_layer_requested above, which stays single-shape; the destination list is built by
 ## LayerMenu.populate so it mirrors this panel's own layer/sub-layer tree. Unlike "Group", the
@@ -163,7 +163,7 @@ signal shape_move_to_layer_requested(seed_id: int, target_layer_id: int)
 ## menu's "New Layer" entry -- the shell mints that layer inside the same undo step.
 signal shapes_move_to_layer_requested(seed_ids: Array[int], target_layer_id: int)
 ## Right-click "Group" on ≥2 multi-selected same-layer shape rows -- creates a sub-layer of
-## `layer_id` and reassigns `member_ids` onto it (see TopologyOps.create_group, CLAUDE.md "Groups
+## `layer_id` and reassigns `member_ids` onto it (see LayerEditOps.create_group, CLAUDE.md "Groups
 ## are sub-layers").
 signal group_requested(layer_id: int, member_ids: Array[int])
 signal shape_duplicate_requested(seed_id: int)
@@ -2527,7 +2527,7 @@ func _on_shape_context(layer_id: int, seed_id: int, screen_pos: Vector2) -> void
 		_shape_popup.position = Vector2i(screen_pos)
 		_shape_popup.popup()
 		return
-	# "Group" needs one common source layer (TopologyOps.create_group refuses a mixed set), but
+	# "Group" needs one common source layer (LayerEditOps.create_group refuses a mixed set), but
 	# "Move to Layer" does not -- every selected shape lands on the same target regardless of where
 	# it came from. So a cross-layer multi-select still gets a menu, just without Group.
 	var same_layer := true

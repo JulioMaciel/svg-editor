@@ -306,7 +306,7 @@ path remains a natural follow-up — see `TODO.md`.
   Component/Instance concept, no drag-to-reorder in the Layers panel — all deliberately out of v1
   scope (see this doc's "Layers panel rows" section); each is additive later, following whichever
   existing face-side precedent fits.
-- `TopologyOps.duplicate_layer` and `ClipboardOps.copy_layer`/`paste_layer` don't carry a layer's own
+- `LayerEditOps.duplicate_layer` and `ClipboardOps.copy_layer`/`paste_layer` don't carry a layer's own
   Lines along yet — only `ClipboardOps.copy_selection`/`paste_selection` (a direct Ctrl+C/Ctrl+V on
   a selected Line) does. Duplicating a whole layer containing Lines currently drops them.
 - No canvas right-click arrange-menu entry for Open Path (see "Close Path / Open Path" above) — the

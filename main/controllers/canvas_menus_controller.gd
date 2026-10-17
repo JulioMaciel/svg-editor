@@ -159,7 +159,7 @@ func _on_canvas_move_menu_action(id: int) -> void:
 		return
 	_ctx.begin_change()
 	var target := _svc.move_target(id)
-	TopologyOps.move_selection_to_layer(_ctx.doc, selection, target)
+	LayerEditOps.move_selection_to_layer(_ctx.doc, selection, target)
 	_ctx.end_change()
 	DebugLog.line("[layers] moved canvas selection to L%d" % target)
 	_svc.refresh()
