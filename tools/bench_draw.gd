@@ -73,7 +73,7 @@ func _initialize() -> void:
 
 			var worst: float = maxf(still, maxf(drag, zoom)) / 1000.0
 			rows.append({
-				"key": key, "px": z * CanvasView.BASE_CELL_PX, "f": doc.faces.size(),
+				"key": key, "px": z * CanvasCamera.BASE_CELL_PX, "f": doc.faces.size(),
 				"still": still, "drag": drag, "zoom": zoom, "worst": worst,
 			})
 		canvas.queue_free()

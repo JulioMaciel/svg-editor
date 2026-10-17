@@ -358,7 +358,7 @@ func test_drag_does_not_trigger_mid_chain() -> void:
 
 
 func _screen_for(world: Vector2) -> Vector2:
-	return Vector2(60.0, 60.0) + world * CanvasView.BASE_CELL_PX
+	return Vector2(60.0, 60.0) + world * CanvasCamera.BASE_CELL_PX
 
 
 ## Holding Shift places points on the live fractional cursor position (0.1 grid), not the

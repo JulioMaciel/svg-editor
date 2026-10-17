@@ -28,7 +28,7 @@ func _setup() -> Dictionary:
 
 ## Default-view (pan (60,60), zoom 1.0) world->screen, matching CanvasView's own math.
 func _screen_for(world: Vector2) -> Vector2:
-	return Vector2(60.0, 60.0) + world * CanvasView.BASE_CELL_PX
+	return Vector2(60.0, 60.0) + world * CanvasCamera.BASE_CELL_PX
 
 
 func test_press_in_body_then_drag_moves_rect() -> void:

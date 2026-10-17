@@ -20,9 +20,6 @@ signal hover_changed(kind: int, id: int)   # the element under the cursor change
 signal face_picked(fid: int)               # face pick mode: a left press landed on this shape (TargetPick); nothing else is emitted for it
 signal face_pick_cancelled                 # face pick mode: a right press -- the shell disarms the pick
 
-const BASE_CELL_PX := 24.0  # default on-screen px per cell; overridable via set_base_cell_px()
-const MIN_ZOOM := 0.001
-const MAX_ZOOM := 64.0
 const WHEEL_ZOOM_STEP := 1.1  # zoom factor of one wheel notch
 const SIDE_BUTTON_NOTCHES := 5  # a side mouse button (4 in / 5 out) zooms this many wheel notches
 const VERTEX_RADIUS := 3.5
@@ -148,9 +145,8 @@ var _ghost_axis_b := Vector2.ZERO
 ## cleared on every document switch.
 var _svg_color_highlight := PackedInt32Array()
 var _show_svg_anchors := false
-var _base_cell_px := BASE_CELL_PX
-var _pan := Vector2(60, 60)
-var _zoom := 1.0
+## The view transform (pan / zoom / px per cell) and its conversions.
+var _cam: CanvasCamera = CanvasCamera.new()
 var _cursor_cell := Vector2i.ZERO
 var _cursor_screen := Vector2.ZERO
 var _panning := false
@@ -914,7 +910,7 @@ static func _same_keys(a: Dictionary, b: Dictionary) -> bool:
 
 
 func get_zoom() -> float:
-	return _zoom
+	return _cam.zoom
 
 
 ## Sets zoom directly, with no screen-anchor pivot (pan is left exactly as-is) — unlike
@@ -922,7 +918,7 @@ func get_zoom() -> float:
 ## itself is resized: the document's content was already rescaled by the same ratio, so keeping pan
 ## unchanged and just compensating zoom preserves the on-screen appearance/panel size exactly.
 func set_zoom(z: float) -> void:
-	_zoom = clampf(z, MIN_ZOOM, MAX_ZOOM)
+	_cam.set_zoom(z)
 	_queue_view_redraw()
 	view_changed.emit()
 
@@ -937,24 +933,20 @@ func set_zoom(z: float) -> void:
 func center_pan(host_size: Vector2) -> void:
 	if _doc == null or _doc.is_freeform():
 		return
-	var grid_px := float(_doc.tile_period) * _base_cell_px * _zoom
-	_pan = (host_size - Vector2(grid_px, grid_px)) * 0.5
+	var grid_px := float(_doc.tile_period) * _cam.unit()
+	_cam.pan = (host_size - Vector2(grid_px, grid_px)) * 0.5
 	_queue_view_redraw()
 
 
 ## The world (grid-cell) point at the centre of this control -- with `get_zoom`, the whole view in a form that survives a
 ## pane resize (Focus Bench syncs its two canvases through it, `set_view_center`).
 func view_center_cell() -> Vector2:
-	var unit := _base_cell_px * _zoom
-	if unit <= 0.0:
-		return Vector2.ZERO
-	return (size * 0.5 - _pan) / unit
+	return _cam.view_center_cell(size)
 
 
 ## Puts world point `center_cell` at the centre of this control at `zoom`; emits `view_changed` once.
 func set_view_center(center_cell: Vector2, zoom: float) -> void:
-	_zoom = clampf(zoom, MIN_ZOOM, MAX_ZOOM)
-	_pan = size * 0.5 - center_cell * _base_cell_px * _zoom
+	_cam.set_view_center(center_cell, zoom, size)
 	_queue_view_redraw()
 	view_changed.emit()
 
@@ -962,21 +954,11 @@ func set_view_center(center_cell: Vector2, zoom: float) -> void:
 ## Frames world rectangle `world_rect` (grid cells) in `host_size`, padded by `margin_cells` on every side: the tighter
 ## axis wins, the rect ends up centred. A degenerate rect frames a nominal span instead.
 func frame_rect(host_size: Vector2, world_rect: Rect2, margin_cells: float = 1.0) -> void:
-	if _base_cell_px <= 0.0 or host_size.x <= 0.0 or host_size.y <= 0.0:
+	if not _cam.frame_rect(host_size, world_rect, margin_cells):
 		return
-	var span := world_rect.grow(maxf(margin_cells, 0.0)).size
-	span = Vector2(maxf(span.x, 1.0), maxf(span.y, 1.0))
-	_zoom = clampf(minf(host_size.x / (span.x * _base_cell_px), host_size.y / (span.y * _base_cell_px)),
-		MIN_ZOOM, MAX_ZOOM)
-	_pan_to_bounds_center(host_size, world_rect)
 	_queue_view_redraw()
 	view_changed.emit()
 
-
-func _pan_to_bounds_center(host_size: Vector2, bounds: Rect2) -> void:
-	var center_cell := bounds.position + bounds.size * 0.5
-	var unit := _base_cell_px * _zoom
-	_pan = host_size * 0.5 - center_cell * unit
 
 
 ## Recenters pan only (current zoom untouched) on the doc's content bounding box
@@ -986,7 +968,7 @@ func _pan_to_bounds_center(host_size: Vector2, bounds: Rect2) -> void:
 func center_on_content(host_size: Vector2) -> void:
 	if _doc == null:
 		return
-	_pan_to_bounds_center(host_size, Rect2(ExportBounds.compute(_doc)))
+	_cam.pan_to_bounds_center(host_size, Rect2(ExportBounds.compute(_doc)))
 	_queue_view_redraw()
 
 
@@ -996,12 +978,12 @@ func center_on_content(host_size: Vector2) -> void:
 ## "whole extent" to refit, so a window resize must never yank a freeform doc's pan/zoom around
 ## (see frame_default_view for that doc's one-time initial framing instead).
 func fit_to_available(host_size: Vector2) -> void:
-	if _doc == null or _doc.is_freeform() or _base_cell_px <= 0.0:
+	if _doc == null or _doc.is_freeform() or _cam.base_cell_px <= 0.0:
 		return
 	var available := minf(host_size.x, host_size.y)
 	if available <= 0.0:
 		return
-	set_zoom(available / float(_doc.tile_period * _base_cell_px))
+	set_zoom(available / float(_doc.tile_period * _cam.base_cell_px))
 	center_pan(host_size)
 
 
@@ -1029,7 +1011,7 @@ const DEFAULT_INFINITE_VIEW_CELLS := 32
 ## (_refresh_for_document), never from a resize handler — resizing must never jump a freeform doc's
 ## pan/zoom around.
 func frame_default_view(host_size: Vector2) -> void:
-	if _doc == null or _base_cell_px <= 0.0:
+	if _doc == null or _cam.base_cell_px <= 0.0:
 		return
 	if not _doc.is_freeform():
 		fit_to_available(host_size)
@@ -1044,10 +1026,10 @@ func frame_default_view(host_size: Vector2) -> void:
 	var extent := Vector2(DEFAULT_INFINITE_VIEW_CELLS, DEFAULT_INFINITE_VIEW_CELLS)
 	if has_content or has_reference:
 		extent = bounds.size
-	var zoom_x := host_size.x / (extent.x * _base_cell_px)
-	var zoom_y := host_size.y / (extent.y * _base_cell_px)
+	var zoom_x := host_size.x / (extent.x * _cam.base_cell_px)
+	var zoom_y := host_size.y / (extent.y * _cam.base_cell_px)
 	set_zoom(minf(zoom_x, zoom_y))
-	_pan_to_bounds_center(host_size, bounds)
+	_cam.pan_to_bounds_center(host_size, bounds)
 	_queue_view_redraw()
 
 
@@ -1090,20 +1072,14 @@ func set_cursor_world_for_test(world: Vector2) -> void:
 ## PICK_TOL (screen px) converted to fractional grid cells at the current zoom — used by tools
 ## that hit-test in cell-space (e.g. ReferenceTool's corner-handle grab).
 func world_pick_tol() -> float:
-	var unit := _base_cell_px * _zoom
-	if unit <= 0.0:
-		return 0.0
-	return PICK_TOL / unit
+	return _cam.px_to_world(PICK_TOL)
 
 
 ## ALIGN_TOL (screen px) converted to fractional grid cells at the current zoom — the on/off
 ## threshold for EditTool's smart-align magnet snap and its "which candidates lie on the matched
 ## guide" highlight query alike.
 func world_align_tol() -> float:
-	var unit := _base_cell_px * _zoom
-	if unit <= 0.0:
-		return 0.0
-	return ALIGN_TOL / unit
+	return _cam.px_to_world(ALIGN_TOL)
 
 
 ## Hit-tests the entity under the last cursor position (vertex > edge > face). Tools call this on
@@ -1111,14 +1087,14 @@ func world_align_tol() -> float:
 func pick_at_cursor() -> Dictionary:
 	if _doc == null:
 		return {"kind": Picker.NONE, "id": -1}
-	return Picker.pick(_doc, _cursor_screen, _pan, _zoom, _base_cell_px, PICK_TOL)
+	return Picker.pick(_doc, _cursor_screen, _cam.pan, _cam.zoom, _cam.base_cell_px, PICK_TOL)
 
 
 ## Disambiguation fallback for pick_at_cursor() returning NONE -- see Picker.pick_sole_shape.
 func pick_at_cursor_sole_shape() -> Dictionary:
 	if _doc == null:
 		return {"kind": Picker.NONE, "id": -1}
-	return Picker.pick_sole_shape(_doc, _cursor_screen, _pan, _zoom, _base_cell_px, PICK_TOL)
+	return Picker.pick_sole_shape(_doc, _cursor_screen, _cam.pan, _cam.zoom, _cam.base_cell_px, PICK_TOL)
 
 
 ## Mode-aware variant (mode = EditTool.Mode / Picker.MODE_*). Tools call this so picking matches
@@ -1126,7 +1102,7 @@ func pick_at_cursor_sole_shape() -> Dictionary:
 func pick_at_cursor_mode(mode: int) -> Dictionary:
 	if _doc == null:
 		return {"kind": Picker.NONE, "id": -1}
-	return Picker.pick_for_mode(_doc, _cursor_screen, _pan, _zoom, _base_cell_px, PICK_TOL, mode)
+	return Picker.pick_for_mode(_doc, _cursor_screen, _cam.pan, _cam.zoom, _cam.base_cell_px, PICK_TOL, mode)
 
 
 ## Same as pick_at_cursor_mode, but restricted to candidates already inside the current edit scope
@@ -1140,7 +1116,7 @@ func pick_at_cursor_mode_scoped(mode: int) -> Dictionary:
 		return {"kind": Picker.NONE, "id": -1}
 	if _edit_focus_vertices.is_empty() and (_selection == null or _selection.is_empty()):
 		return {"kind": Picker.NONE, "id": -1}
-	return Picker.pick_for_mode(_doc, _cursor_screen, _pan, _zoom, _base_cell_px, PICK_TOL, mode,
+	return Picker.pick_for_mode(_doc, _cursor_screen, _cam.pan, _cam.zoom, _cam.base_cell_px, PICK_TOL, mode,
 		func(kind: int, id: int) -> bool: return is_in_edit_scope(kind, id))
 
 
@@ -1149,7 +1125,7 @@ func pick_at_cursor_mode_scoped(mode: int) -> Dictionary:
 func pick_curve_handle_at_cursor(scope_edge_ids: Array[int]) -> Dictionary:
 	if _doc == null:
 		return {"edge_id": -1, "handle_idx": -1}
-	return Picker.nearest_curve_handle(_doc, _cursor_screen, _pan, _zoom, _base_cell_px, PICK_TOL, scope_edge_ids)
+	return Picker.nearest_curve_handle(_doc, _cursor_screen, _cam.pan, _cam.zoom, _cam.base_cell_px, PICK_TOL, scope_edge_ids)
 
 
 ## Hit-tests the last cursor position against `face_id`'s gradient axis handle(s) only.
@@ -1157,7 +1133,7 @@ func pick_curve_handle_at_cursor(scope_edge_ids: Array[int]) -> Dictionary:
 func pick_gradient_handle_at_cursor(face_id: int) -> Dictionary:
 	if _doc == null:
 		return {"handle_idx": -1}
-	return Picker.nearest_gradient_handle(_doc, _cursor_screen, _pan, _zoom, _base_cell_px, GRADIENT_PICK_TOL, face_id)
+	return Picker.nearest_gradient_handle(_doc, _cursor_screen, _cam.pan, _cam.zoom, _cam.base_cell_px, GRADIENT_PICK_TOL, face_id)
 
 
 ## Test seam: position the cursor (screen px) so pick_at_cursor* can be driven headlessly.
@@ -1716,7 +1692,7 @@ func decimal_grid_visible() -> bool:
 ## of every frame in any Edit mode (2026-09-23), all of it indistinguishable grey noise. Drawing only;
 ## the 0.1 snapping `decimal_grid_visible` also gates is untouched.
 func decimal_grid_drawn() -> bool:
-	return decimal_grid_visible() and _base_cell_px * _zoom * 0.1 >= DECIMAL_GRID_MIN_PX
+	return decimal_grid_visible() and _cam.base_cell_px * _cam.zoom * 0.1 >= DECIMAL_GRID_MIN_PX
 
 
 ## Pushes the latest OrphanScan result (`{"edges", "vertices"}` id arrays) -- editor_shell calls this
@@ -1954,13 +1930,13 @@ func _handle_pick_button(mb: InputEventMouseButton) -> bool:
 func _face_under_cursor() -> int:
 	if _doc == null or _doc.is_svg():
 		return -1
-	return Picker.topmost_face(_doc, _cursor_screen, _pan, _zoom, _base_cell_px)
+	return Picker.topmost_face(_doc, _cursor_screen, _cam.pan, _cam.zoom, _cam.base_cell_px)
 
 
 func _handle_motion(mm: InputEventMouseMotion) -> void:
 	_cursor_screen = mm.position
 	if _panning:
-		_pan += mm.relative
+		_cam.pan += mm.relative
 		if mm.position.distance_to(_middle_press_screen) > MIDDLE_CLICK_MOVE_TOL:
 			_middle_moved = true
 		_queue_view_redraw()
@@ -1985,35 +1961,30 @@ func _handle_motion(mm: InputEventMouseMotion) -> void:
 
 
 func _cell_at(screen: Vector2) -> Vector2i:
-	return GridSnapper.screen_to_cell(screen, _pan, _zoom, _base_cell_px)
+	return _cam.cell_at(screen)
 
 
 func _cell_screen(cell: Vector2i) -> Vector2:
-	return GridSnapper.cell_to_screen(cell, _pan, _zoom, _base_cell_px)
+	return _cam.cell_screen(cell)
 
 
 ## Screen position of a fractional grid-space point (e.g. a sampled curve point or a bezier
 ## control handle, which can sit off-grid) — the `_cell_screen` of `world_to_screen`.
 func _world_screen(world: Vector2) -> Vector2:
-	return GridSnapper.world_to_screen(world, _pan, _zoom, _base_cell_px)
+	return _cam.world_screen(world)
 
 
 ## Inverse of `_world_screen`/`_cell_screen`: the fractional grid-space point under a screen
 ## position, given the current pan/zoom.
 func _screen_to_world(screen: Vector2) -> Vector2:
-	var unit := _base_cell_px * _zoom
-	if unit <= 0.0:
-		return Vector2.ZERO
-	return (screen - _pan) / unit
+	return _cam.screen_to_world(screen)
 
 
 ## The world-space (grid cells) rect currently visible in this control — used by the freeform
 ## (infinite-canvas) draw branches to know how far to extend grid/tile-grid lines, since there's no
 ## fixed extent to bound them to.
 func _visible_world_rect() -> Rect2:
-	var top_left := _screen_to_world(Vector2.ZERO)
-	var bottom_right := _screen_to_world(size)
-	return Rect2(top_left, bottom_right - top_left)
+	return _cam.visible_world_rect(size)
 
 
 ## `_visible_world_rect` grown by a FULL viewport on every side -- the world rect a face's own corner
@@ -2091,21 +2062,16 @@ func view_art_needs_record() -> bool:
 	return not _art_view_valid()
 
 
-## Sets the on-screen pixels-per-cell at zoom 1.0 (Settings-driven; default BASE_CELL_PX).
+## Sets the on-screen pixels-per-cell at zoom 1.0 (Settings-driven; default CanvasCamera.BASE_CELL_PX).
 func set_base_cell_px(px: float) -> void:
-	_base_cell_px = px
+	_cam.base_cell_px = px
 	_sync_art_view()
 	queue_redraw()
 
 
 ## Zooms toward `screen`, keeping the world point under it fixed. Public so it's unit-testable.
 func zoom_at(screen: Vector2, factor: float) -> void:
-	var unit := _base_cell_px * _zoom
-	var world := Vector2.ZERO
-	if unit > 0.0:
-		world = (screen - _pan) / unit
-	_zoom = clampf(_zoom * factor, MIN_ZOOM, MAX_ZOOM)
-	_pan = screen - world * (_base_cell_px * _zoom)
+	_cam.zoom_at(screen, factor)
 	_queue_view_redraw()
 	view_changed.emit()
 
@@ -2148,8 +2114,8 @@ func _queue_hover_redraw() -> void:
 ## `_sample_unit`). Returns whether the art must be re-recorded: a new sample unit (every cached
 ## tessellation is keyed on it, so the serial moves too) or a view outside `_art_cull`.
 func _sync_art_view() -> bool:
-	var unit := _base_cell_px * _zoom
-	_art_layer.position = _pan
+	var unit := _cam.base_cell_px * _cam.zoom
+	_art_layer.position = _cam.pan
 	_art_layer.scale = Vector2(unit, unit)
 	var q := _pow2_unit()
 	var resample := _sample_unit <= 0.0 or q > _sample_unit or q * SAMPLE_UNIT_SLACK < _sample_unit
@@ -2250,7 +2216,7 @@ func _draw_overlay_items() -> void:
 func _draw_grid() -> void:
 	if not _pref_grid:
 		return
-	var unit := _base_cell_px * _zoom
+	var unit := _cam.base_cell_px * _cam.zoom
 	if _doc.tile_period > 0:
 		var n := _doc.tile_period
 		var extent := n * unit
@@ -2260,10 +2226,10 @@ func _draw_grid() -> void:
 				color = ThemeProvider.COLOR_GRID_AXIS
 			elif i % 8 == 0:
 				color = ThemeProvider.COLOR_GRID_MAJOR
-			var x := _pan.x + i * unit
-			var y := _pan.y + i * unit
-			_ci.draw_line(Vector2(x, _pan.y), Vector2(x, _pan.y + extent), color, 1.0)
-			_ci.draw_line(Vector2(_pan.x, y), Vector2(_pan.x + extent, y), color, 1.0)
+			var x := _cam.pan.x + i * unit
+			var y := _cam.pan.y + i * unit
+			_ci.draw_line(Vector2(x, _cam.pan.y), Vector2(x, _cam.pan.y + extent), color, 1.0)
+			_ci.draw_line(Vector2(_cam.pan.x, y), Vector2(_cam.pan.x + extent, y), color, 1.0)
 		return
 	# Freeform (infinite) canvas: no fixed extent to bound the grid to — draw only across whatever
 	# world-space rect is currently visible, full-width/height across this control.
@@ -2278,7 +2244,7 @@ func _draw_grid() -> void:
 			color_v = ThemeProvider.COLOR_GRID_AXIS
 		elif i % 8 == 0:
 			color_v = ThemeProvider.COLOR_GRID_MAJOR
-		var x := _pan.x + i * unit
+		var x := _cam.pan.x + i * unit
 		_ci.draw_line(Vector2(x, 0.0), Vector2(x, size.y), color_v, 1.0)
 	for j in range(y0, y1 + 1):
 		var color_h := ThemeProvider.COLOR_GRID
@@ -2286,7 +2252,7 @@ func _draw_grid() -> void:
 			color_h = ThemeProvider.COLOR_GRID_AXIS
 		elif j % 8 == 0:
 			color_h = ThemeProvider.COLOR_GRID_MAJOR
-		var y := _pan.y + j * unit
+		var y := _cam.pan.y + j * unit
 		_ci.draw_line(Vector2(0.0, y), Vector2(size.x, y), color_h, 1.0)
 
 
@@ -2296,17 +2262,17 @@ func _draw_grid() -> void:
 func _draw_decimal_grid() -> void:
 	if not decimal_grid_drawn():
 		return
-	var unit := _base_cell_px * _zoom
+	var unit := _cam.base_cell_px * _cam.zoom
 	var sub := unit * 0.1
 	if _doc.tile_period > 0:
 		var n := _doc.tile_period
 		var extent := n * unit
 		for i in range(n):
 			for k in range(1, 10):
-				var x := _pan.x + i * unit + k * sub
-				_ci.draw_dashed_line(Vector2(x, _pan.y), Vector2(x, _pan.y + extent), ThemeProvider.COLOR_GRID_DECIMAL, 1.0, 3.0)
-				var y := _pan.y + i * unit + k * sub
-				_ci.draw_dashed_line(Vector2(_pan.x, y), Vector2(_pan.x + extent, y), ThemeProvider.COLOR_GRID_DECIMAL, 1.0, 3.0)
+				var x := _cam.pan.x + i * unit + k * sub
+				_ci.draw_dashed_line(Vector2(x, _cam.pan.y), Vector2(x, _cam.pan.y + extent), ThemeProvider.COLOR_GRID_DECIMAL, 1.0, 3.0)
+				var y := _cam.pan.y + i * unit + k * sub
+				_ci.draw_dashed_line(Vector2(_cam.pan.x, y), Vector2(_cam.pan.x + extent, y), ThemeProvider.COLOR_GRID_DECIMAL, 1.0, 3.0)
 		return
 	var rect := _visible_world_rect()
 	var x0 := floori(rect.position.x)
@@ -2315,11 +2281,11 @@ func _draw_decimal_grid() -> void:
 	var y1 := ceili(rect.position.y + rect.size.y)
 	for i in range(x0, x1):
 		for k in range(1, 10):
-			var x := _pan.x + i * unit + k * sub
+			var x := _cam.pan.x + i * unit + k * sub
 			_ci.draw_dashed_line(Vector2(x, 0.0), Vector2(x, size.y), ThemeProvider.COLOR_GRID_DECIMAL, 1.0, 3.0)
 	for j in range(y0, y1):
 		for k in range(1, 10):
-			var y := _pan.y + j * unit + k * sub
+			var y := _cam.pan.y + j * unit + k * sub
 			_ci.draw_dashed_line(Vector2(0.0, y), Vector2(size.x, y), ThemeProvider.COLOR_GRID_DECIMAL, 1.0, 3.0)
 
 
@@ -2329,8 +2295,8 @@ func _draw_reference_image() -> void:
 	var ref := _doc.reference
 	if ref.is_empty() or not ref.visible or ref.texture == null:
 		return
-	var unit := _base_cell_px * _zoom
-	var top_left := _pan + ref.rect.position * unit
+	var unit := _cam.base_cell_px * _cam.zoom
+	var top_left := _cam.pan + ref.rect.position * unit
 	var screen_size := ref.rect.size * unit
 	_ci.draw_texture_rect(ref.texture, Rect2(top_left, screen_size), false, Color(1.0, 1.0, 1.0, ref.opacity))
 
@@ -2343,8 +2309,8 @@ func _draw_reference_handles() -> void:
 	var ref := _doc.reference
 	if ref.is_empty():
 		return
-	var unit := _base_cell_px * _zoom
-	var top_left := _pan + ref.rect.position * unit
+	var unit := _cam.base_cell_px * _cam.zoom
+	var top_left := _cam.pan + ref.rect.position * unit
 	var screen_size := ref.rect.size * unit
 	var r := Rect2(top_left, screen_size)
 	_ci.draw_rect(r, ThemeProvider.COLOR_VERTEX_HOVER, false, 1.5)
@@ -2363,10 +2329,10 @@ func _draw_crop_preview() -> void:
 	var ref := _doc.reference
 	if ref.is_empty() or ref.texture == null:
 		return
-	var unit := _base_cell_px * _zoom
-	var full_r := Rect2(_pan + ref.rect.position * unit, ref.rect.size * unit)
+	var unit := _cam.base_cell_px * _cam.zoom
+	var full_r := Rect2(_cam.pan + ref.rect.position * unit, ref.rect.size * unit)
 	_ci.draw_rect(full_r, Color(0.0, 0.0, 0.0, 0.55), true)
-	var crop_r := Rect2(_pan + _crop_rect.position * unit, _crop_rect.size * unit)
+	var crop_r := Rect2(_cam.pan + _crop_rect.position * unit, _crop_rect.size * unit)
 	if ref.rect.size.x > 0.0 and ref.rect.size.y > 0.0:
 		var frac_pos := (_crop_rect.position - ref.rect.position) / ref.rect.size
 		var frac_size := _crop_rect.size / ref.rect.size
@@ -2597,7 +2563,7 @@ func _seam_wire_paths(own_seams: PackedInt32Array, drawn: Dictionary[Vector4, bo
 ## through a view transform (`_begin_world`), so nothing is re-projected point by point either.
 func _draw_face_overlays() -> void:
 	var cull := _cull_rect()
-	var unit := _base_cell_px * _zoom
+	var unit := _cam.base_cell_px * _cam.zoom
 	if unit <= 0.0:
 		return
 	var hovered: Dictionary[int, bool] = _hover_preview_f.duplicate()
@@ -2877,8 +2843,8 @@ func _draw_line_overlays(cull: Rect2) -> void:
 ## -- for an overlay that reuses cached world polygons instead of projecting them point by point.
 ## Line widths passed while it is on are in cells, so divide a pixel width by the unit.
 func _begin_world() -> void:
-	var unit := _base_cell_px * _zoom
-	_ci.draw_set_transform(_pan, 0.0, Vector2(unit, unit))
+	var unit := _cam.base_cell_px * _cam.zoom
+	_ci.draw_set_transform(_cam.pan, 0.0, Vector2(unit, unit))
 
 
 func _end_world() -> void:
@@ -3160,19 +3126,19 @@ func _draw_vertices() -> void:
 	if not vertices_visible():
 		return
 	_sync_vertex_gates()
-	var unit := _base_cell_px * _zoom
+	var unit := _cam.base_cell_px * _cam.zoom
 	# A handle is a fixed few px wide however far out the zoom is, so unlike a face this culls
 	# against the plain visible rect (grown by one handle's own reach), not a padded one -- there is
 	# no curve bulge to account for. Tested FIRST: it is a pure arithmetic reject, where each of the
 	# gates below it costs a dictionary walk or more, once per vertex on a 15.6k-vertex asset.
-	var view := _visible_world_rect().grow((VERTEX_RADIUS + 8.0) / (_base_cell_px * _zoom))
+	var view := _visible_world_rect().grow((VERTEX_RADIUS + 8.0) / (_cam.base_cell_px * _cam.zoom))
 	for vid in _doc.vertices.ids():
 		var world := _doc.vertices.get_pos(vid)
 		if not view.has_point(world):
 			continue
 		if not _vertex_gate(vid):
 			continue
-		_draw_vertex_handle(vid, _pan + world * unit, false)
+		_draw_vertex_handle(vid, _cam.pan + world * unit, false)
 
 
 ## One vertex handle at screen point `p`: its dot (selection-coloured), a ring when it sits off the
@@ -3201,7 +3167,7 @@ func _draw_hovered_vertices() -> void:
 	if ids.is_empty():
 		return
 	_sync_vertex_gates()
-	var view := _visible_world_rect().grow((VERTEX_RADIUS + 8.0) / (_base_cell_px * _zoom))
+	var view := _visible_world_rect().grow((VERTEX_RADIUS + 8.0) / (_cam.base_cell_px * _cam.zoom))
 	for vid in ids:
 		if not _doc.vertices.has(vid):
 			continue
@@ -3225,7 +3191,7 @@ func _draw_orphans() -> void:
 			_ci.draw_polyline(_curve_screen_points(e), ThemeProvider.COLOR_ORPHAN, 3.0)
 		else:
 			_ci.draw_line(_world_screen(_doc.vertices.get_pos(e.a)), _world_screen(_doc.vertices.get_pos(e.b)), ThemeProvider.COLOR_ORPHAN, 3.0)
-	var view := _visible_world_rect().grow((VERTEX_RADIUS + 8.0) / (_base_cell_px * _zoom))
+	var view := _visible_world_rect().grow((VERTEX_RADIUS + 8.0) / (_cam.base_cell_px * _cam.zoom))
 	for vid in _orphan_vertices:
 		if not _doc.vertices.has(vid):
 			continue
@@ -3548,7 +3514,7 @@ func _draw_ghost_ring(ring_i: int, layer_opacity: float) -> void:
 func _draw_shape_ghost() -> void:
 	if not _ghost_armed:
 		return
-	var unit := _base_cell_px * _zoom
+	var unit := _cam.base_cell_px * _cam.zoom
 	if unit <= 0.0:
 		return
 	if _ghost_in_place:
@@ -3665,7 +3631,7 @@ func _draw_tile_grid() -> void:
 			i += _tile_grid_scale
 		return
 	# Freeform: no fixed extent — subdivision lines span whatever's currently visible instead.
-	var unit := _base_cell_px * _zoom
+	var unit := _cam.base_cell_px * _cam.zoom
 	var rect := _visible_world_rect()
 	var x0 := floori(rect.position.x / float(_tile_grid_scale)) * _tile_grid_scale
 	var x1 := ceili((rect.position.x + rect.size.x) / float(_tile_grid_scale)) * _tile_grid_scale
@@ -3673,12 +3639,12 @@ func _draw_tile_grid() -> void:
 	var y1 := ceili((rect.position.y + rect.size.y) / float(_tile_grid_scale)) * _tile_grid_scale
 	var vi := x0
 	while vi <= x1:
-		var x := _pan.x + vi * unit
+		var x := _cam.pan.x + vi * unit
 		_ci.draw_line(Vector2(x, 0.0), Vector2(x, size.y), ThemeProvider.COLOR_TILE_GRID, 2.0)
 		vi += _tile_grid_scale
 	var hj := y0
 	while hj <= y1:
-		var y := _pan.y + hj * unit
+		var y := _cam.pan.y + hj * unit
 		_ci.draw_line(Vector2(0.0, y), Vector2(size.x, y), ThemeProvider.COLOR_TILE_GRID, 2.0)
 		hj += _tile_grid_scale
 
@@ -3806,7 +3772,7 @@ func _draw_svg_tree() -> void:
 ## through a view transform.
 func _draw_svg_overlays() -> void:
 	var tree := _doc.svg  # the caller only reaches here for an SVG document
-	var unit := _base_cell_px * _zoom
+	var unit := _cam.base_cell_px * _cam.zoom
 	if unit <= 0.0:
 		return
 	_begin_world()
@@ -3885,7 +3851,7 @@ func set_show_svg_anchors(on: bool) -> void:
 func _draw_svg_color_highlight() -> void:
 	if _svg_color_highlight.is_empty() or _doc == null or not _doc.is_svg():
 		return
-	var unit := _base_cell_px * _zoom
+	var unit := _cam.base_cell_px * _cam.zoom
 	if unit <= 0.0:
 		return
 	var col := ThemeProvider.COLOR_SVG_HIGHLIGHT
@@ -3942,11 +3908,11 @@ func _draw_svg_polygon(cached: Dictionary, i: int, pts: PackedVector2Array, colo
 
 ## Applies the current pan/zoom to a world-space polyline in one pass.
 func _project_world(world: PackedVector2Array) -> PackedVector2Array:
-	var unit := _base_cell_px * _zoom
+	var unit := _cam.base_cell_px * _cam.zoom
 	var out := PackedVector2Array()
 	out.resize(world.size())
 	for i in world.size():
-		out[i] = _pan + world[i] * unit
+		out[i] = _cam.pan + world[i] * unit
 	return out
 
 
@@ -3964,7 +3930,7 @@ func _quantized_unit() -> float:
 
 ## Screen px per grid cell right now, rounded UP to the next power of two.
 func _pow2_unit() -> float:
-	var unit := _base_cell_px * _zoom
+	var unit := _cam.base_cell_px * _cam.zoom
 	if unit <= 0.0:
 		return 0.0
 	return pow(2.0, ceil(log(unit) / log(2.0)))

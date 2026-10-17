@@ -14,7 +14,7 @@ func test_zoom_in_increases_and_clamps() -> void:
 	assert_gt(c.get_zoom(), 1.0)
 	for _i in 30:
 		c.zoom_at(Vector2(100, 100), 2.0)
-	assert_lt(c.get_zoom(), CanvasView.MAX_ZOOM + 0.01)
+	assert_lt(c.get_zoom(), CanvasCamera.MAX_ZOOM + 0.01)
 	assert_gt(c.get_zoom(), 8.0)  # zooms past the old 8x cap
 
 
@@ -841,7 +841,7 @@ func test_set_base_cell_px_rescales_cell_to_screen() -> void:
 	_mount(c)
 	c.set_document(AssetDocument.new())
 	var before := c.view_cell_to_screen(Vector2i(2, 0))
-	c.set_base_cell_px(CanvasView.BASE_CELL_PX * 2.0)
+	c.set_base_cell_px(CanvasCamera.BASE_CELL_PX * 2.0)
 	var after := c.view_cell_to_screen(Vector2i(2, 0))
 	assert_gt(after.x, before.x)
 
@@ -2301,14 +2301,14 @@ func test_a_zoom_notch_moves_the_art_layer_without_a_new_recording() -> void:
 	assert_false(c.view_art_needs_record(), "one notch stays inside the recorded region")
 	var unit := 24.0 * c.get_zoom()
 	assert_eq(c._art_layer.scale, Vector2(unit, unit), "the layer transform IS the view")
-	assert_eq(c._art_layer.position, c._pan)
+	assert_eq(c._art_layer.position, c._cam.pan)
 
 
 func test_panning_a_long_way_asks_for_a_new_recording() -> void:
 	var doc := AssetDocument.new()
 	TopologyOps.add_default_shape(doc, Vector2i(4, 4), 2, doc.layers.order()[0], Color.RED)
 	var c: CanvasView = await _recorded_canvas(doc)
-	c._pan += Vector2(240.0 * 3.0, 0.0)  # three viewports: past the recorded margin
+	c._cam.pan += Vector2(240.0 * 3.0, 0.0)  # three viewports: past the recorded margin
 	c._queue_view_redraw()
 	assert_true(c.view_art_needs_record())
 

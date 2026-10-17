@@ -1079,7 +1079,7 @@ func test_edge_mode_press_at_former_handle_spot_moves_whole_edge_no_bend() -> vo
 ## Default-view (pan (60,60), zoom 1.0) world->screen, matching CanvasView's own math — needed to
 ## position the cursor on a fractional point of a bowed curve (off the integer grid).
 func _screen_for(world: Vector2) -> Vector2:
-	return Vector2(60.0, 60.0) + world * CanvasView.BASE_CELL_PX
+	return Vector2(60.0, 60.0) + world * CanvasCamera.BASE_CELL_PX
 
 
 func test_curve_mode_press_edge_body_selects_without_moving() -> void:

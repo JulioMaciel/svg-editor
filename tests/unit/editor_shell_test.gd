@@ -1143,9 +1143,9 @@ func test_a_kind_switch_that_flips_the_mode_bar_reframes_the_canvas() -> void:
 	shell._doc.make_svg()
 	shell._apply_document_kind()
 	await _await_frames(4)
-	var framed: Vector2 = shell._canvas._pan
+	var framed: Vector2 = shell._canvas._cam.pan
 	shell._canvas.frame_default_view(shell._canvas_host.size)
-	assert_eq(shell._canvas._pan, framed)  # already framed against the final host height
+	assert_eq(shell._canvas._cam.pan, framed)  # already framed against the final host height
 
 
 # --- the bottom ContextDock (CONTEXT_DOCK.md) ---------------------------------------------------
