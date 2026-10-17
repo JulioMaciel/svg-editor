@@ -26,7 +26,7 @@ extends RefCounted
 ## PIPELINE (each step on the clone):
 ##   1. strip Layer Outlines (generated shapes whose 0.01-cell rings cannot survive the 0.1 snap);
 ##   2. ShapeSimplify at a tolerance derived from the TARGET frame's texel size (`tolerance_for`);
-##   3. scale (TopologyOps.scale_whole_document) by the factor the frame search settles on -- never
+##   3. scale (ScaleOps.scale_whole_document) by the factor the frame search settles on -- never
 ##      refused for a 0.1-grid weld: detail smaller than the grid is dropped, not a reason to refuse;
 ##   4. optionally round to whole cells, giving back any face that stops drawing;
 ##   5. resync Instances (what ToolContext.end_change would), repair on the 0.1 grid what the
@@ -93,7 +93,7 @@ class _Job extends RefCounted:
 	func realize(factor: float) -> void:
 		clone.restore(base)
 		clone.reference.rect = ref_rect
-		TopologyOps.scale_whole_document(clone, factor, pivot, false)
+		ScaleOps.scale_whole_document(clone, factor, pivot, false)
 		if clone.tile_period > 0:
 			clone.tile_period = target  # exact: the factor was target / tile_period
 		if whole_cells:
@@ -684,7 +684,7 @@ static func _longest(size: Vector2i) -> int:
 	return maxi(size.x, size.y)
 
 
-## bbox centre of every vertex -- the pivot TopologyOps.scale_whole_document would default to,
+## bbox centre of every vertex -- the pivot ScaleOps.scale_whole_document would default to,
 ## computed here so the reference rect and every evaluation share ONE pivot.
 static func _vertex_center(doc: AssetDocument) -> Vector2:
 	var ids := doc.vertices.ids()

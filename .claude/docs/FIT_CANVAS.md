@@ -67,7 +67,7 @@ rejects for Subtract — the canvas still only receives flat rings.
    evaluations, each a restore + scale + `ExportBounds`. A `tile_period` doc skips the search
    (`factor = target / tile_period`, frame exactly target x target) and scales about the ORIGIN so
    the frame stays `[0, tile_period]`; every other doc scales about its vertex bbox centre.
-4. **Scale** — `TopologyOps.scale_whole_document`, see below. Optional **whole-cell snap**
+4. **Scale** — `ScaleOps.scale_whole_document`, see below. Optional **whole-cell snap**
    (`_snap_whole_cells`): round every vertex, then give the original position back to every vertex of
    any face that drew before and no longer does (judged by `RingRefit.is_simple_ring`, the renderer's
    own ear clipping), re-validating up to `SNAP_PASSES` times — vertices are shared between welded
@@ -89,7 +89,7 @@ shell wraps it in `begin_change`/`end_change`, filtering selection/edit focus/pa
 `_apply_ui_state` (the undo path's dead-id filter) first.
 
 
-## The whole-document scale — `TopologyOps.scale_whole_document`
+## The whole-document scale — `ScaleOps.scale_whole_document`
 
 `scale_whole_document(doc, factor, pivot := NO_PIVOT, checked := true)` was widened for this feature
 (the old wheel Scale left all of it behind):
@@ -116,7 +116,7 @@ any factor.
 
 ### Why the whole-document case compensates px_per_cell
 
-`TopologyOps.scale_whole_document(doc, factor)` is `whole_document_target` + `scale_target`, plus
+`ScaleOps.scale_whole_document(doc, factor)` is `whole_document_target` + `scale_target`, plus
 `px_per_cell = maxi(1, roundi(px_per_cell / factor))` and (only when already `> 0`)
 `tile_period = maxi(1, roundi(tile_period * factor))` — exactly what `scale_grid_up`/`scale_grid_down`
 used to do, generalized from a fixed ×2/÷2 to an arbitrary `factor`. Two reasons this survives as its
@@ -237,7 +237,7 @@ layer's Lines above its faces). One shared channel:
 
 ## Per-selection scaling is gone
 
-There is no way to resize one shape or one layer (Ctrl+Wheel is a plain zoom). `TopologyOps.scale_target`/`whole_document_target` stay: Fit and Mirror/Flip use them.
+There is no way to resize one shape or one layer (Ctrl+Wheel is a plain zoom). `ScaleOps.scale_target`/`whole_document_target` stay: Fit and Mirror/Flip use them.
 
 ## Known gaps
 

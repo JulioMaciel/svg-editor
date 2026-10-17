@@ -28,7 +28,7 @@ shape tagged on both axes, e.g. "top-left" duplicates into a diagonally-mirrored
 `side_r` (inner/outer) and "center" swap their tag but never flip, no mirror axis applies to them.
 `add_instance` swaps all 3 axis tags the same way but, per its own doc comment, never flips
 regardless of axis. Shapes (`FaceData.side`/`side_v`/`side_r`) have no auto-derivation of their
-own — tag + badge only, plain carry-over on duplicate (e.g. `TopologyOps.commit_duplicate_scaled`,
+own — tag + badge only, plain carry-over on duplicate (e.g. `ScaleOps.commit_duplicate_scaled`,
 `duplicate_layer`'s own per-shape loop), same as a shape's custom name.
 
 ## Parent-name pattern

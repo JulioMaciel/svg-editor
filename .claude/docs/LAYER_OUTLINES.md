@@ -104,7 +104,7 @@ generated once and then left alone — generated, then an ordinary authored shap
 | `smoothness` | 0–1 | 0.5 = the original fit | `LayerOutline.fit_tol`: the fit tolerance from ×1/5 to ×5 of the default |
 | `include_sublayers/outlines/lines` | bool | true | which sources `OutlineContent` collects |
 
-Every distance is in grid CELLS ("units", 2026-10-13; it was export px ÷ `px_per_cell`), so an asset rescale carries the recipe: `TopologyOps.scale_whole_document` calls `OutlineRecipe.scale(factor)` on every layer (min piece × factor²), then Fit rebuilds the rim from it. The UI suffix is `OutlineRecipe.UNIT_SUFFIX` (" u"). Stored data was migrated once (FORMAT_VERSION 59; every layer that had a recipe or a generated outline got explicit `*_cells` keys). `plan` runs on
+Every distance is in grid CELLS ("units", 2026-10-13; it was export px ÷ `px_per_cell`), so an asset rescale carries the recipe: `ScaleOps.scale_whole_document` calls `OutlineRecipe.scale(factor)` on every layer (min piece × factor²), then Fit rebuilds the rim from it. The UI suffix is `OutlineRecipe.UNIT_SUFFIX` (" u"). Stored data was migrated once (FORMAT_VERSION 59; every layer that had a recipe or a generated outline got explicit `*_cells` keys). `plan` runs on
 `normalized()`, so a stray spin value or a hand-edited document never reaches the geometry.
 
 ## Units and the 0.01 grid — the one exception to `snap_decimal`

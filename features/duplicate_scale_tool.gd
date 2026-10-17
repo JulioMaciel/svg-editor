@@ -5,14 +5,14 @@ extends Tool
 ## default 1 grid unit smaller. Scroll adjusts the shrink amount, positive shrinks / negative grows
 ## bigger than the original (Alt+scroll = 0.1-unit decimal steps); right-click toggles between
 ## Uniform (scale-from-center) and Inset (true inward/outward offset — see
-## TopologyOps.preview_scaled_geometry) scale modes. Enter or a left-click anywhere on the grid
+## ScaleOps.preview_scaled_geometry) scale modes. Enter or a left-click anywhere on the grid
 ## commits the duplicate as one undo step and emits `duplicated` so the shell can select the new
 ## geometry and restore whatever tool/mode was active before this one was picked. Esc cancels —
 ## nothing is written to the document until commit, so cancelling just drops the preview state.
 ## Backs the single Dup Scale toolbar button — ctx.dup_scale_free defaults false (Snap: every vertex
 ## rounded to the grid) on each activate(), and DupScalePanel's "Decimal Grid" checkbox flips it live
 ## via set_free() (Free: every vertex left at its exact fractional position, genuinely off-grid) —
-## see TopologyOps._snap_positions for the actual math.
+## see ScaleOps._snap_positions for the actual math.
 
 signal duplicated(ids: Dictionary)
 
@@ -23,7 +23,7 @@ const SHRINK_STEP_FINE := 0.1  # Alt+scroll
 var _target: Dictionary = {}  # {"vertices":Array[int], "edges":Array[int], "faces":Array[int]}
 var _center := Vector2.ZERO
 var _radius := 0.0
-var _mode: int = TopologyOps.ScaleMode.UNIFORM
+var _mode: int = ScaleOps.ScaleMode.UNIFORM
 var _shrink: float = DEFAULT_SHRINK
 
 
@@ -31,12 +31,12 @@ var _shrink: float = DEFAULT_SHRINK
 ## (no preview) if nothing is selected — editor_shell also guards the toolbar button itself so this
 ## is a defensive fallback, not the primary gate.
 func activate() -> void:
-	_mode = TopologyOps.ScaleMode.UNIFORM
+	_mode = ScaleOps.ScaleMode.UNIFORM
 	_shrink = DEFAULT_SHRINK
 	_target = _resolve_target()
 	if _target.is_empty():
 		return
-	var cr := TopologyOps.centroid_and_radius(ctx.doc, _target["vertices"])
+	var cr := ScaleOps.centroid_and_radius(ctx.doc, _target["vertices"])
 	_center = cr["center"]
 	_radius = cr["radius"]
 	_refresh_preview()
@@ -72,7 +72,7 @@ func on_pressed(_cell: Vector2i, _additive: bool) -> void:
 func on_secondary(_cell: Vector2i) -> void:
 	if _target.is_empty():
 		return
-	_mode = TopologyOps.ScaleMode.INSET if _mode == TopologyOps.ScaleMode.UNIFORM else TopologyOps.ScaleMode.UNIFORM
+	_mode = ScaleOps.ScaleMode.INSET if _mode == ScaleOps.ScaleMode.UNIFORM else ScaleOps.ScaleMode.UNIFORM
 	_refresh_preview()
 
 
@@ -92,14 +92,14 @@ func _commit() -> void:
 	if _target.is_empty():
 		return
 	ctx.begin_change()
-	var new_ids := TopologyOps.commit_duplicate_scaled(ctx.doc, _target, _center, _radius, _shrink, _mode, ctx.dup_scale_free)
+	var new_ids := ScaleOps.commit_duplicate_scaled(ctx.doc, _target, _center, _radius, _shrink, _mode, ctx.dup_scale_free)
 	ctx.end_change()
 	var nv: Array = new_ids["vertices"]
 	var ne: Array = new_ids["edges"]
 	var nf: Array = new_ids["faces"]
 	DebugLog.line("[dup-scale] +f=%d +e=%d +v=%d shrink=%s mode=%s free=%s" % [
 		nf.size(), ne.size(), nv.size(), DebugLog.num(_shrink),
-		DebugLog.enum_name(TopologyOps.ScaleMode.keys(), _mode), ctx.dup_scale_free])
+		DebugLog.enum_name(ScaleOps.ScaleMode.keys(), _mode), ctx.dup_scale_free])
 	DebugLog.verbose_line("[dup-scale] in=%s out=%s" % [DebugLog.ids("f", _target.get("faces", []) as Array), DebugLog.ids("f", nf)])
 	_target = {}
 	if ctx.canvas != null:
@@ -110,7 +110,7 @@ func _commit() -> void:
 func _refresh_preview() -> void:
 	if ctx.canvas == null or ctx.doc == null or _target.is_empty():
 		return
-	var geo := TopologyOps.preview_scaled_geometry(ctx.doc, _target, _center, _radius, _shrink, _mode, ctx.dup_scale_free)
+	var geo := ScaleOps.preview_scaled_geometry(ctx.doc, _target, _center, _radius, _shrink, _mode, ctx.dup_scale_free)
 	ctx.canvas.set_dup_scale_preview(geo["faces"], geo["edges"], _mode)
 
 

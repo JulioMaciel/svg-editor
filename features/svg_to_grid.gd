@@ -112,7 +112,7 @@ static func convert(src: AssetDocument, work: SvgTree = null, scale_override: fl
 	# The art scales about the origin, so the tracing guide does too, or it drifts off what it traces.
 	var ref_rect := doc.reference.rect
 	doc.reference.rect = Rect2(ref_rect.position * scale, ref_rect.size * scale)
-	# Same compensation TopologyOps.scale_whole_document makes: a k-times finer grid with k-times
+	# Same compensation ScaleOps.scale_whole_document makes: a k-times finer grid with k-times
 	# fewer pixels per cell exports at the identical pixel size. Exact for every scale this picks --
 	# a power of two, never above px_per_cell (see `_scale_for_extent`).
 	doc.px_per_cell = maxi(1, int(roundf(float(src.px_per_cell) / scale)))

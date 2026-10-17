@@ -105,7 +105,7 @@ func _on_scale(up: bool, big: bool, scale_drawing: bool) -> void:
 	_ctx.begin_change()
 	doc.reference.rect = Rect2(center - new_size * 0.5, new_size)
 	if scale_drawing:
-		TopologyOps.scale_document_around(doc, center, factor)
+		ScaleOps.scale_document_around(doc, center, factor)
 	_ctx.end_change()
 
 

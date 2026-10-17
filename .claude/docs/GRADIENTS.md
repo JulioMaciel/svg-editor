@@ -261,7 +261,7 @@ gradient looked wrong entirely. Three genuinely independent bugs, found in this 
    relative offsets that ride along for free), a gradient's axis is **absolute** world position (see
    Standing decision above) — so a duplicate's axis was left stranded exactly where the source
    shape's was, geometrically detached from the new (offset) copy's own boundary. Both call sites now
-   add the same offset to the cloned gradient's `p0`/`p1`. `TopologyOps.commit_duplicate_scaled`
+   add the same offset to the cloned gradient's `p0`/`p1`. `ScaleOps.commit_duplicate_scaled`
    (Duplicate & Scale) already did this correctly (transforms the axis by the same center/factor) —
    only the two offset-based duplicate paths had the gap.
 3. **The real rendering bug, and the one that actually explains "confused by edge curves" + the

@@ -92,7 +92,7 @@ different tags is left alone.
 - **`LayerEditOps.duplicate_layer`** runs its computed `new_name` (either the directional-opposite
   swap, or the plain `"<name> copy"` fallback) through `dedupe_layer_sibling_name` before creating
   the new layer — fixes "duplicate a plain layer twice" (`"Body copy"` → `"Body copy_2"`).
-- **`TopologyOps.commit_duplicate_scaled`** (the ordinary shape-duplicate op) already had its own
+- **`ScaleOps.commit_duplicate_scaled`** (the ordinary shape-duplicate op) already had its own
   pre-existing whole-document dedupe, `_incremented_shape_name` — this feature only changed its
   suffix FORMAT (previously `"Chair 2"`, `"Chair 3"` with a space; now `"Chair_2"`, `"Chair_3"` with
   an underscore, delegating to the same `unique_child_name` primitive) so every duplicate-name fix
@@ -177,7 +177,7 @@ shipped `human` asset confirmed its two `"ear"`/two `"eye"`/two `"eyebrown"` sub
 each correctly left/right-tagged already, so it fixed nothing there — a real bug would look exactly
 like that pair but untagged. Wired into `LayerRowsController.on_rename`/`ShapeRowsController.on_shape_rename`,
 and `LayerEditOps.duplicate_layer`'s `"<name> copy"` fallback;
-`TopologyOps.commit_duplicate_scaled`'s own pre-existing whole-document shape-name dedupe
+`ScaleOps.commit_duplicate_scaled`'s own pre-existing whole-document shape-name dedupe
 (`_incremented_shape_name`) got its suffix separator unified to `_N` too (was `" N"`, a bare
 space) without changing its broader scope. A MOVE is the other way a full path changes:
 `ShapeNaming.dedupe_shape_name_after_layer_change` re-checks a shape after `move_shape_to_layer`/

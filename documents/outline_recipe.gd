@@ -101,7 +101,7 @@ func duplicate() -> OutlineRecipe:
 	return r
 
 
-## Resizes every distance by `factor` (areas by factor^2) -- an asset rescale (`TopologyOps.scale_whole_document`)
+## Resizes every distance by `factor` (areas by factor^2) -- an asset rescale (`ScaleOps.scale_whole_document`)
 ## carries the recipe with the art. Unclamped; `normalized()` clamps at generation.
 func scale(factor: float) -> void:
 	for ring in rings:

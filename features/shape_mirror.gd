@@ -37,7 +37,7 @@ const KEEP := 0
 const REPLACE := 1
 const ON_AXIS := 2
 
-## TopologyOps.COINCIDENT_EPS: two positions this close are the same point (float noise), and a
+## ScaleOps.COINCIDENT_EPS: two positions this close are the same point (float noise), and a
 ## vertex this close to the axis is ON it.
 const EPS := 0.005
 ## Top/bottom apex centers closer than this agree on one axis.

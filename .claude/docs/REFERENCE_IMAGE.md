@@ -15,7 +15,7 @@ the ++/-- buttons raise the step to its 10th power (`pow(SCALE_STEP, 10.0)`, ≈
 bigger jump instead of a fixed different constant. `_link_drawing` itself has **no handler of its
 own** — it's a pure state flag the other four buttons read (`_link_drawing.button_pressed`) at click
 time and pass along as `scale_requested`'s third argument, `scale_drawing`. When true,
-`ReferenceController._on_scale` also calls `TopologyOps.scale_document_around(_doc, center, factor)` —
+`ReferenceController._on_scale` also calls `ScaleOps.scale_document_around(_doc, center, factor)` —
 same `center`/`factor` as the reference rect's own scale, so the drawing stays aligned under the
 guide — as part of the same undo step. Unlike `scale_target`'s 0.1 decimal-grid rounding, `scale_document_around` always rounds each scaled
 vertex to the nearest WHOLE cell; a 1.1×/2.59× factor is essentially never exact, so this stays

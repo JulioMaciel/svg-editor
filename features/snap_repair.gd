@@ -1,6 +1,6 @@
 class_name SnapRepair
 extends RefCounted
-## Gives back the faces a 0.1-grid snap broke. A scale (`TopologyOps.scale_target`) rounds every
+## Gives back the faces a 0.1-grid snap broke. A scale (`ScaleOps.scale_target`) rounds every
 ## vertex to the 0.1 grid on its own while curve handles scale exactly, so two boundary runs closer
 ## than the grid can end up crossing, and two corners of one sliver can land on the same point. On a
 ## real fit (maga5.5_grid, 48x84 -> 19x31 cells) the SAME factor without the snap broke 0 of 294 faces

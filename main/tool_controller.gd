@@ -12,7 +12,7 @@ extends RefCounted
 ## DUP_SCALE resets ToolContext.dup_scale_free to false (Snap: rounds every vertex to the grid) on
 ## every activation; DupScalePanel's "Decimal Grid" checkbox flips it live via DuplicateScaleTool
 ## .set_free() for Free (genuinely off-grid placement, no rounding at all) — see
-## TopologyOps._snap_positions.
+## ScaleOps._snap_positions.
 
 ## SVG_SELECT is the SVG asset kind's own tool; every other id here speaks points/edges/faces and
 ## is inert against an SVG document (see .claude/docs/SVG_ASSETS.md).

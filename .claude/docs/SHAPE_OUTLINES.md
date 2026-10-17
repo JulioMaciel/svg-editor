@@ -108,7 +108,7 @@ classification anywhere in the codebase.
 produce an asymmetric band at all. The difference form additionally guarantees the band's shared edge
 is bit-for-bit the same ring the fill was triangulated from, so no hairline seam can ever open between
 fill and outline at any zoom. And Clipper's difference degrades cleanly at a concave corner sharper than
-the width — where `TopologyOps._inset_loop` (the naive miter offset the retired Border used)
+the width — where `ScaleOps._inset_loop` (the naive miter offset the retired Border used)
 self-intersects with no miter-limit or bevel fallback. **`FaceOutline.resolve` deliberately does not reuse
 `_inset_loop`** — that weakness is not tolerable for an arbitrary-width outline.
 
@@ -378,7 +378,7 @@ boundary ring, so a preview and its export can never disagree about a band, the 
 `SvgFlatten.node_geometry` already enforces for the SVG kind. CENTER is `offset_polyline
 (..., END_JOINED)`, `SvgFlatten._append_stroke`'s own call (a ROUND join's arcs refined, "True round corners"); INSIDE/OUTSIDE are a boolean
 difference against the face's own polygon (`offset_polygon(±width)` then `clip_polygons`), **not**
-`TopologyOps._inset_loop` — that naive miter offset self-intersects at a concave corner sharper than
+`ScaleOps._inset_loop` — that naive miter offset self-intersects at a concave corner sharper than
 the offset and has no bevel/round fallback, the precise weakness an arbitrary-width outline would
 expose. Rings come back classified by `SvgFlatten.split_outers_and_holes`, never a fourth copy of that
 logic, and the resolver returns MANY bands (a pinched or self-crossing loop legitimately makes

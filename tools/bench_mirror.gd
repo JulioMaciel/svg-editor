@@ -17,7 +17,7 @@ func _initialize() -> void:
 		var doc := store.materialize(key)
 		if doc == null or doc.faces.size() == 0:
 			continue
-		var whole := TopologyOps.whole_document_target(doc)
+		var whole := ScaleOps.whole_document_target(doc)
 		var biggest := _biggest_shape(doc)
 		var shape := TopologyOps.connected_component(doc, SelectionModel.Kind.FACE, biggest)
 		var t_shape := _time_preview(doc, shape)

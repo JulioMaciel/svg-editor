@@ -151,7 +151,7 @@ func emit_live_change() -> void:
 
 
 ## Selects an op's result, a {"vertices","edges","faces"[, "lines"]} dict (the shape ClipboardOps.paste_selection,
-## TopologyOps.commit_duplicate_scaled and ShapeMirror.mirror return), and extends the Layers-panel
+## ScaleOps.commit_duplicate_scaled and ShapeMirror.mirror return), and extends the Layers-panel
 ## edit-focus scope with every new vertex -- a focus snapshot from before the op cannot know ids that
 ## did not exist yet. ONE select_sets(), never a per-id add() loop: that ran ~6k selection cascades
 ## on a 243-shape Simplify and overflowed Godot's message queue (2026-09-22).

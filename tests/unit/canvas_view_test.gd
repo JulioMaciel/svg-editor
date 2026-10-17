@@ -135,7 +135,7 @@ func test_alt_wheel_defers_to_dup_scale_preview_fine_step() -> void:
 	_mount(c)
 	c.set_document(AssetDocument.new())
 	var face: PackedVector2Array = [Vector2(0, 0), Vector2(1, 0), Vector2(1, 1), Vector2(0, 1)]
-	c.set_dup_scale_preview([face], [], TopologyOps.ScaleMode.UNIFORM)
+	c.set_dup_scale_preview([face], [], ScaleOps.ScaleMode.UNIFORM)
 	var deltas: Array[int] = []
 	c.pointer_scrolled.connect(func(d: int) -> void: deltas.append(d))
 	var mb := InputEventMouseButton.new()

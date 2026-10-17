@@ -7,7 +7,7 @@ extends RefCounted
 ## one fits their own already-sampled points, so what the canvas draws and what the atlas bakes
 ## cannot drift apart. See .claude/docs/SHAPE_OUTLINES.md and .claude/docs/LINES.md.
 ##
-## Takes POINTS, not (doc, face), for the same reason TopologyOps._inset_loop does: the canvas has
+## Takes POINTS, not (doc, face), for the same reason ScaleOps._inset_loop does: the canvas has
 ## a zoom-quantized, curve-flatness-sampled ring cached in _face_poly_cache, and the bake has
 ## FaceBoundarySampler.face_polygon's own CURVE_STEPS=12 one. Both are correct at their own
 ## resolution; forcing either to resample here would be pure waste.
@@ -17,7 +17,7 @@ extends RefCounted
 ## Clipper's fixed arc tolerance left a thin round-cornered outline a one-segment chamfer. A MITER / BEVEL
 ## outline takes the plain Geometry2D call, byte for byte. INSIDE/OUTSIDE are a boolean difference against
 ## the face's own polygon (offset_polygon(+-width) then clip_polygons), deliberately NOT
-## TopologyOps._inset_loop -- that naive miter offset has no miter limit and no bevel/round fallback,
+## ScaleOps._inset_loop -- that naive miter offset has no miter limit and no bevel/round fallback,
 ## self-intersecting at any concave corner sharper than the offset, which is not tolerable for an
 ## arbitrary-width outline. The difference form also guarantees the band's shared edge is bit-for-bit the
 ## same ring the fill was triangulated from, so no hairline seam can open between fill and outline at any zoom.

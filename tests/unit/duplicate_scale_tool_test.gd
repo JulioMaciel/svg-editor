@@ -143,11 +143,11 @@ func test_secondary_toggles_scale_mode() -> void:
 	var s := _setup()
 	var tool: DuplicateScaleTool = s["tool"]
 	tool.activate()
-	assert_eq(tool.current_mode(), TopologyOps.ScaleMode.UNIFORM)
+	assert_eq(tool.current_mode(), ScaleOps.ScaleMode.UNIFORM)
 	tool.on_secondary(Vector2i.ZERO)
-	assert_eq(tool.current_mode(), TopologyOps.ScaleMode.INSET)
+	assert_eq(tool.current_mode(), ScaleOps.ScaleMode.INSET)
 	tool.on_secondary(Vector2i.ZERO)
-	assert_eq(tool.current_mode(), TopologyOps.ScaleMode.UNIFORM)
+	assert_eq(tool.current_mode(), ScaleOps.ScaleMode.UNIFORM)
 
 
 func test_confirm_commits_exactly_one_undo_step_and_emits() -> void:

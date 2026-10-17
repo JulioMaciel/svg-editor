@@ -1342,7 +1342,7 @@ func has_shape_preview() -> bool:
 
 ## Ghost of DuplicateScaleTool's scaled/inset duplicate — fractional grid-space polygons (one per
 ## target face loop) and polylines (one per target edge not already drawn as part of a face outline)
-## — see TopologyOps.preview_scaled_geometry. `mode` (TopologyOps.ScaleMode) picks the outline color
+## — see ScaleOps.preview_scaled_geometry. `mode` (ScaleOps.ScaleMode) picks the outline color
 ## so Uniform vs. Inset is visible without extra UI.
 func set_dup_scale_preview(faces: Array[PackedVector2Array], edges: Array[PackedVector2Array], mode: int) -> void:
 	_dup_scale_preview = true
@@ -3493,7 +3493,7 @@ func _draw_line_preview() -> void:
 func _draw_dup_scale_preview() -> void:
 	if not _dup_scale_preview:
 		return
-	var line_color := ThemeProvider.COLOR_DUP_SCALE_INSET if _dup_scale_mode == TopologyOps.ScaleMode.INSET else ThemeProvider.COLOR_SHAPE_PREVIEW_LINE
+	var line_color := ThemeProvider.COLOR_DUP_SCALE_INSET if _dup_scale_mode == ScaleOps.ScaleMode.INSET else ThemeProvider.COLOR_SHAPE_PREVIEW_LINE
 	for face_pts in _dup_scale_faces:
 		if face_pts.size() < 3:
 			continue
