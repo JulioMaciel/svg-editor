@@ -27,9 +27,9 @@ func test_activate_with_selection_resolves_target_and_shows_preview() -> void:
 	var s := _setup()
 	var tool: DuplicateScaleTool = s["tool"]
 	var canvas: CanvasView = s["canvas"]
-	assert_false(canvas.has_dup_scale_preview())
+	assert_false(canvas.previews.has_dup_scale())
 	tool.activate()
-	assert_true(canvas.has_dup_scale_preview())
+	assert_true(canvas.previews.has_dup_scale())
 
 
 func test_activate_with_no_selection_shows_no_preview() -> void:
@@ -46,7 +46,7 @@ func test_activate_with_no_selection_shows_no_preview() -> void:
 	ctx.history = History.new()
 	var tool := DuplicateScaleTool.new(ctx)
 	tool.activate()
-	assert_false(canvas.has_dup_scale_preview())
+	assert_false(canvas.previews.has_dup_scale())
 
 
 func test_scroll_adjusts_shrink() -> void:
@@ -95,7 +95,7 @@ func test_set_free_updates_ctx_and_keeps_preview_live() -> void:
 	tool.set_free(true)
 	assert_true(ctx.dup_scale_free)
 	assert_true(tool.current_free())
-	assert_true(canvas.has_dup_scale_preview())
+	assert_true(canvas.previews.has_dup_scale())
 
 
 ## Free mode commits genuinely off-grid vertices -- the default shrink (1.0) against a square's
@@ -164,7 +164,7 @@ func test_confirm_commits_exactly_one_undo_step_and_emits() -> void:
 	tool.confirm()
 	assert_eq(doc.faces.size(), before_faces + 1)
 	assert_eq(emitted.size(), 1)
-	assert_false(canvas.has_dup_scale_preview())
+	assert_false(canvas.previews.has_dup_scale())
 	assert_true(ctx.history.can_undo())
 	var snap: Dictionary = ctx.history.undo(ctx.make_entry())["doc"]
 	doc.restore(snap)
@@ -204,7 +204,7 @@ func test_cancel_before_commit_leaves_doc_untouched() -> void:
 	assert_true(tool.cancel())
 	assert_eq(doc.vertices.size(), before_verts)
 	assert_eq(doc.faces.size(), before_faces)
-	assert_false(canvas.has_dup_scale_preview())
+	assert_false(canvas.previews.has_dup_scale())
 	assert_false(tool.cancel())  # nothing left to cancel a second time
 
 
@@ -213,6 +213,6 @@ func test_deactivate_clears_preview() -> void:
 	var tool: DuplicateScaleTool = s["tool"]
 	var canvas: CanvasView = s["canvas"]
 	tool.activate()
-	assert_true(canvas.has_dup_scale_preview())
+	assert_true(canvas.previews.has_dup_scale())
 	tool.deactivate()
-	assert_false(canvas.has_dup_scale_preview())
+	assert_false(canvas.previews.has_dup_scale())

@@ -49,7 +49,7 @@ func start_crop() -> void:
 	_crop_grab = -1
 	_crop_rect = ctx.doc.reference.rect
 	if ctx.canvas != null:
-		ctx.canvas.set_crop_preview(_crop_rect)
+		ctx.canvas.previews.set_crop(_crop_rect)
 
 
 func is_cropping() -> bool:
@@ -91,7 +91,7 @@ func on_dragged(_cell: Vector2i) -> void:
 			return
 		_crop_rect = new_rect
 		if ctx.canvas != null:
-			ctx.canvas.set_crop_preview(_crop_rect)
+			ctx.canvas.previews.set_crop(_crop_rect)
 		return
 	if _grab == -1:
 		return
@@ -154,7 +154,7 @@ func _exit_crop() -> void:
 	_crop_mode = false
 	_crop_grab = -1
 	if ctx.canvas != null:
-		ctx.canvas.clear_crop_preview()
+		ctx.canvas.previews.clear_crop()
 
 
 func _end_grab() -> void:

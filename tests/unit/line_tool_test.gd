@@ -54,11 +54,11 @@ func test_hover_shows_line_preview_after_first_point() -> void:
 	var s := _setup()
 	var line: LineTool = s["line"]
 	var canvas: CanvasView = s["canvas"]
-	assert_false(canvas.has_line_preview())
+	assert_false(canvas.previews.has_line())
 	_click(line, Vector2i(0, 0))
-	assert_true(canvas.has_line_preview())
+	assert_true(canvas.previews.has_line())
 	line.on_hover(Vector2i(2, 2))
-	assert_true(canvas.has_line_preview())
+	assert_true(canvas.previews.has_line())
 
 
 func test_pressing_last_point_again_finishes_chain() -> void:
@@ -72,7 +72,7 @@ func test_pressing_last_point_again_finishes_chain() -> void:
 	assert_eq(doc.vertices.size(), 2)  # one per clicked point, not the old 2N ribbon
 	assert_eq(doc.edges.size(), 1)
 	assert_eq(doc.lines.count(), 1)
-	assert_false(canvas.has_line_preview())
+	assert_false(canvas.previews.has_line())
 
 
 func test_confirm_commits_chain_as_one_undo_step() -> void:
@@ -122,7 +122,7 @@ func test_cancel_abandons_chain() -> void:
 	_click(line, Vector2i(0, 0))
 	_click(line, Vector2i(1, 0))
 	assert_true(line.cancel())
-	assert_false(canvas.has_line_preview())
+	assert_false(canvas.previews.has_line())
 	line.confirm()  # nothing left to commit
 	assert_eq(doc.vertices.size(), 0)
 
@@ -215,9 +215,9 @@ func test_hover_shows_idle_preview_before_first_point() -> void:
 	var s := _setup()
 	var line: LineTool = s["line"]
 	var canvas: CanvasView = s["canvas"]
-	assert_false(canvas.has_line_preview())
+	assert_false(canvas.previews.has_line())
 	line.on_hover(Vector2i(3, 3))
-	assert_true(canvas.has_line_preview())
+	assert_true(canvas.previews.has_line())
 
 
 ## Finishing a chain clears the preview outright -- it does not fall back to the idle stub using a
@@ -229,7 +229,7 @@ func test_finish_clears_preview_instead_of_showing_stale_idle_stub() -> void:
 	_click(line, Vector2i(0, 0))
 	_click(line, Vector2i(1, 0))
 	line.confirm()
-	assert_false(canvas.has_line_preview())
+	assert_false(canvas.previews.has_line())
 
 
 ## Wheel widens/narrows the Line by a fixed 0.05 cells a notch, same scroll-to-resize convention AddShapeTool
@@ -307,9 +307,9 @@ func test_drag_shows_a_two_point_preview_while_in_progress() -> void:
 	var line: LineTool = s["line"]
 	var canvas: CanvasView = s["canvas"]
 	line.on_pressed(Vector2i(0, 0), false)
-	assert_false(canvas.has_line_preview())  # not yet resolved into drag or click
+	assert_false(canvas.previews.has_line())  # not yet resolved into drag or click
 	line.on_dragged(Vector2i(4, 0))
-	assert_true(canvas.has_line_preview())
+	assert_true(canvas.previews.has_line())
 
 
 func test_drag_commit_is_one_undo_step() -> void:

@@ -68,7 +68,7 @@ func cancel() -> bool:
 	_pressed = false
 	_dragging = false
 	if ctx.canvas != null:
-		ctx.canvas.clear_line_preview()
+		ctx.canvas.previews.clear_line()
 	return had_something
 
 
@@ -150,14 +150,14 @@ func _finish_chain() -> void:
 	_pressed = false
 	_dragging = false
 	if ctx.canvas != null:
-		ctx.canvas.clear_line_preview()
+		ctx.canvas.previews.clear_line()
 
 
 func _commit_two_point(a: Vector2, b: Vector2) -> void:
 	if a != b:
 		_commit([a, b])
 	if ctx.canvas != null:
-		ctx.canvas.clear_line_preview()
+		ctx.canvas.previews.clear_line()
 
 
 func _commit(pts: Array[Vector2]) -> void:
@@ -186,14 +186,14 @@ func _refresh_preview() -> void:
 	if pts.is_empty():
 		pts.append(_cursor_point)
 	pts.append(_cursor_point)
-	ctx.canvas.set_line_preview(PackedVector2Array(pts), _width, ctx.line_default_join, ctx.line_default_cap)
+	ctx.canvas.previews.set_line(PackedVector2Array(pts), _width, ctx.line_default_join, ctx.line_default_cap)
 
 
 ## Live ghost while dragging out the first point's 2-point line -- press point to current cursor.
 func _refresh_drag_preview() -> void:
 	if ctx.canvas == null:
 		return
-	ctx.canvas.set_line_preview(PackedVector2Array([_press_pt, _cursor_point]), _width, ctx.line_default_join, ctx.line_default_cap)
+	ctx.canvas.previews.set_line(PackedVector2Array([_press_pt, _cursor_point]), _width, ctx.line_default_join, ctx.line_default_cap)
 
 
 ## This press/hover's point: whole-cell normally, or the live 0.1-cell fractional cursor position

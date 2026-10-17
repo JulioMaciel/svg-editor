@@ -31,7 +31,7 @@ func deactivate() -> void:
 	_half = DEFAULT_HALF
 	capsule_vertical = false
 	if ctx.canvas != null:
-		ctx.canvas.clear_shape_preview()
+		ctx.canvas.previews.clear_shape()
 
 
 func on_hover(cell: Vector2i) -> void:
@@ -96,4 +96,4 @@ func _show_preview(cell: Vector2i) -> void:
 		sampled = ShapeTypes.circle_preview_points(Vector2(cell), _half)
 	elif shape_type == ShapeTypes.Type.CAPSULE:
 		sampled = ShapeTypes.capsule_preview_points(Vector2(cell), _half, 16, capsule_vertical)
-	ctx.canvas.set_shape_preview(corners, sampled)
+	ctx.canvas.previews.set_shape(corners, sampled)

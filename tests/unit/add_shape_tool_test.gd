@@ -25,9 +25,9 @@ func test_hover_shows_square_preview() -> void:
 	var s := _setup()
 	var add: AddShapeTool = s["add"]
 	var canvas: CanvasView = s["canvas"]
-	assert_false(canvas.has_shape_preview())
+	assert_false(canvas.previews.has_shape())
 	add.on_hover(Vector2i(8, 8))
-	assert_true(canvas.has_shape_preview())
+	assert_true(canvas.previews.has_shape())
 
 
 func test_activate_previews_and_deactivate_clears() -> void:
@@ -35,9 +35,9 @@ func test_activate_previews_and_deactivate_clears() -> void:
 	var add: AddShapeTool = s["add"]
 	var canvas: CanvasView = s["canvas"]
 	add.activate()
-	assert_true(canvas.has_shape_preview())  # preview appears at the cursor as soon as the tool is picked
+	assert_true(canvas.previews.has_shape())  # preview appears at the cursor as soon as the tool is picked
 	add.deactivate()
-	assert_false(canvas.has_shape_preview())
+	assert_false(canvas.previews.has_shape())
 
 
 func test_press_adds_shape_and_emits() -> void:
@@ -73,7 +73,7 @@ func test_set_shape_type_refreshes_preview() -> void:
 	var canvas: CanvasView = s["canvas"]
 	add.activate()  # square preview at the cursor
 	add.set_shape_type(ShapeTypes.Type.TRIANGLE)
-	assert_true(canvas.has_shape_preview())
+	assert_true(canvas.previews.has_shape())
 
 
 func test_press_circle_creates_four_cubic_edges() -> void:
@@ -94,8 +94,8 @@ func test_hover_circle_sets_sampled_preview() -> void:
 	var canvas: CanvasView = s["canvas"]
 	add.set_shape_type(ShapeTypes.Type.CIRCLE)
 	add.on_hover(Vector2i(8, 8))
-	assert_true(canvas.has_shape_preview())
-	assert_false(canvas._shape_sampled_pts.is_empty())
+	assert_true(canvas.previews.has_shape())
+	assert_false(canvas.previews.shape_sampled_pts.is_empty())
 
 
 func test_press_capsule_creates_six_edges_two_straight_four_cubic() -> void:
@@ -124,8 +124,8 @@ func test_hover_capsule_sets_sampled_preview() -> void:
 	var canvas: CanvasView = s["canvas"]
 	add.set_shape_type(ShapeTypes.Type.CAPSULE)
 	add.on_hover(Vector2i(8, 8))
-	assert_true(canvas.has_shape_preview())
-	assert_false(canvas._shape_sampled_pts.is_empty())
+	assert_true(canvas.previews.has_shape())
+	assert_false(canvas.previews.shape_sampled_pts.is_empty())
 
 
 func _placed_x_extent(doc: AssetDocument) -> Array:
@@ -169,8 +169,8 @@ func test_capsule_vertical_hover_sets_sampled_preview() -> void:
 	add.set_shape_type(ShapeTypes.Type.CAPSULE)
 	add.set_capsule_vertical(true)
 	add.on_hover(Vector2i(8, 8))
-	assert_true(canvas.has_shape_preview())
-	assert_false(canvas._shape_sampled_pts.is_empty())
+	assert_true(canvas.previews.has_shape())
+	assert_false(canvas.previews.shape_sampled_pts.is_empty())
 
 
 ## deactivate() resets capsule_vertical to false, same as it already resets _half -- a fresh

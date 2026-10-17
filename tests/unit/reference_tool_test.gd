@@ -90,7 +90,7 @@ func test_start_crop_seeds_full_rect_and_shows_preview() -> void:
 	var canvas: CanvasView = s["canvas"]
 	tool.start_crop()
 	assert_true(tool.is_cropping())
-	assert_true(canvas.has_crop_preview())
+	assert_true(canvas.previews.has_crop())
 
 
 func test_crop_drag_corner_then_confirm_crops_image_and_moves_rect() -> void:
@@ -107,7 +107,7 @@ func test_crop_drag_corner_then_confirm_crops_image_and_moves_rect() -> void:
 	tool.on_released(Vector2i.ZERO)
 	tool.confirm()
 	assert_false(tool.is_cropping())
-	assert_false(canvas.has_crop_preview())
+	assert_false(canvas.previews.has_crop())
 	assert_eq(doc.reference.rect, Rect2(0.0, 0.0, 16.0, 16.0))
 	assert_eq(doc.reference.texture.get_size(), Vector2(16, 16))
 	assert_true(ctx.history.can_undo())
@@ -139,7 +139,7 @@ func test_crop_cancel_discards_selection_and_leaves_image_untouched() -> void:
 	var had := tool.cancel()
 	assert_true(had)
 	assert_false(tool.is_cropping())
-	assert_false(canvas.has_crop_preview())
+	assert_false(canvas.previews.has_crop())
 	assert_eq(doc.reference.rect, original_rect)
 
 

@@ -76,7 +76,7 @@ func test_side_buttons_zoom_even_during_a_shape_preview() -> void:
 	var c := CanvasView.new()
 	_mount(c)
 	c.set_document(AssetDocument.new())
-	c.set_shape_preview([Vector2i(0, 0), Vector2i(1, 0), Vector2i(1, 1), Vector2i(0, 1)])
+	c.previews.set_shape([Vector2i(0, 0), Vector2i(1, 0), Vector2i(1, 1), Vector2i(0, 1)])
 	var scrolled := [false]
 	c.pointer_scrolled.connect(func(_d: int) -> void: scrolled[0] = true)
 	c._handle_button(_side_button(MOUSE_BUTTON_XBUTTON1, true))
@@ -135,7 +135,7 @@ func test_alt_wheel_defers_to_dup_scale_preview_fine_step() -> void:
 	_mount(c)
 	c.set_document(AssetDocument.new())
 	var face: PackedVector2Array = [Vector2(0, 0), Vector2(1, 0), Vector2(1, 1), Vector2(0, 1)]
-	c.set_dup_scale_preview([face], [], ScaleOps.ScaleMode.UNIFORM)
+	c.previews.set_dup_scale([face], [], ScaleOps.ScaleMode.UNIFORM)
 	var deltas: Array[int] = []
 	c.pointer_scrolled.connect(func(d: int) -> void: deltas.append(d))
 	var mb := InputEventMouseButton.new()
@@ -151,7 +151,7 @@ func test_wheel_emits_pointer_scrolled_when_shape_preview_active() -> void:
 	var c := CanvasView.new()
 	_mount(c)
 	c.set_document(AssetDocument.new())
-	c.set_shape_preview([Vector2i(0, 0), Vector2i(1, 0), Vector2i(1, 1), Vector2i(0, 1)])
+	c.previews.set_shape([Vector2i(0, 0), Vector2i(1, 0), Vector2i(1, 1), Vector2i(0, 1)])
 	var deltas: Array[int] = []
 	c.pointer_scrolled.connect(func(d: int) -> void: deltas.append(d))
 	var before := c.get_zoom()
@@ -819,11 +819,11 @@ func test_line_preview_set_and_clear() -> void:
 	var c := CanvasView.new()
 	_mount(c)
 	c.set_document(AssetDocument.new())
-	assert_false(c.has_line_preview())
-	c.set_line_preview(PackedVector2Array([Vector2(0, 0), Vector2(1, 0)]), 1.0, FaceData.OutlineJoin.MITER, LineData.LineCap.BUTT)
-	assert_true(c.has_line_preview())
-	c.clear_line_preview()
-	assert_false(c.has_line_preview())
+	assert_false(c.previews.has_line())
+	c.previews.set_line(PackedVector2Array([Vector2(0, 0), Vector2(1, 0)]), 1.0, FaceData.OutlineJoin.MITER, LineData.LineCap.BUTT)
+	assert_true(c.previews.has_line())
+	c.previews.clear_line()
+	assert_false(c.previews.has_line())
 
 
 func test_set_document_is_safe_to_replace() -> void:

@@ -45,7 +45,7 @@ func activate() -> void:
 func deactivate() -> void:
 	_target = {}
 	if ctx.canvas != null:
-		ctx.canvas.clear_dup_scale_preview()
+		ctx.canvas.previews.clear_dup_scale()
 
 
 ## Esc: drop the preview. Nothing was ever written to the document, so there's nothing to roll back.
@@ -54,7 +54,7 @@ func cancel() -> bool:
 		return false
 	_target = {}
 	if ctx.canvas != null:
-		ctx.canvas.clear_dup_scale_preview()
+		ctx.canvas.previews.clear_dup_scale()
 	return true
 
 
@@ -103,7 +103,7 @@ func _commit() -> void:
 	DebugLog.verbose_line("[dup-scale] in=%s out=%s" % [DebugLog.ids("f", _target.get("faces", []) as Array), DebugLog.ids("f", nf)])
 	_target = {}
 	if ctx.canvas != null:
-		ctx.canvas.clear_dup_scale_preview()
+		ctx.canvas.previews.clear_dup_scale()
 	duplicated.emit(new_ids)
 
 
@@ -111,7 +111,7 @@ func _refresh_preview() -> void:
 	if ctx.canvas == null or ctx.doc == null or _target.is_empty():
 		return
 	var geo := ScaleOps.preview_scaled_geometry(ctx.doc, _target, _center, _radius, _shrink, _mode, ctx.dup_scale_free)
-	ctx.canvas.set_dup_scale_preview(geo["faces"], geo["edges"], _mode)
+	ctx.canvas.previews.set_dup_scale(geo["faces"], geo["edges"], _mode)
 
 
 ## Test/introspection seam: the scale mode the next commit would use.

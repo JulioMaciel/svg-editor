@@ -130,18 +130,18 @@ func on_hover(cell: Vector2i) -> void:
 	# Vertex mode over an edge: a press inserts a vertex at `_insert_point(cell)` — preview that
 	# point.
 	if mode == Mode.VERTEX and hit["kind"] == SelectionModel.Kind.EDGE:
-		ctx.canvas.set_insert_preview(_insert_point(cell))
+		ctx.canvas.previews.set_insert(_insert_point(cell))
 	else:
-		ctx.canvas.clear_insert_preview()
+		ctx.canvas.previews.clear_insert()
 	# Face mode over empty enclosed space: a click fills that loop — preview the region.
 	if mode == Mode.FACE and hit["kind"] == Picker.NONE:
 		var loop := TopologyOps.enclosing_loop(ctx.doc, ctx.canvas.cursor_world())
 		if loop.size() >= 3 and not TopologyOps.face_exists_for_loop(ctx.doc, loop):
-			ctx.canvas.set_fill_preview(_loop_cells(loop))
+			ctx.canvas.previews.set_fill(_loop_cells(loop))
 		else:
-			ctx.canvas.clear_fill_preview()
+			ctx.canvas.previews.clear_fill()
 	else:
-		ctx.canvas.clear_fill_preview()
+		ctx.canvas.previews.clear_fill()
 	# Curve mode only: show the hovered (or, failing that, the lone selected) edge's bend handle(s)
 	# — a quick-bend press grabs one to bow the edge. Keeps showing the selected edge's handle while
 	# the cursor travels off the chord toward the handle itself, which sits away from the edge, AND
@@ -166,8 +166,8 @@ func _press(cell: Vector2i, additive: bool, alt_held: bool) -> void:
 	_change_open = false
 	_move_delta = Vector2.ZERO
 	if ctx.canvas != null:
-		ctx.canvas.clear_insert_preview()  # the press commits it; drop the ghost during the gesture
-		ctx.canvas.clear_fill_preview()
+		ctx.canvas.previews.clear_insert()  # the press commits it; drop the ghost during the gesture
+		ctx.canvas.previews.clear_fill()
 	_box_forced = alt_held
 	# Alt+press never picks, grabs a handle, moves or fills: it always starts the marquee, even over a
 	# shape, so a crowded spot can still be box-selected. Checked before every other gesture.

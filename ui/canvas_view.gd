@@ -14,7 +14,7 @@ signal pointer_dragged(cell: Vector2i)
 signal pointer_released(cell: Vector2i)
 signal pointer_hovered(cell: Vector2i)     # per-motion: fires on every move so proximity hover re-picks continuously
 signal secondary_pressed(cell: Vector2i)
-signal pointer_scrolled(delta: int)        # wheel while has_shape_preview()/has_dup_scale_preview()/has_line_preview() is true; delta = +1 up / -1 down
+signal pointer_scrolled(delta: int)        # wheel while previews.has_shape()/previews.has_dup_scale()/previews.has_line() is true; delta = +1 up / -1 down
 signal middle_clicked(at: Vector2, alt: bool)  # middle button pressed+released with no pan drag; at = global screen pos, alt = Alt held
 signal hover_changed(kind: int, id: int)   # the element under the cursor changed (set_hover) -- the Layers panel lights its row
 signal face_picked(fid: int)               # face pick mode: a left press landed on this shape (TargetPick); nothing else is emitted for it
@@ -190,41 +190,8 @@ var _box_a := Vector2.ZERO
 var _box_b := Vector2.ZERO
 var _reference_edit := false  # Reference tool active: draw the placement-rect handles
 
-# Insert-point preview: a ghost of the vertex a press would add (Vertex mode hovering an edge).
-# Normally an integer grid point; a 0.1-aligned fractional one in decimal-grid mode.
-var _insert_preview := false
-var _insert_pos := Vector2.ZERO
-
-# Shape preview: a ghost of the square the Add tool would drop at the cursor (corner cells).
-var _shape_preview := false
-var _shape_corners: Array[Vector2i] = []
-var _shape_sampled_pts: PackedVector2Array = PackedVector2Array()
-
-# Fill preview: a ghost of the enclosed loop a click would fill (Face mode over empty enclosed space).
-var _fill_preview := false
-var _fill_loop: Array[Vector2] = []
-
-# Line preview: the Line tool's in-progress open-path ghost (chain points, grid-space, plus the
-# outline fields that resolve them to a band via FaceOutline.resolve_open), drawn before the Line is
-# committed. See .claude/docs/LINES.md.
-var _line_preview := false
-var _line_pts: PackedVector2Array = PackedVector2Array()
-var _line_preview_width := 1.0
-var _line_preview_join := FaceData.OutlineJoin.MITER
-var _line_preview_cap := LineData.LineCap.BUTT
-
-# Crop preview: ReferenceTool's pending crop selection (cell-space sub-rect of the reference's
-# current placement), drawn while cropping is in progress.
-var _crop_preview := false
-var _crop_rect := Rect2()
-
-# Duplicate & Scale preview: the scaled/inset ghost of the selection's connected shape, fed by
-# DuplicateScaleTool as the gesture's shrink amount/mode change. Fractional grid-space (generally
-# non-integer once scaled), unlike the Add tool's integer-cell shape preview above.
-var _dup_scale_preview := false
-var _dup_scale_faces: Array[PackedVector2Array] = []
-var _dup_scale_edges: Array[PackedVector2Array] = []
-var _dup_scale_mode := 0
+## The tool-preview ghosts (insert / shape / fill / Line / crop / Duplicate & Scale); the draw passes read it.
+var previews: CanvasPreviews = CanvasPreviews.new()
 
 # Curve handle overlay: the one edge (if any) whose bezier handle(s) are shown/grabbable right
 # now — the hovered edge in Edge/Curve mode, or the lone selected edge so handles stay visible
@@ -388,6 +355,7 @@ class _Layer extends Node2D:
 
 func _init() -> void:
 	_polys = CanvasPolyCache.new(_quantized_unit)
+	previews.changed.connect(_queue_hover_redraw)
 	_backdrop_layer = _Layer.new(_draw_backdrop_pass)
 	_art_layer = _Layer.new(_draw_art_pass)
 	_outline_layer = _Layer.new(_draw_outline_pass)
@@ -717,7 +685,7 @@ func clear_shape_ghost() -> void:
 	queue_redraw()
 
 
-## Test seam, has_dup_scale_preview()'s own convention.
+## Test seam, previews.has_dup_scale()'s own convention.
 func has_shape_ghost() -> bool:
 	return _ghost_armed
 
@@ -1216,8 +1184,8 @@ func set_hover(kind: int, id: int) -> void:
 
 func clear_hover() -> void:
 	set_hover(Picker.NONE, -1)
-	clear_insert_preview()
-	clear_fill_preview()
+	previews.clear_insert()
+	previews.clear_fill()
 
 
 ## Highlights a whole connected_component-shaped {"vertices","edges","faces"} group with the same
@@ -1261,155 +1229,6 @@ func clear_svg_hover() -> void:
 	_svg_hover_id = -1
 	_queue_hover_redraw()
 
-
-## Ghost marker at `pos` previewing the vertex a press would insert (Vertex mode over an edge) --
-## an integer grid point normally, or a 0.1-aligned fractional one in decimal-grid mode.
-func set_insert_preview(pos: Vector2) -> void:
-	if _insert_preview and pos == _insert_pos:
-		return
-	_insert_preview = true
-	_insert_pos = pos
-	_queue_hover_redraw()
-
-
-func clear_insert_preview() -> void:
-	if not _insert_preview:
-		return
-	_insert_preview = false
-	_queue_hover_redraw()
-
-
-## Test seams for the insert-point preview.
-func has_insert_preview() -> bool:
-	return _insert_preview
-
-
-func insert_preview_pos() -> Vector2:
-	return _insert_pos
-
-
-## Ghost of the shape the Add tool would create (corner cells); the tool feeds these as the cursor
-## moves so placement is previewed before the click. `sampled_pts`, if non-empty, is a closed
-## fractional grid-space polyline (e.g. Circle's sampled bezier arcs, ShapeTypes.circle_preview_points)
-## drawn instead of the straight `corners` polygon -- corner dots still mark `corners` either way, so
-## a curved shape's real future vertices stay visible even while its outline previews round.
-func set_shape_preview(corners: Array[Vector2i], sampled_pts: PackedVector2Array = PackedVector2Array()) -> void:
-	if _shape_preview and corners == _shape_corners and sampled_pts == _shape_sampled_pts:
-		return
-	_shape_preview = true
-	_shape_corners = corners
-	_shape_sampled_pts = sampled_pts
-	_queue_hover_redraw()
-
-
-func clear_shape_preview() -> void:
-	if not _shape_preview:
-		return
-	_shape_preview = false
-	_shape_corners = []
-	_shape_sampled_pts = PackedVector2Array()
-	_queue_hover_redraw()
-
-
-## Test seam for the add-square preview.
-func has_shape_preview() -> bool:
-	return _shape_preview
-
-
-## Ghost of DuplicateScaleTool's scaled/inset duplicate — fractional grid-space polygons (one per
-## target face loop) and polylines (one per target edge not already drawn as part of a face outline)
-## — see ScaleOps.preview_scaled_geometry. `mode` (ScaleOps.ScaleMode) picks the outline color
-## so Uniform vs. Inset is visible without extra UI.
-func set_dup_scale_preview(faces: Array[PackedVector2Array], edges: Array[PackedVector2Array], mode: int) -> void:
-	_dup_scale_preview = true
-	_dup_scale_faces = faces
-	_dup_scale_edges = edges
-	_dup_scale_mode = mode
-	_queue_hover_redraw()
-
-
-func clear_dup_scale_preview() -> void:
-	if not _dup_scale_preview:
-		return
-	_dup_scale_preview = false
-	_dup_scale_faces = []
-	_dup_scale_edges = []
-	_queue_hover_redraw()
-
-
-## Test seam for the Duplicate & Scale preview — also gates wheel routing (see _handle_button),
-## same convention as has_shape_preview().
-func has_dup_scale_preview() -> bool:
-	return _dup_scale_preview
-
-
-## Ghost fill of the enclosed loop a click would fill (Face mode hovering empty enclosed space); the
-## tool feeds the loop's corner cells as the cursor moves so the fill region is previewed.
-func set_fill_preview(loop: Array[Vector2]) -> void:
-	if _fill_preview and loop == _fill_loop:
-		return
-	_fill_preview = true
-	_fill_loop = loop
-	_queue_hover_redraw()
-
-
-func clear_fill_preview() -> void:
-	if not _fill_preview:
-		return
-	_fill_preview = false
-	_fill_loop = []
-	_queue_hover_redraw()
-
-
-## Test seam for the fill preview.
-func has_fill_preview() -> bool:
-	return _fill_preview
-
-
-## The Line tool's in-progress open-path ghost: `chain_pts` is the chain (grid-space) for the points
-## placed so far plus the current hover cell as a provisional last point -- resolved through the
-## SAME FaceOutline.resolve_open a committed Line draws/bakes with, so the preview always matches
-## exactly what `TopologyOps.add_line` would commit.
-func set_line_preview(chain_pts: PackedVector2Array, width: float, join: int, cap: int) -> void:
-	_line_preview = true
-	_line_pts = chain_pts
-	_line_preview_width = width
-	_line_preview_join = join
-	_line_preview_cap = cap
-	_queue_hover_redraw()
-
-
-func clear_line_preview() -> void:
-	if not _line_preview:
-		return
-	_line_preview = false
-	_line_pts = PackedVector2Array()
-	_queue_hover_redraw()
-
-
-## Test seam for the pen-tool line preview.
-func has_line_preview() -> bool:
-	return _line_preview
-
-
-## ReferenceTool's crop-selection overlay (cell-space sub-rect of the reference's current
-## placement): dims the rest of the image and outlines the portion that would be kept.
-func set_crop_preview(rect: Rect2) -> void:
-	_crop_preview = true
-	_crop_rect = rect
-	_queue_hover_redraw()
-
-
-func clear_crop_preview() -> void:
-	if not _crop_preview:
-		return
-	_crop_preview = false
-	_queue_hover_redraw()
-
-
-## Test seam for the reference-image crop preview.
-func has_crop_preview() -> bool:
-	return _crop_preview
 
 
 ## The one edge whose bezier handle(s) should be drawn/grabbable right now (-1 for none). Set by
@@ -1853,14 +1672,14 @@ func _handle_button(mb: InputEventMouseButton) -> void:
 		accept_event()
 		return
 	if mb.button_index == MOUSE_BUTTON_WHEEL_UP and mb.pressed:
-		if has_shape_preview() or has_dup_scale_preview() or has_line_preview():
+		if previews.has_shape() or previews.has_dup_scale() or previews.has_line():
 			pointer_scrolled.emit(1)  # Alt+scroll fine-step is polled inside the tool itself
 		else:
 			zoom_at(mb.position, WHEEL_ZOOM_STEP)
 		accept_event()
 		return
 	if mb.button_index == MOUSE_BUTTON_WHEEL_DOWN and mb.pressed:
-		if has_shape_preview() or has_dup_scale_preview() or has_line_preview():
+		if previews.has_shape() or previews.has_dup_scale() or previews.has_line():
 			pointer_scrolled.emit(-1)  # Alt+scroll fine-step is polled inside the tool itself
 		else:
 			zoom_at(mb.position, 1.0 / WHEEL_ZOOM_STEP)
@@ -2324,7 +2143,7 @@ func _draw_reference_handles() -> void:
 ## sub-region of the texture (via its UV) at full opacity inside an outlined rect, so it reads as a
 ## live "here's what would remain" preview.
 func _draw_crop_preview() -> void:
-	if not _crop_preview:
+	if not previews.crop_on:
 		return
 	var ref := _doc.reference
 	if ref.is_empty() or ref.texture == null:
@@ -2332,10 +2151,10 @@ func _draw_crop_preview() -> void:
 	var unit := _cam.base_cell_px * _cam.zoom
 	var full_r := Rect2(_cam.pan + ref.rect.position * unit, ref.rect.size * unit)
 	_ci.draw_rect(full_r, Color(0.0, 0.0, 0.0, 0.55), true)
-	var crop_r := Rect2(_cam.pan + _crop_rect.position * unit, _crop_rect.size * unit)
+	var crop_r := Rect2(_cam.pan + previews.crop_rect.position * unit, previews.crop_rect.size * unit)
 	if ref.rect.size.x > 0.0 and ref.rect.size.y > 0.0:
-		var frac_pos := (_crop_rect.position - ref.rect.position) / ref.rect.size
-		var frac_size := _crop_rect.size / ref.rect.size
+		var frac_pos := (previews.crop_rect.position - ref.rect.position) / ref.rect.size
+		var frac_size := previews.crop_rect.size / ref.rect.size
 		var tex_size := Vector2(ref.texture.get_size())
 		var src := Rect2(frac_pos * tex_size, frac_size * tex_size)
 		_ci.draw_texture_rect_region(ref.texture, crop_r, src, Color(1.0, 1.0, 1.0, ref.opacity))
@@ -3380,9 +3199,9 @@ func _gradient_handle_approach_alpha(handle_screen: Vector2) -> float:
 ## A hollow ghost handle with a "+" at the cell where a press would drop a new vertex — shown while
 ## hovering an edge in Vertex mode, so the insert point is previewed before committing.
 func _draw_insert_preview() -> void:
-	if not _insert_preview:
+	if not previews.insert_on:
 		return
-	var p := _world_screen(_insert_pos)
+	var p := _world_screen(previews.insert_pos)
 	var r := VERTEX_RADIUS_SELECTED + 1.0
 	_ci.draw_circle(p, r + 3.0, ThemeProvider.COLOR_VERTEX_HOVER_GLOW)
 	_ci.draw_arc(p, r, 0.0, TAU, 28, ThemeProvider.COLOR_VERTEX_HOVER, 2.0)
@@ -3393,33 +3212,33 @@ func _draw_insert_preview() -> void:
 
 ## A faint-filled, accent-outlined ghost of the shape the Add tool will drop, with corner dots that
 ## echo the vertex handles to come — shown following the cursor while the Add tool is active. When
-## `_shape_sampled_pts` is set (Circle), the fill/outline trace those sampled bezier arcs instead of
+## `previews.shape_sampled_pts` is set (Circle), the fill/outline trace those sampled bezier arcs instead of
 ## the straight corner polygon, while the corner dots keep marking the real future vertex positions.
 func _draw_shape_preview() -> void:
-	if not _shape_preview or _shape_corners.size() < 3:
+	if not previews.shape_on or previews.shape_corners.size() < 3:
 		return
 	var pts := PackedVector2Array()
-	if not _shape_sampled_pts.is_empty():
-		for p in _shape_sampled_pts:
+	if not previews.shape_sampled_pts.is_empty():
+		for p in previews.shape_sampled_pts:
 			pts.append(_world_screen(p))
 	else:
-		for c in _shape_corners:
+		for c in previews.shape_corners:
 			pts.append(_cell_screen(c))
 	_ci.draw_colored_polygon(pts, ThemeProvider.COLOR_SHAPE_PREVIEW_FILL)
 	var loop := pts.duplicate()
 	loop.append(pts[0])
 	_ci.draw_polyline(loop, ThemeProvider.COLOR_SHAPE_PREVIEW_LINE, 1.5)
-	for c in _shape_corners:
+	for c in previews.shape_corners:
 		_ci.draw_circle(_cell_screen(c), 2.5, ThemeProvider.COLOR_SHAPE_PREVIEW_LINE)
 
 
 ## A faint-filled, accent-outlined ghost of the loop a click would fill in Face mode — shown while
 ## hovering empty space enclosed by edges, so the fill region is previewed before committing.
 func _draw_fill_preview() -> void:
-	if not _fill_preview or _fill_loop.size() < 3:
+	if not previews.fill_on or previews.fill_loop.size() < 3:
 		return
 	var pts := PackedVector2Array()
-	for c in _fill_loop:
+	for c in previews.fill_loop:
 		pts.append(_world_screen(c))
 	_ci.draw_colored_polygon(pts, ThemeProvider.COLOR_SHAPE_PREVIEW_FILL)
 	var loop := pts.duplicate()
@@ -3433,9 +3252,9 @@ func _draw_fill_preview() -> void:
 ## `_draw_line_outline` uses) since this is one single live-dragged object, not a redraw sweep over
 ## every Line in the document -- the same tradeoff `_draw_shape_preview`'s own ghost already makes.
 func _draw_line_preview() -> void:
-	if not _line_preview or _line_pts.size() < 2:
+	if not previews.line_on or previews.line_pts.size() < 2:
 		return
-	var res := FaceOutline.resolve_open(_line_pts, _line_preview_width, _line_preview_join, _line_preview_cap)
+	var res := FaceOutline.resolve_open(previews.line_pts, previews.line_width, previews.line_join, previews.line_cap)
 	var outers: Array = res["outers"]
 	var hole_lists: Array = res["holes"]
 	for i in outers.size():
@@ -3457,10 +3276,10 @@ func _draw_line_preview() -> void:
 ## preview here which stays on integer cells. Outline color flips Uniform vs. Inset so the active
 ## scale mode (right-click to toggle) is visible without extra UI.
 func _draw_dup_scale_preview() -> void:
-	if not _dup_scale_preview:
+	if not previews.dup_on:
 		return
-	var line_color := ThemeProvider.COLOR_DUP_SCALE_INSET if _dup_scale_mode == ScaleOps.ScaleMode.INSET else ThemeProvider.COLOR_SHAPE_PREVIEW_LINE
-	for face_pts in _dup_scale_faces:
+	var line_color := ThemeProvider.COLOR_DUP_SCALE_INSET if previews.dup_mode == ScaleOps.ScaleMode.INSET else ThemeProvider.COLOR_SHAPE_PREVIEW_LINE
+	for face_pts in previews.dup_faces:
 		if face_pts.size() < 3:
 			continue
 		var screen_pts := PackedVector2Array()
@@ -3470,7 +3289,7 @@ func _draw_dup_scale_preview() -> void:
 		var closed := screen_pts.duplicate()
 		closed.append(screen_pts[0])
 		_ci.draw_polyline(closed, line_color, 1.5)
-	for edge_pts in _dup_scale_edges:
+	for edge_pts in previews.dup_edges:
 		if edge_pts.size() < 2:
 			continue
 		var screen_line := PackedVector2Array()
