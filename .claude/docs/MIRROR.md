@@ -39,7 +39,7 @@ Refusals are checked before `begin_change()`, so a refusal pushes no undo step:
 - zero width (Left/Right) or zero height (Top/Bottom);
 - nothing strictly on the keep side.
 
-## What happens to each part (`_Mirror.run`)
+## What happens to each part (`MirrorBuild.run`, `features/mirror_build.gd`)
 
 Every vertex is KEEP, REPLACE or ON_AXIS (within `EPS` = 0.005, `COINCIDENT_EPS`). Each face loop
 and Line chain is then planned on its untouched geometry:
