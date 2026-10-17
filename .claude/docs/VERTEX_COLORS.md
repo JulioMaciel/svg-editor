@@ -135,13 +135,13 @@ new color math happens offline at bake time, same as gradients and patterns alre
 `ui/canvas_view.gd`: `_face_vertex_colors(f) -> PackedColorArray` (empty = inactive) mirrors the
 bake-side "any painted corner, `f.fill` fallback for the rest" logic. `_draw_vertex_color_fill`
 draws the face's bbox-rasterized `VertexColorBaker` output via `draw_colored_polygon` +
-`_bbox_uvs`, same call shape RADIAL gradient and the linked-texture-composite branch already use.
+`FaceFillMesh.bbox_uvs`, same call shape RADIAL gradient and the linked-texture-composite branch already use.
 
 **This wasn't the first implementation, and it took two fixes to get right.** v1 (2026-08-19)
 triangulated the already-boundary-sampled `pts` (screen space — same points a curved face's bowed
 boundary already produced) directly and submitted one `canvas_item_add_triangle_array` call, each
 point's color evaluated from the shared `VertexColorField` sampler — the same GPU-per-vertex-color
-technique `_append_gradient_triangles` uses for LINEAR gradient. That technique only produces
+technique `FaceFillMesh.append_gradient` uses for LINEAR gradient. That technique only produces
 correct results when the color function is affine/linear across the whole fill region, so *any*
 triangulation of it samples correctly regardless of which diagonals get picked.
 
@@ -202,7 +202,7 @@ smooth scroll-wheel zoom gesture. Fixed by making `VertexColorBaker` compute its
 internally, from the same dense world-space boundary corners the bake already needs on a cache
 miss (`_bbox_of(corners)`) — `get_texture` no longer takes a `world_bbox` param at all. A new
 `get_bbox(face_id)` reads back the cached bbox right after a `get_texture` call, for the caller's
-own UV-mapping math (`_bbox_uvs`, unchanged).
+own UV-mapping math (`FaceFillMesh.bbox_uvs`, unchanged).
 
 ### Fix (7) — the actual root cause: baking in WORLD space at all, not just which trigger reported it
 
@@ -216,7 +216,7 @@ coordinate bake on every single drag frame, same as an actual reshape would.
 This is where checking how the closest SIBLING feature actually works would have caught the design
 flaw up front: `GradientBaker` never rebakes when a gradient-filled shape moves, because it doesn't
 bake position at all — it bakes a position-INDEPENDENT pattern (a plain 0..1 `GradientTexture2D`
-ramp) once, and positions it via cheap per-vertex UV math at DRAW time (`CanvasView._gradient_uvs`,
+ramp) once, and positions it via cheap per-vertex UV math at DRAW time (`FaceFillMesh.gradient_uvs`,
 `fg.uv_for(...)`). `VertexColorBaker` baked the opposite way: literal world coordinates baked
 directly into the pixels, so the bake and the shape's absolute position were never actually
 separable — every earlier fix in this file patched a symptom of that coupling without removing it.
@@ -256,7 +256,7 @@ The TINT half is baked/keyed in the same translation-invariant LOCAL frame `Vert
 vertex_color_baker_test.gd`'s `test_key_is_unchanged_by_translating_the_whole_face` is the direct
 regression test). The PATTERN half deliberately does NOT get that same treatment: a linked
 texture's tiling is anchored to the world grid (`ShaderCodegen`'s `pixel_uv / tiling` convention,
-same as the plain flat-tint case's `CanvasView._face_uvs`), so its correct phase genuinely depends
+same as the plain flat-tint case's `FaceFillMesh.face_uvs`), so its correct phase genuinely depends
 on the shape's absolute position. **Accepted tradeoff**: this composite's pattern phase is
 effectively frozen to wherever the shape was at its last actual bake (a genuine reshape/recolor/
 re-link, not a plain move) rather than staying perfectly world-anchored during a drag — a minor,
@@ -313,7 +313,7 @@ visibly different pattern scale between the editor canvas and the exported game 
 Root cause: both `TexturedVertexColorBaker.get_texture` and `TexturedGradientBaker.get_texture`
 computed `pat_uv := world / tiling`, with `world` in **grid-cell** units. But `recipe.tiling` is
 defined in real **pixels** — `ShaderCodegen.library_shader`'s actual runtime convention is
-`(pixel_uv * pattern_scale) / tiling`, and `CanvasView._face_uvs` (the plain flat-tint pattern path,
+`(pixel_uv * pattern_scale) / tiling`, and `FaceFillMesh.face_uvs` (the plain flat-tint pattern path,
 which never showed this bug) already does the grid-cell→pixel conversion: `(_screen_to_world(p) *
 px_per_cell) / tiling`. Both composite bakers were missing that `* px_per_cell` factor entirely,
 making the pattern repeat `px_per_cell` times less often than it should — each tile stretched

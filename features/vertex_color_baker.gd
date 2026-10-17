@@ -16,7 +16,7 @@ extends RefCounted
 ## dense-boundary-resample-plus-128x128-mean-value-coordinate-bake on every single drag frame. That's
 ## not how the closest sibling feature does it: `GradientBaker` bakes a POSITION-INDEPENDENT pattern
 ## once (a plain 0..1 ramp) and positions it via cheap per-vertex UV math at draw time
-## (`CanvasView._gradient_uvs`) -- moving a gradient-filled shape never touches `GradientBaker` at
+## (`FaceFillMesh.gradient_uvs`) -- moving a gradient-filled shape never touches `GradientBaker` at
 ## all. This class now follows that same shape: `_key`/the actual bake both work in a LOCAL frame
 ## (every position relative to `f.loop[0]`'s own current position, the "origin"), so a rigid
 ## translation -- every vertex shifting by the same delta, exactly what Shape/Face-mode drag does --

@@ -95,8 +95,8 @@ each texel's wrapped pattern sample by the gradient's color at that same world p
 callable already uses) — straight (non-premultiplied) alpha, since it feeds an ordinary
 `draw_colored_polygon` call. Cached by content hash (recipe id + gradient JSON + bbox), same
 lazily-queued polling-cache shape `TextureBaker`/`GradientBaker` use. `CanvasView._draw_face_fill`
-draws the composite with plain bbox-relative 0..1 UVs (`_bbox_uvs`) instead of the tiled pattern UVs
-`_face_uvs` uses, since tiling is already baked into the composite image.
+draws the composite with plain bbox-relative 0..1 UVs (`FaceFillMesh.bbox_uvs`) instead of the tiled pattern UVs
+`FaceFillMesh.face_uvs` uses, since tiling is already baked into the composite image.
 
 **Atlas Export baking**: additive branch in `features/polygon_sdf.gd`'s `bake_color` — when a
 pixel's face has BOTH a valid `paint[idx]` gradient sampler AND a `pattern_images[idx]` (now
@@ -130,7 +130,7 @@ closed **specifically for hand-painted-texture faces** by two new optional trail
 the existing `nearest_polygon_index` picks the winning face, a non-null `pattern_images[idx]` gets
 nearest-sampled at `p / pattern_uv_scale[idx]` (wrapped into 0..1) instead of using the flat color —
 the same kind of hard, unblended per-texel pick `bake_color` already does for *which face* wins, one
-layer deeper. `pattern_uv_scale = recipe.tiling / doc.px_per_cell`, matching `CanvasView._face_uvs`'s
+layer deeper. `pattern_uv_scale = recipe.tiling / doc.px_per_cell`, matching `FaceFillMesh.face_uvs`'s
 own UV formula exactly, so the shipped atlas tiles at the same density the editor preview shows.
 A gradient-tinted face with a linked texture composites for real (see "Gradient tint over a linked
 texture" above, 2026-08-18) — *marker-matched* texture-recipe fills (the implicit, unlinked path)

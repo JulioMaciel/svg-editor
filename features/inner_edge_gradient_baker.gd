@@ -8,7 +8,7 @@ extends RefCounted
 ## GradientTexture2D can't express a custom polygon-relative metric at all. Instead this rasterizes
 ## a small Image covering the face's own world-space bounding box, sampling FaceGradient.axis_t
 ## per texel — the same "bake a CPU Image, cache by content key, draw as a textured polygon via
-## CanvasView._bbox_uvs" pattern features/textured_gradient_baker.gd already uses for its own
+## FaceFillMesh.bbox_uvs" pattern features/textured_gradient_baker.gd already uses for its own
 ## pattern+gradient composite.
 
 const MIN_SIZE := 64

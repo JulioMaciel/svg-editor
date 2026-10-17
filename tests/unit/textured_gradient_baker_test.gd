@@ -15,7 +15,7 @@ extends "res://tests/framework/node_test_case.gd"
 ##
 ## 2026-08-20 (10): `get_texture`/`_key` gained a `px_per_cell` param -- `pat_uv` must convert
 ## `world_bbox`'s grid-cell units to real pixels before dividing by `recipe.tiling` (which is
-## defined in pixels), same conversion `CanvasView._face_uvs` already does. See this class's own
+## defined in pixels), same conversion `FaceFillMesh.face_uvs` already does. See this class's own
 ## header comment for the full bug.
 ##
 ## `get_texture`/`_key` also gained a `polygon` param alongside INNER_EDGE's addition to

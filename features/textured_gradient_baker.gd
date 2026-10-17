@@ -34,7 +34,7 @@ extends RefCounted
 ## actually appear, it was visibly stretched into big smooth blobs in the editor vs. the correctly-
 ## scaled compact pattern the exported game asset shows). `pat_uv` was `world / tiling`, with
 ## `world` in GRID-CELL units -- but `tiling` is defined in real PIXELS (`ShaderCodegen`'s
-## `pixel_uv / tiling` convention, same one `CanvasView._face_uvs` already converts for:
+## `pixel_uv / tiling` convention, same one `FaceFillMesh.face_uvs` already converts for:
 ## `(world * px_per_cell) / tiling`). `get_texture` gained a `px_per_cell` param as a result (this
 ## class has no `AssetDocument` reference of its own, unlike the vertex-color sibling).
 ## `PolygonSdf.bake_color`'s own export composite branch never had this bug -- its `p` is already in

@@ -12,7 +12,7 @@ extends RefCounted
 ## uses (2026-08-19 (8), same reasoning as that class's own (7) fix) -- moving this combo's shape
 ## must not force a rebake either. The PATTERN half is intentionally NOT given that same treatment:
 ## a linked texture's tiling is anchored to the world grid (`ShaderCodegen`'s `pixel_uv / tiling`
-## convention, same as the plain flat-tint pattern case's `CanvasView._face_uvs`), so its correct
+## convention, same as the plain flat-tint pattern case's `FaceFillMesh.face_uvs`), so its correct
 ## phase genuinely does depend on the shape's absolute position. Accepted tradeoff: this composite's
 ## PATTERN phase is effectively frozen to wherever the shape was at its last actual bake (a genuine
 ## reshape/recolor/re-link, not a plain move) rather than staying perfectly world-anchored during a
@@ -40,7 +40,7 @@ extends RefCounted
 ## into big blobs in the editor vs. the correctly-scaled, compact dots the exported game asset
 ## shows for the same recipe. `pat_uv` was computed as `world / tiling`, with `world` in GRID-CELL
 ## units -- but `tiling` is defined in real PIXELS (`ShaderCodegen`'s `pixel_uv / tiling`
-## convention, same one `CanvasView._face_uvs` already converts for: `(world * px_per_cell) /
+## convention, same one `FaceFillMesh.face_uvs` already converts for: `(world * px_per_cell) /
 ## tiling`). Missing that conversion made the pattern repeat `px_per_cell` times less often than it
 ## should, i.e. each tile stretched `px_per_cell`x too large. `PolygonSdf.bake_color`'s own export
 ## composite branch never had this bug -- its `p` is already in real pixel coordinates by

@@ -3080,18 +3080,18 @@ func _draw_face_fill(f: FaceData, pts: PackedVector2Array, fid: int, dim: float 
 				var bbox := PolyMath.bounds(poly)
 				var ctex := _textured_gradient_baker.get_texture(fid, linked, f.gradient, bbox, poly, float(_doc.px_per_cell))
 				if ctex != null:
-					_draw_face_polygon(fid, pts, Color(1.0, 1.0, 1.0, dim), _bbox_uvs(pts, bbox), ctex)
+					_draw_face_polygon(fid, pts, Color(1.0, 1.0, 1.0, dim), FaceFillMesh.bbox_uvs(pts, bbox), ctex)
 					return
 			elif not vcolors.is_empty():
 				var vctex := _textured_vertex_color_baker.get_texture(fid, _doc, f, linked)
 				if vctex != null:
 					var vcbbox := _textured_vertex_color_baker.get_bbox(fid, _doc, f)
-					_draw_face_polygon(fid, pts, Color(1.0, 1.0, 1.0, dim), _bbox_uvs(pts, vcbbox), vctex)
+					_draw_face_polygon(fid, pts, Color(1.0, 1.0, 1.0, dim), FaceFillMesh.bbox_uvs(pts, vcbbox), vctex)
 					return
 			else:
 				var ltex := _texture_baker.get_texture(linked, f.fill)
 				if ltex != null:
-					_draw_face_polygon(fid, pts, Color(1.0, 1.0, 1.0, dim), _face_uvs(pts, linked), ltex)
+					_draw_face_polygon(fid, pts, Color(1.0, 1.0, 1.0, dim), FaceFillMesh.face_uvs(pts, linked, float(_doc.px_per_cell)), ltex)
 					return
 		_draw_face_tint_fallback(f, pts, fid, dim)
 		return
@@ -3103,10 +3103,10 @@ func _draw_face_fill(f: FaceData, pts: PackedVector2Array, fid: int, dim: float 
 			var ibbox := PolyMath.bounds(ipoly)
 			var itex := _inner_edge_gradient_baker.get_texture(fid, f.gradient, ibbox, ipoly, float(_doc.px_per_cell))
 			if itex != null:
-				_draw_face_polygon(fid, pts, Color(1.0, 1.0, 1.0, dim), _bbox_uvs(pts, ibbox), itex)
+				_draw_face_polygon(fid, pts, Color(1.0, 1.0, 1.0, dim), FaceFillMesh.bbox_uvs(pts, ibbox), itex)
 		else:
 			var gtex := _gradient_baker.get_texture(fid, f.gradient)
-			_draw_face_polygon(fid, pts, Color(1.0, 1.0, 1.0, dim), _gradient_uvs(pts, f.gradient), gtex)
+			_draw_face_polygon(fid, pts, Color(1.0, 1.0, 1.0, dim), FaceFillMesh.gradient_uvs(pts, f.gradient), gtex)
 		return
 	if not vcolors.is_empty():
 		_draw_vertex_color_fill(pts, f, fid, dim)
@@ -3119,7 +3119,7 @@ func _draw_face_fill(f: FaceData, pts: PackedVector2Array, fid: int, dim: float 
 	if tex == null:
 		_draw_face_polygon(fid, pts, Color(f.fill.r, f.fill.g, f.fill.b, f.fill.a * dim))
 		return
-	_draw_face_polygon(fid, pts, Color(1.0, 1.0, 1.0, dim), _face_uvs(pts, recipe), tex)
+	_draw_face_polygon(fid, pts, Color(1.0, 1.0, 1.0, dim), FaceFillMesh.face_uvs(pts, recipe, float(_doc.px_per_cell)), tex)
 
 
 ## Fallback while a linked-texture bake is still in flight (or its recipe id no longer resolves):
@@ -3135,10 +3135,10 @@ func _draw_face_tint_fallback(f: FaceData, pts: PackedVector2Array, fid: int, di
 			var ibbox := PolyMath.bounds(ipoly)
 			var itex := _inner_edge_gradient_baker.get_texture(fid, f.gradient, ibbox, ipoly, float(_doc.px_per_cell))
 			if itex != null:
-				_draw_face_polygon(fid, pts, Color(1.0, 1.0, 1.0, dim), _bbox_uvs(pts, ibbox), itex)
+				_draw_face_polygon(fid, pts, Color(1.0, 1.0, 1.0, dim), FaceFillMesh.bbox_uvs(pts, ibbox), itex)
 		else:
 			var gtex := _gradient_baker.get_texture(fid, f.gradient)
-			_draw_face_polygon(fid, pts, Color(1.0, 1.0, 1.0, dim), _gradient_uvs(pts, f.gradient), gtex)
+			_draw_face_polygon(fid, pts, Color(1.0, 1.0, 1.0, dim), FaceFillMesh.gradient_uvs(pts, f.gradient), gtex)
 		return
 	var vcolors := _face_vertex_colors(f)
 	if not vcolors.is_empty():
@@ -3177,7 +3177,7 @@ func _draw_vertex_color_fill(pts: PackedVector2Array, f: FaceData, fid: int, dim
 		_draw_face_polygon(fid, pts, Color(f.fill.r, f.fill.g, f.fill.b, f.fill.a * dim))
 		return
 	var bbox := _vertex_color_baker.get_bbox(fid, _doc, f)
-	_draw_face_polygon(fid, pts, Color(1.0, 1.0, 1.0, dim), _bbox_uvs(pts, bbox), tex)
+	_draw_face_polygon(fid, pts, Color(1.0, 1.0, 1.0, dim), FaceFillMesh.bbox_uvs(pts, bbox), tex)
 
 
 ## Face `f`'s boundary as the raster bakes see it (INNER_EDGE gradient, textured gradient): the
@@ -3215,22 +3215,16 @@ func _draw_linear_gradient_fill(pts: PackedVector2Array, fg: FaceGradient, dim: 
 	var colors := PackedColorArray()
 	var indices := PackedInt32Array()
 	if tris.is_empty():
-		_append_linear_regions(verts, colors, indices, fg.clip_linear_regions(pts), fg, gradient, dim)
+		FaceFillMesh.append_linear_regions(verts, colors, indices, fg.clip_linear_regions(pts), fg, gradient, dim)
 	else:
 		# A holed face (its `pts` are bridged, HOLES.md): clip each cached triangle, so the hole stays cut out.
 		for k in range(0, tris.size() - 2, 3):
 			var tri := PackedVector2Array([pts[tris[k]], pts[tris[k + 1]], pts[tris[k + 2]]])
-			_append_linear_regions(verts, colors, indices, fg.clip_linear_regions(tri), fg, gradient, dim)
+			FaceFillMesh.append_linear_regions(verts, colors, indices, fg.clip_linear_regions(tri), fg, gradient, dim)
 	if indices.is_empty():
 		return
 	RenderingServer.canvas_item_add_triangle_array(_ci.get_canvas_item(), indices, verts, colors)
 
-
-func _append_linear_regions(verts: PackedVector2Array, colors: PackedColorArray, indices: PackedInt32Array,
-		regions: Dictionary, fg: FaceGradient, gradient: Gradient, dim: float) -> void:
-	_append_flat_triangles(verts, colors, indices, regions["before"], fg.stops[0].color, dim)
-	_append_gradient_triangles(verts, colors, indices, regions["band"], fg, gradient, dim)
-	_append_flat_triangles(verts, colors, indices, regions["after"], fg.stops[fg.stops.size() - 1].color, dim)
 
 
 ## The cached triangles a holed face's linear gradient is clipped through; empty (clip the ring itself) otherwise.
@@ -3238,75 +3232,9 @@ func _holed_tris(f: FaceData, fid: int, pts: PackedVector2Array) -> PackedInt32A
 	return _face_indices(fid, pts) if f.has_holes() else PackedInt32Array()
 
 
-## Triangulates `region` (world space) and appends its triangles to the shared `verts`/`colors`/
-## `indices` batch, every vertex the same flat `color` (dim-multiplied alpha).
-func _append_flat_triangles(verts: PackedVector2Array, colors: PackedColorArray, indices: PackedInt32Array,
-		region: PackedVector2Array, color: Color, dim: float) -> void:
-	if region.size() < 3:
-		return
-	var tris := Geometry2D.triangulate_polygon(region)
-	if tris.is_empty():
-		return
-	var base := verts.size()
-	var c := Color(color.r, color.g, color.b, color.a * dim)
-	verts.append_array(region)
-	for p in region:
-		colors.append(c)
-	for idx in tris:
-		indices.append(base + idx)
 
 
-## Same as `_append_flat_triangles`, but each vertex gets its own color from `gradient.sample
-## (fg.axis_t(world_point))` instead of one flat color -- `region` (the clipped "band") is already
-## provably within [0,1] along the axis, so this per-vertex color is exact and the GPU's own
-## per-pixel interpolation across it is safe (a true affine ramp, not a clamped one).
-func _append_gradient_triangles(verts: PackedVector2Array, colors: PackedColorArray, indices: PackedInt32Array,
-		region: PackedVector2Array, fg: FaceGradient, gradient: Gradient, dim: float) -> void:
-	if region.size() < 3:
-		return
-	var tris := Geometry2D.triangulate_polygon(region)
-	if tris.is_empty():
-		return
-	var base := verts.size()
-	verts.append_array(region)
-	for p in region:
-		var c := gradient.sample(fg.axis_t(p))
-		colors.append(Color(c.r, c.g, c.b, c.a * dim))
-	for idx in tris:
-		indices.append(base + idx)
 
-
-## UV per (world-space) boundary point, in source-pixel units divided by the recipe's tiling period
-## — matches ShaderCodegen.library_shader's `pixel_uv / tiling` convention so the editor preview and
-## the game render the pattern at the same scale regardless of pan/zoom.
-func _face_uvs(pts: PackedVector2Array, recipe: TextureRecipe) -> PackedVector2Array:
-	var uvs := PackedVector2Array()
-	var px_per_cell := float(_doc.px_per_cell)
-	var tiling := maxf(recipe.tiling, 0.0001)
-	for p in pts:
-		uvs.append((p * px_per_cell) / tiling)
-	return uvs
-
-
-## UV per (world-space) boundary point for a gradient fill — each point projected through the
-## gradient's own axis/center-radius math.
-func _gradient_uvs(pts: PackedVector2Array, fg: FaceGradient) -> PackedVector2Array:
-	var uvs := PackedVector2Array()
-	for p in pts:
-		uvs.append(fg.uv_for(p))
-	return uvs
-
-
-## Plain 0..1 UV across `bbox` for world-space `pts` -- used for a TexturedGradientBaker composite,
-## since tiling/gradient are already baked into that image at its own resolution; no need for
-## _face_uvs' tiled-pattern math on top.
-func _bbox_uvs(pts: PackedVector2Array, bbox: Rect2) -> PackedVector2Array:
-	var uvs := PackedVector2Array()
-	var sx := 1.0 / bbox.size.x if bbox.size.x > 0.0 else 0.0
-	var sy := 1.0 / bbox.size.y if bbox.size.y > 0.0 else 0.0
-	for p in pts:
-		uvs.append(Vector2((p.x - bbox.position.x) * sx, (p.y - bbox.position.y) * sy))
-	return uvs
 
 
 ## An edge has no visible outline of its own -- every visible outline comes from a face's own fill or outline, or a
@@ -4339,7 +4267,7 @@ func _draw_svg_polygon(cached: Dictionary, i: int, pts: PackedVector2Array, colo
 			var gtex := _gradient_baker.get_texture(node.id, fg)
 			if gtex != null:
 				_draw_indexed_polygon((cached["idx"] as Array)[i], pts,
-					Color(1.0, 1.0, 1.0, color.a), _gradient_uvs(pts, fg), gtex)
+					Color(1.0, 1.0, 1.0, color.a), FaceFillMesh.gradient_uvs(pts, fg), gtex)
 				return
 	_draw_indexed_polygon((cached["idx"] as Array)[i], pts, color)
 
