@@ -1220,7 +1220,7 @@ func test_alt_click_in_face_mode_does_not_fill_the_loop() -> void:
 
 
 ## Curve mode, plain click (no Alt) on a still-straight edge whose one neighbor is already curved:
-## auto-bends it to match that neighbor (TopologyOps.auto_fit_curve_from_neighbors) as a side effect
+## auto-bends it to match that neighbor (CurveEdgeOps.auto_fit_curve_from_neighbors) as a side effect
 ## of the ordinary select gesture, one undo step.
 func test_plain_click_auto_fits_curve_from_one_curved_neighbor() -> void:
 	var s := _setup()

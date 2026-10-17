@@ -226,9 +226,9 @@ func _press(cell: Vector2i, additive: bool, alt_held: bool) -> void:
 	# in Curve mode would push a wasted undo snapshot, breaking the "click alone costs no undo step"
 	# contract the handle-drag path (below) also relies on.
 	if mode == Mode.CURVE and kind == SelectionModel.Kind.EDGE \
-			and TopologyOps.has_curved_neighbor(ctx.doc, id):
+			and CurveEdgeOps.has_curved_neighbor(ctx.doc, id):
 		ctx.begin_change()
-		TopologyOps.auto_fit_curve_from_neighbors(ctx.doc, id)
+		CurveEdgeOps.auto_fit_curve_from_neighbors(ctx.doc, id)
 		ctx.end_change()
 		DebugLog.line("[edit] auto-fit e%d" % id)
 
@@ -860,17 +860,17 @@ func mirror_curve_to_other_end() -> void:
 	if sel.is_empty():
 		return
 	# Read-only pre-check before begin_change, which snapshots unconditionally.
-	if not TopologyOps.any_edge_of_kind(ctx.doc, sel, EdgeData.CurveKind.CUBIC):
+	if not CurveEdgeOps.any_edge_of_kind(ctx.doc, sel, EdgeData.CurveKind.CUBIC):
 		return
 	var from_slot := last_bend_slot_for(sel)
 	ctx.begin_change()
-	var changed := TopologyOps.mirror_edge_curve_slots(ctx.doc, sel, from_slot)
+	var changed := CurveEdgeOps.mirror_edge_curve_slots(ctx.doc, sel, from_slot)
 	ctx.end_change()
 	DebugLog.line("[edit] mirror-curve slot=%d edges=%d" % [from_slot, changed])
 
 
 ## Curve mode: advances every selected edge's curve kind STRAIGHT -> QUAD -> CUBIC -> STRAIGHT (one
-## undo step), converting control points as it goes (TopologyOps.set_edges_curve_kind) so the curves
+## undo step), converting control points as it goes (CurveEdgeOps.set_edges_curve_kind) so the curves
 ## don't jump. A mixed selection restarts the cycle at STRAIGHT, which is the one kind that
 ## unambiguously means the same thing for every edge in it. No-op outside Curve mode, with nothing
 ## selected, or when the target kind changes nothing.
@@ -880,15 +880,15 @@ func cycle_curve_kind() -> void:
 	var sel := ctx.selection.of_kind(SelectionModel.Kind.EDGE)
 	if sel.is_empty():
 		return
-	var common := TopologyOps.common_curve_kind(ctx.doc, sel)
+	var common := CurveEdgeOps.common_curve_kind(ctx.doc, sel)
 	var next := EdgeData.CurveKind.STRAIGHT if common == -1 else (common + 1) % 3
 	# Read-only pre-check before begin_change, which snapshots unconditionally (no diff-after check
 	# exists) -- same reason has_curved_neighbor gates the plain-click auto-fit path. Only bites
 	# when every selected id is dangling, since `next` differs from `common` by construction.
-	if not TopologyOps.any_edge_of_other_kind(ctx.doc, sel, next):
+	if not CurveEdgeOps.any_edge_of_other_kind(ctx.doc, sel, next):
 		return
 	ctx.begin_change()
-	var changed := TopologyOps.set_edges_curve_kind(ctx.doc, sel, next)
+	var changed := CurveEdgeOps.set_edges_curve_kind(ctx.doc, sel, next)
 	ctx.end_change()
 	DebugLog.line("[edit] kind=%s edges=%d" % [DebugLog.enum_name(EdgeData.CurveKind.keys(), next), changed])
 
@@ -915,7 +915,7 @@ func cycle_curve_kind_at_cursor() -> bool:
 	var next := (e.curve + 1) % 3
 	var ids: Array[int] = [eid]
 	ctx.begin_change()
-	TopologyOps.set_edges_curve_kind(ctx.doc, ids, next)
+	CurveEdgeOps.set_edges_curve_kind(ctx.doc, ids, next)
 	ctx.end_change()
 	DebugLog.line("[edit] kind=%s e%d" % [DebugLog.enum_name(EdgeData.CurveKind.keys(), next), eid])
 	return true

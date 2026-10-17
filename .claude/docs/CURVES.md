@@ -116,7 +116,7 @@ selected. Re-synced on selection change, model change, and mode switch.
 
 `EditTool.mirror_curve_to_other_end()` makes each selected CUBIC edge symmetric about its own
 middle, by copying the **last-dragged** handle's bow onto the opposite endpoint reflected
-(`EdgeData.mirror_slot` → `TopologyOps.mirror_edge_curve_slots`). Only the component *along* the
+(`EdgeData.mirror_slot` → `CurveEdgeOps.mirror_edge_curve_slots`). Only the component *along* the
 chord is negated; the perpendicular one is copied as-is, so the result is a symmetric arc rather
 than the S-curve that reflecting both would give.
 
@@ -191,7 +191,7 @@ STRAIGHT edge is allowed and stamps STRAIGHT; a degenerate zero-length chord has
 refuses and paste skips that target.
 
 This pair **replaced the left toolbar's "Copy Curve" button** and its 4-direction
-`DirectionPickerPopup` entirely. That button's action (`TopologyOps.mirror_edge_curves` — copy each
+`DirectionPickerPopup` entirely. That button's action (`CurveEdgeOps.mirror_edge_curves` — copy each
 keep-side edge's curve onto its already-existing mirrored counterpart) survives only as the four
 `MIRROR_CURVE_*` shortcut actions, which ship unbound, so it is now keyboard-only and opt-in
 (`ShapeOpsController.mirror_edge_curves`, still gated on Edge/Curve mode + 2 selected
@@ -290,7 +290,7 @@ the edge body.
 3. **Ctrl+click** an already-curved edge's body — `_try_add_extra_handle` adds a force handle at
    the nearest slot and immediately drags it, one undo.
 4. **Plain click** a still-straight edge next to an already-bowed neighbour —
-   `TopologyOps.auto_fit_curve_from_neighbors` continues the bow with no extra input. One curved
+   `CurveEdgeOps.auto_fit_curve_from_neighbors` continues the bow with no extra input. One curved
    neighbour delegates to `continue_curve_to_neighbor` (→ QUAD); both endpoints curved → CUBIC with
    each slot fitted independently. Gated on the read-only `has_curved_neighbor` so a plain click
    that changes nothing costs no undo step.
@@ -357,7 +357,7 @@ extra. There is no per-handle hover state.
   `add_polygon_shape`'s optional `edge_curves` param. Capsule reuses those same four entries
   unchanged — a quarter-arc offset depends only on angle and radius, and offsets are
   translation-invariant.
-- **Mirror-curve shortcuts** (`TopologyOps.mirror_edge_curves`) mirror curves across a ≥2-edge
+- **Mirror-curve shortcuts** (`CurveEdgeOps.mirror_edge_curves`) mirror curves across a ≥2-edge
   selection in Edge or Curve mode, via the four `MIRROR_CURVE_*` actions. Keyboard-only and unbound
   by default since the toolbar's Copy Curve trigger + popup were removed — see "Copy / Paste Curve".
 - **A Line's chain edges are ordinary `EdgeData`** (`.claude/docs/LINES.md`) — ordinary boundary

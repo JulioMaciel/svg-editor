@@ -9,7 +9,7 @@ extends RefCounted
 ## `u` along its chord, `v` perpendicular, both normalized by chord length -- and rebuilt in the
 ## target's frame on paste. So the same bow lands on a longer, shorter, or differently-angled edge
 ## looking proportionally identical rather than comically over/undersized or pointing sideways
-## (same "scale by chord-length ratio" reasoning TopologyOps.continue_curve_to_neighbor already
+## (same "scale by chord-length ratio" reasoning CurveEdgeOps.continue_curve_to_neighbor already
 ## applies to its tangent).
 ##
 ## That frame is direction-sensitive on purpose: an edge stored back-to-front has a flipped `u` AND

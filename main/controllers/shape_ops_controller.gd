@@ -182,7 +182,7 @@ func mirror_edge_curves(dir: int) -> void:
 	if ids.size() < 2:
 		return
 	_ctx.begin_change()
-	var touched := TopologyOps.mirror_edge_curves(_ctx.doc, ids, dir)
+	var touched := CurveEdgeOps.mirror_edge_curves(_ctx.doc, ids, dir)
 	_ctx.end_change()
 	DebugLog.line("[mirror-curve] dir=%s edges=%d" % [DebugLog.enum_name(TopologyOps.MirrorShapeDir.keys(), dir), touched.size()])
 	DebugLog.verbose_line("[mirror-curve] in=%s out=%s" % [DebugLog.ids("e", ids), DebugLog.ids("e", touched)])

@@ -60,7 +60,7 @@ func is_curved() -> bool:
 ## collapsing one to its best single-control fit is the point of the conversion.
 ##
 ## Extra "force" handles are cleared on every conversion, same as
-## `TopologyOps.continue_curve_to_neighbor` and `subdivide` already do: an extra is stored as an
+## `CurveEdgeOps.continue_curve_to_neighbor` and `subdivide` already do: an extra is stored as an
 ## offset from its slot's anchor, and every conversion moves that anchor, so carrying them across
 ## would silently relocate each one.
 ##

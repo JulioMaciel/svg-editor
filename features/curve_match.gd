@@ -11,7 +11,7 @@ extends RefCounted
 ##
 ## The match is purely positional and orientation-agnostic (a coincident edge is normally stored
 ## a/b-reversed, since two adjacent shapes walk their shared border in opposite directions -- same
-## reason TopologyOps.mirror_edge_curves has to detect the swap). Control points are endpoint- or
+## reason CurveEdgeOps.mirror_edge_curves has to detect the swap). Control points are endpoint- or
 ## chord-midpoint-relative offsets (see EdgeData), and both edges share those anchor positions
 ## exactly, so a matched curve is reproduced by copying the offsets verbatim -- only CUBIC's two
 ## endpoint-anchored slots swap when the orientation is reversed. QUAD's lone slot is anchored at

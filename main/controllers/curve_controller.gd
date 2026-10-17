@@ -99,7 +99,7 @@ func sync_kind_panel() -> void:
 	if _curve_kind_panel == null or not _curve_kind_panel.visible:
 		return
 	var sel := _ctx.selection.of_kind(SelectionModel.Kind.EDGE)
-	var common := TopologyOps.common_curve_kind(_ctx.doc, sel)
+	var common := CurveEdgeOps.common_curve_kind(_ctx.doc, sel)
 	_curve_kind_panel.set_kind(_ctx.curve_default_kind if sel.is_empty() else common)
 	_curve_kind_panel.set_mirror_enabled(not sel.is_empty() and common == EdgeData.CurveKind.CUBIC)
 	_curve_kind_panel.set_match_state(_curve_match_count())
@@ -149,9 +149,9 @@ func _on_curve_kind_picked(kind: int) -> void:
 		Settings.set_int(SettingsKeys.SECTION_UI, SettingsKeys.UI_CURVE_DEFAULT_KIND, kind)
 	var sel := _ctx.selection.of_kind(SelectionModel.Kind.EDGE)
 	# Read-only pre-check before begin_change (which snapshots unconditionally): re-picking a kind costs no undo step.
-	if TopologyOps.any_edge_of_other_kind(_ctx.doc, sel, kind):
+	if CurveEdgeOps.any_edge_of_other_kind(_ctx.doc, sel, kind):
 		_ctx.begin_change()
-		var changed := TopologyOps.set_edges_curve_kind(_ctx.doc, sel, kind)
+		var changed := CurveEdgeOps.set_edges_curve_kind(_ctx.doc, sel, kind)
 		_ctx.end_change()
 		DebugLog.line("[curve] kind=%s edges=%d" % [DebugLog.enum_name(EdgeData.CurveKind.keys(), kind), changed])
 	sync_kind_panel()
