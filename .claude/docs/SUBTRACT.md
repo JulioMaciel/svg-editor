@@ -17,11 +17,6 @@ this codebase was internal and incidental (an outline band, an SVG clip path, a 
 weld). `SVG_ASSETS.md` even records "a true general-purpose boolean union … remains out of scope"
 for the SVG kind. This is a grid-model-only, cut-only (not union) op.
 
-**History**: shipped first as *Subtract Layers* (`LayerSubtract`, two `OptionButton` layer pickers,
-flat results). Layer granularity turned out to be the wrong unit — it forced a throwaway layer just
-to hold one cutter, and could not cut a single sibling out of a layer full of them — and flat
-results lost every bow. Both were replaced outright; there is no layer-vs-layer mode any more.
-
 ## What it is, and what it deliberately is not
 
 - **The cutter keeps its shape.** Only the other selected shapes are replaced. The cutter gains a
@@ -309,7 +304,7 @@ renderer's own criterion, never a separate geometric test that could disagree wi
 The canvas keeps a fallback anyway, for loops minted before this or by other features:
 `SvgFlatten.planarize` self-unions a ring that fails triangulation, then splits Clipper's
 not-strictly-simple output at repeated vertices and keyholes any holes (`RegionBool.classify` +
-`keyhole`), so every piece is fillable — see CLAUDE.md "Face polygons are tessellated and
+`keyhole`), so every piece is fillable — see `CANVAS_PERFORMANCE.md` "Face polygons are tessellated and
 triangulated once".
 
 ### Where the refit happens: in `plan()`, not `apply()`

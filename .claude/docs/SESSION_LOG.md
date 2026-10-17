@@ -1,6 +1,6 @@
 # Session log — `DebugLog`'s per-launch action trail for AI bug analysis
 
-Per-feature deep-dive doc (see `../../CLAUDE.md`'s "Knowledge base layout" — **read on demand**, only
+Per-feature deep-dive doc (see `../../CLAUDE.md`'s "Knowledge base" — **read on demand**, only
 when working on this feature or investigating a bug; `../../CLAUDE.md` itself keeps just a short
 pointer + a Gotchas bullet).
 

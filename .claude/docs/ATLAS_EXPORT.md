@@ -1,6 +1,6 @@
 # Atlas Export — the one game asset export path, shared SDF/color atlas pages
 
-Per-feature deep-dive doc (see `../../CLAUDE.md`'s "Knowledge base layout" — **read on demand**, only
+Per-feature deep-dive doc (see `../../CLAUDE.md`'s "Knowledge base" — **read on demand**, only
 when working on this feature; `../../CLAUDE.md` itself keeps just short pointers in its Architecture map
 and Standing decisions sections). This doc covers the packing/writing *infrastructure*
 (`AtlasPacker`/`AtlasWriter`/`AtlasManifest`/`AtlasExportCoordinator`) — for the
@@ -13,9 +13,9 @@ PREVIEW_CRISP_EDGES.md`, which owns that side in depth. For the generated game-s
 
 Bakes every asset in the `AssetStore` (one drawing each — no per-asset sub-selection; a project that
 used to be several canvases in one file now gets that many sibling store entries sharing a key
-prefix, see CLAUDE.md "Variants ... were tried and fully removed") and packs them into
+prefix) and packs them into
 shared atlas pages + a JSON manifest, so the game renders with far fewer drawcalls than one texture
-per sprite. **This is now the one export path** (DEVLOG 2026-07-17 (16)) — the old flat per-file SVG
+per sprite. **This is now the one export path** — the old flat per-file SVG
 export and the old flat-baked atlas mode (`CanvasBaker`, reusing `GamePreviewRenderer`'s
 marker-substitution SubViewport pass) were both retired in favor of it, a reversal of this doc's
 original "additive, not a replacement" framing. `AtlasExportCoordinator` bakes each file into an
@@ -28,7 +28,7 @@ coordinator just calls `AtlasWriter.compose_pages` twice against the same placem
 images, once for color images) instead of once.
 
 **No manual selection dialog, but manual-only trigger (reversed 2026-08-04 — used to run
-autonomously on a debounce; see DEVLOG 2026-07-18 for the original dialog removal this built on).**
+autonomously on a debounce).**
 The old `ui/atlas_export_dialog.gd` (`AtlasExportDialog`, a flat file-checklist picker) is gone, and
 there is still no per-file selection UI — but the export itself no longer fires on its own.
 `editor_shell.gd` holds a second `Autosaver` (`_export_saver`) purely for its `dirty`/`flush()`
@@ -77,7 +77,7 @@ before SVG within each, then by key. An SVG asset and its Copy-as-Grid twin shar
 
 **Non-blocking, with a progress dialog, and the actual pixel bake runs in parallel (2026-08-16, dialog
 added same day as a follow-up).** `run_export` no longer runs as one uninterrupted synchronous call —
-see DEVLOG 2026-08-16 (both entries). A sequential prep phase (materialize + geometry sampling + any
+A sequential prep phase (materialize + geometry sampling + any
 GPU pattern bake) `await get_tree().process_frame`s once per asset; the actual `PolygonSdf.bake`/
 `bake_color` pixel cost (pure CPU math, no Node/Viewport access once prep has resolved a job's
 inputs) is dispatched one `WorkerThreadPool.add_task` PER ASSET (not a single group task) so each
@@ -119,12 +119,11 @@ project can already see. Any failure (no prior manifest, hash changed, or the ol
 missing/corrupt/rect-stale) gracefully falls back to a full fresh bake for just that one asset,
 tagged in the log (`[cache: new]`/`[cache: changed]`/`[cache: stale]`) — never a crash over one bad
 cached entry. Whole-asset only, deliberately not sub-asset/region delta baking (a changed asset still
-fully rebakes itself) — see DEVLOG 2026-08-16 "Atlas Export: whole-asset caching..." for the full
-design writeup and the two real structural bugs (an `items`/`jobs` index-alignment hazard, and a
+fully rebakes itself) — design writeup and the two real structural bugs (an `items`/`jobs` index-alignment hazard, and a
 wrong `jobs.is_empty()` early-return that would have skipped packing/writing entirely on a fully
 cached re-export) this change surfaced and fixed along the way.
 
-**`ExportBounds` is now visibility-aware for hidden LAYERS/sub-layers (2026-08-16, same DEVLOG
+**`ExportBounds` is now visibility-aware for hidden LAYERS/sub-layers (2026-08-16
 entry)** — `ExportBounds.compute`'s bbox and stroke-width padding scan both used to consider every
 vertex/edge in the whole document regardless of layer visibility, wastefully inflating the bake
 canvas with hidden-layer geometry that `AtlasBoundarySampler.build` already correctly excludes from
@@ -179,7 +178,7 @@ Data (`documents/`):
 
 Feature (`features/`):
 - `AssetStore.all_keys`/`materialize` — enumerates every asset and builds a fresh `AssetDocument` per
-  key to export (the store itself is core, see `../../CLAUDE.md` "Single-file asset store").
+  key to export (the store itself is core, `AssetStore`/`AssetStoreIO`).
   `content_hash(key)` (2026-08-16) fingerprints a stored asset's raw JSON entry directly, no
   `materialize()` needed — backs the whole-asset export cache.
 - `AtlasBoundarySampler`/`PolygonSdf`/`GamePreviewRenderer.sdf_bake_dims` — what actually gets baked
@@ -202,7 +201,6 @@ UI (`ui/`):
 ## Related precedent this feature borrows from
 
 - `PREVIEW_CRISP_EDGES.md` — the SDF/color baking technique this pipeline packs, and the full
-  history of what was tried and rejected before landing on it (including the export shape itself —
-  DEVLOG (15) was a rejected first attempt, (16) is this).
+  history of what was tried and rejected before landing on it (including the export shape itself —).
 - `TEXTURES.md` "Texturized colors" — the marker-substitution shader idiom, still exported
   game-wide alongside the atlas (`TextureExport.write`, now folded into this same export action).

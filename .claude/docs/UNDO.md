@@ -64,7 +64,7 @@ handler mutates a persisted field without pushing, then:
 The field cannot be excluded from the snapshot either — it is the same `to_json()` used for file IO.
 So there are exactly two options for any persisted field: make it an undo step, or move it out of
 the document entirely into app-only state (which is what `PreviewAlphaPopup`'s per-row preview alpha
-did — see CLAUDE.md's "Layers panel per-row preview alpha").
+did — see `LAYERS_PANEL.md` "Layers panel per-row preview alpha").
 
 This is why layer/shape **visibility and lock are undo steps**, despite older comments in the code
 claiming they were "live view tweaks". Photoshop and Figma both treat layer visibility as an undo

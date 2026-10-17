@@ -1,6 +1,6 @@
 # SVG assets — a second asset kind, SVG-shaped end to end
 
-Per-feature deep-dive doc (see `../../CLAUDE.md`'s "Knowledge base layout" — **read on demand**, only
+Per-feature deep-dive doc (see `../../CLAUDE.md`'s "Knowledge base" — **read on demand**, only
 when working on this feature; `../../CLAUDE.md` itself keeps just short pointers in its Architecture
 map and Standing decisions sections).
 
@@ -61,7 +61,7 @@ than breaking. `AssetStore`, `materialize`, `serialize`, `content_hash`, `Autosa
 `is_svg()` is guarded on `svg != null` as well as the tag, so a malformed entry degrades to a
 harmless empty grid doc instead of null-dereferencing everywhere downstream.
 
-## Persistence — FORMAT_VERSION 52
+## Persistence — FORMAT_VERSION 59
 
 The stored form is **JSON, not literal SVG text**. That was a deliberate trade: `AssetDocument
 .snapshot()` IS `to_json()`, so "stored as SVG" would have put a full SVG parse *in the undo path*,
@@ -452,12 +452,8 @@ a face would need a 2000-cell outline with an anchor every 0.1 cell.
 
 ### No pre-pass (user request, 2026-10-11)
 
-`SvgGridPipeline.run` used to run `SvgPrepass` (a degenerate-geometry pass and a fully-hidden-shapes pass)
-on the clone before the conversion. It is deleted. Both passes were silent decisions about what the grid
-asset contains: the hidden pass skipped itself above 600 drawn nodes and whenever the file held a
-`needs_raster` node, so the same art converted differently by file size; the degenerate pass dropped a closed
-subpath under one export pixel² before `SvgToGrid._hole_collapses` — the grid's own, single rule for a hole it
-cannot hold — could keep it as a ring. The conversion is the only step, and each cleanup is now a grid action
+`SvgGridPipeline.run` runs the conversion and nothing before it: a pre-pass would be a silent decision about what
+the grid asset contains (and would convert the same art differently by file size). Each cleanup is a grid action
 the user previews and can undo:
 
 - **Hidden shapes** → Subtract Z (a face a cutter fully covers is deleted; `SUBTRACT.md`).
@@ -466,18 +462,9 @@ the user previews and can undo:
   (`SvgToGrid._snapped_corners`).
 - A node with no fill and no stroke still converts to nothing (`SvgToGrid` gates on `has_fill()`/`has_stroke()`).
 
-Measured on `_gen/viking_a..d.svg` (grid faces, before → after): 356 → 486, 333 → 565, 361 → 500, 347 → 535 —
-every extra face is a shape the pre-pass deleted as hidden; conversion time roughly halved (510–646 ms →
-276–341 ms), as the hidden pass's Clipper work is gone.
-
 **Holes are rings** (user decision, 2026-10-10 — `HOLES.md`). An outer with holes converts to ONE face whose
 hole subpaths are `FaceData.holes` rings: minted from the source curves exactly like the outer (fresh vertices
-and edges, cubic bows kept), no seam, no compound, no fill-in. Between FORMAT_VERSION 55 and then the grid model
-had no holes, so the same input was split into hole-free pieces of one `part_of` compound
-(`RegionBool.split_holes` + `ExactSplit`), and — to spare every kept hole a straight seam — hidden or sub-texel
-holes were filled in (`SvgHoleCover`, 2026-09-27) and holes over one colour repainted as a patch shape
-(2026-09-28). All of that is deleted: the conversion is faithful again, and the one thing still dropped is a hole
-the 0.1 grid cannot hold.
+and edges, cubic bows kept), no seam, no compound, no fill-in. The conversion is faithful; the one thing dropped is a hole the 0.1 grid cannot hold.
 
 `SvgToGrid` is the *authoring* sibling of `SvgFlatten`'s *bake* adapter: pure logic, an
 `AssetDocument` in and a brand-new one out, no UI/Settings/store. It exists so imported artwork can
@@ -849,7 +836,7 @@ empty). (1) **Colour chips live in a `GridContainer` with a fixed `columns`, nev
 axis it does not scroll, and an `HFlowContainer`'s minimum width is a single chip, so it wrapped to
 one chip per row *and* reported a minimum height tall enough to inflate the whole panel. A grid's
 fixed column count makes both dimensions deterministic. (2) **The scrolling body's height is set
-explicitly** (`SvgFilterPanel._apply_body_height`: natural content height, capped to
+explicitly** (the panel code: natural content height, capped to
 `parent.size.y - 2*margin - CHROME_H`), because a vertically-scrolling `ScrollContainer` reports a
 zero minimum height — inherit it and the panel collapses to header+footer instead. A fixed header
 (title + live match count + close) and footer (Isolate) sit OUTSIDE that scroll, so a Figma import
@@ -858,7 +845,7 @@ trap: `_rebuild_chips` must `remove_child` before `queue_free` — `queue_free` 
 old chips otherwise linger for the rest of the frame and a tolerance change draws the grid doubled.
 
 **Isolate is app-only view state, not a document field** — `CanvasView._svg_filter_dim` /
-`SVG_FILTER_DIM`, the exact `_face_preview_alpha` precedent (CLAUDE.md "Layers panel per-row preview
+`SVG_FILTER_DIM`, the exact `_face_preview_alpha` precedent (`LAYERS_PANEL.md` "Layers panel per-row preview
 alpha"): dims every non-match to 15% opacity, never written to the document, excluded from export,
 takes no undo entry, cleared on every document switch. The whole feature pushes no history at all —
 narrowing a selection never has, and Isolate is the only other thing it touches.

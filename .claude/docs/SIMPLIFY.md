@@ -364,7 +364,7 @@ true`: instead of a separate 55%-alpha pass drawn after every real face, each re
 draws **at that face's own paint-order slot**, right where its real fill would have gone inside
 `_draw_faces_and_edges` (`_draw_ghost_ring_in_place`) — opaque, tinted by the source fill × layer
 opacity, submitted through the plan's own pre-triangulated `indices` (never `draw_colored_polygon`,
-CLAUDE.md "Face polygons are tessellated and triangulated once"). That buys TRUE z-order for free (a
+`CANVAS_PERFORMANCE.md` "Face polygons are tessellated and triangulated once"). That buys TRUE z-order for free (a
 back shape's ghost can never paint over a front shape's real fill, which a separate overlay pass
 could) and reads as "this is the shape's new paint" rather than a translucent ghost floating over it.
 It also closes a documented gap for free: `f.hidden`/layer-visibility are checked BEFORE the ghost
@@ -392,18 +392,6 @@ cost ~200ms per redraw. They are dropped from `CanvasView.curve_handle_scope_ids
 grabbable still matches what is visible. Hiding them is purely a viewing aid — no document field, no
 undo entry, not reset in `set_document` (the shell owns its lifecycle the same way it owns the
 ghost's).
-
-### What crashed the app on Apply (2026-09-22)
-
-Not Simplify's own code: Apply selects its result through `ToolContext.select_result`, which was a
-per-id `_selection.add()` loop, and every `add()` re-ran `_on_selection_changed`'s whole refresh
-cascade — including a Layers panel rebuild that `_queue_layers_refresh` claimed to coalesce but
-actually ran INLINE whenever the mouse button was up. On a 125-shape Apply that was ~3k synchronous
-panel rebuilds, enough queued deferred UI calls to overflow Godot's 32 MB message queue, and the app
-died. The same loop shape made "select all" take seconds. Fixed at both ends — see CLAUDE.md
-"Bulk selection changes emit `changed` ONCE".
-
----
 
 ## Writing the edges back
 
@@ -540,16 +528,8 @@ selection outline in that same guarded block, for the identical reason.
   face's cold `CurveReduce.build()`, now reaching a 16× wider 100% tolerance than before the export-
   pixel scaling. Paid once per panel session; warm ticks are ~0.25s.
 
-### Two canvas costs that were felt through Simplify (fixed 2026-09-23)
+### A canvas cost felt through Simplify (fixed 2026-09-23)
 
-- **Apply/Undo re-paid a ~2.9s bridge** (history -- grid holes are gone since FORMAT_VERSION 55). `maga5_grid`'s 78-hole outline failed direct ear clipping
-  after `SvgFlatten.bridged_polygon`, because some holes (and one parent outline) self-cross slightly
-  at sample resolution — ear clipping happily triangulates such a ring ALONE, so "does it
-  triangulate?" never flagged them. The fallback then planarized every hole and Clipper-subtracted
-  them one by one. A self-union-first recovery (`FillTriangulator.bridge_planarized_rings`, since removed)
-  now runs first: self-union every ring
-  (native Clipper), assign each hole to the outer piece holding it, bridge directly again — 0.34s,
-  identical filled area on all 8 holed parents. The chained carve stays behind it.
 - **Every Edit-mode redraw cost ~150ms** on that asset: `_draw_decimal_grid` drew the 0.1-cell
   sub-grid with no density floor, ~18k full-height dashed lines at fit zoom. It now draws only while
   those lines are at least `DECIMAL_GRID_MIN_PX` apart (`decimal_grid_drawn`); snapping unchanged.

@@ -1,10 +1,10 @@
 # Fit Canvas — resize the whole asset onto a smaller power-of-two frame
 
-Per-feature deep-dive doc (see `../../CLAUDE.md`'s "Knowledge base layout" — **read on demand**, only
+Per-feature deep-dive doc (see `../../CLAUDE.md`'s "Knowledge base" — **read on demand**, only
 when working on this feature; `../../CLAUDE.md` itself keeps a pointer + a Standing decision).
 
-**Replaces the wheel-driven Scale button** (2026-09-20). What that was, why it went, and the discussion
-history behind whole-document scaling live on in `SCALE.md`.
+**Replaces the wheel-driven Scale button** (2026-09-20). It had no target, no preview and no idea what size an
+asset SHOULD be, and it silently mis-scaled outline widths and Component anchors; Fit fixes all of that. (Per-selection scaling is gone.)
 
 ## What it is
 
@@ -114,6 +114,30 @@ sharing it and are no weld — and "same position" is within `COINCIDENT_EPS` (0
 duplicate leave `26.3` next to `26.19999`. Before, one such pair refused every whole-document scale at
 any factor.
 
+### Why the whole-document case compensates px_per_cell
+
+`TopologyOps.scale_whole_document(doc, factor)` is `whole_document_target` + `scale_target`, plus
+`px_per_cell = maxi(1, roundi(px_per_cell / factor))` and (only when already `> 0`)
+`tile_period = maxi(1, roundi(tile_period * factor))` — exactly what `scale_grid_up`/`scale_grid_down`
+used to do, generalized from a fixed ×2/÷2 to an arbitrary `factor`. Two reasons this survives as its
+own case rather than folding into plain `scale_target`:
+
+- **A per-shape/per-layer scale has no document-wide pixel contract to preserve.** Resizing one
+  shape is supposed to make it visibly bigger or smaller in the exported atlas — compensating
+  `px_per_cell` for a partial selection would silently cancel out the very resize the user asked for.
+- **The whole-document case is the one that inherits Grid+/Grid-'s original promise**: "make my
+  editing grid finer/coarser without changing what ships." An arbitrary `factor` makes `px_per_cell`'s rounding drift possible (see the tradeoffs below); `ExportBounds`'s `SLACK_CELLS` padding absorbs sub-pixel concerns.
+
+### Tradeoffs
+
+- **`px_per_cell`/`tile_period` drift.** `scale_whole_document` rounds both to the nearest int via
+  `roundi`, so a `factor` that doesn't divide/multiply them evenly loses a fraction of intended scale.
+  Not guarded against; `ExportBounds`'s `SLACK_CELLS` padding absorbs sub-pixel concerns elsewhere in
+  the pipeline.
+- **A Shape Component instance's own geometry can't be scaled independently** — it is re-derived from
+  its master every tick. A whole-document scale scales master, instance and the instance's absolute
+  anchor together, so the pair stays consistent.
+
 ## Sub-grid detail is repaired or dropped, never refused
 
 The first design refused a fit when two distinct vertices would land on one 0.1 point (the old Scale's
@@ -211,16 +235,9 @@ layer's Lines above its faces). One shared channel:
   page, which joined them in the dock on 2026-10-07, `SHAPE_OUTLINES.md`), all routed
   through `_close_op_pages`; `FitController.close` disarms the ghost only while its own panel is visible.
 
-## Removed with the wheel Scale
+## Per-selection scaling is gone
 
-`ui/scale_weight_popup.gd`, `ToolBar.scale_toggled/scale_step_requested/scale_weight_menu_requested/
-set_scale_active`, `CanvasView.scale_step_requested/set_scale_wheel_mode` and both wheel branches
-(Ctrl+Wheel is a plain zoom again), the shell's `_on_scale_step_requested`/`_on_scale_toggled`/
-`_open_scale_weight_popup`/`_on_scale_weight_changed`, `ShortcutActions.SCALE_UP/SCALE_DOWN` (F1/F2 are
-free; a persisted rebind for the old ids is ignored — `ShortcutMap.load` only reads current actions),
-`SettingsKeys.UI_SCALE_WHEEL_PCT`. **Per-selection scaling is gone**: there is no longer a way to resize
-one shape or one layer. `TopologyOps.scale_target`/`whole_document_target` stay (Fit and
-Mirror/Flip use them).
+There is no way to resize one shape or one layer (Ctrl+Wheel is a plain zoom). `TopologyOps.scale_target`/`whole_document_target` stay: Fit and Mirror/Flip use them.
 
 ## Known gaps
 
@@ -234,7 +251,7 @@ Mirror/Flip use them).
   the last tick of a slider drag runs. Everything else in the real store plans in under ~140 ms.
 - Whole-cell snap is all-or-nothing per FACE (a stubborn face keeps its 0.1 positions) and can leave
   a shape off the integer grid; hand edits to a Layer Outline are discarded by the rebuild.
-- `px_per_cell` rounds to an int, so a factor that does not divide it drifts (`SCALE.md`).
+- `px_per_cell` rounds to an int, so a factor that does not divide it drifts (see "Tradeoffs" under the whole-document scale).
 - Simplify's own gaps carry over (`SIMPLIFY.md`): lost edge names/force
   handles on a rewritten side, the result being a fit rather than the authored curve.
 

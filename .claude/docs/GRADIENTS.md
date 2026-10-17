@@ -1,6 +1,6 @@
 # Gradient fills — per-face inline `FaceGradient`, axis on-canvas + a Figma-style panel embedded in the Paint column
 
-Per-feature deep-dive doc (see `../../CLAUDE.md`'s "Knowledge base layout" — **read on demand**, only
+Per-feature deep-dive doc (see `../../CLAUDE.md`'s "Knowledge base" — **read on demand**, only
 when working on this feature; `../../CLAUDE.md` itself keeps just short pointers in its Architecture map
 and Standing decisions sections).
 
@@ -10,7 +10,7 @@ Faces-only gradients, stored inline on `FaceData.gradient` (nullable) rather
 than a shared named library like Textures — a gradient's geometry is inherently
 per-shape, so there's nothing to usefully share across faces. A face becomes a gradient via the Paint
 column's one-shot **"Set to Gradient"** action (`PaintApply.apply_gradient`, applied to the current
-selection — see CLAUDE.md's "Paint column" standing decision, 2026-08-12); once it has one,
+selection); once it has one,
 on-canvas interaction is narrowed to just dragging the p0/p1 axis handles (`GradientHandleTool`,
 auto-activated whenever the sole selected face is a gradient) — everything
 else (type, stops, per-stop color/offset, add/remove, reverse) is edited in a `GradientPanel`
@@ -31,12 +31,11 @@ see `.claude/docs/SHAPE_OUTLINES.md`/`LINES.md`.)
 This interaction model has been rebuilt twice before landing here:
 1. **Original: full popup, slider-based stop list** (offset slider + swatch + delete row per
    stop, "Add stop" button, Linear/Radial dropdown) — reverted the same day for being "clunky next
-   to direct manipulation" (`../../DEVLOG.md` 2026-07-02 (2)).
+   to direct manipulation".
 2. **Fully on-canvas, Figma-style direct manipulation** — axis handles AND stops (drag/insert/
    remove/recolor) all lived on the shape itself, no popup at all beyond a bare per-stop color
    picker. This was the design for several weeks; a docked "kind dropdown + inline gradient bar +
-   stop rows" panel was explicitly considered and deferred at the time (`../../DEVLOG.md`
-   2026-07-02 (3)) in favor of staying canvas-only.
+   stop rows" panel was explicitly considered and deferred at the time in favor of staying canvas-only.
 3. **Hybrid, floating panel** — axis positioning stays on-canvas (still undisputedly better as direct
    manipulation), but stops/type/add/remove move into the deferred panel idea from iteration 2,
    now actually built. The key difference from iteration 1's reverted design: this panel has a real
@@ -44,13 +43,6 @@ This interaction model has been rebuilt twice before landing here:
    what used to be on-canvas), not slider-only rows — the slider-only editing is the likely reason
    iteration 1 felt clunky, not the mere fact of being in a popup. Reworked per explicit user
    request citing Figma's own gradient panel as the reference.
-4. **Current: embedded in the Paint column** (2026-08-10) — the painting-tools reorg grouped every
-   painting control (color swatch/history, Gradient/Pattern/Paint buttons, this panel, the new Paint
-   Selection toggle) into one always-visible dock column right after the canvas. `GradientPanel`'s
-   own type/bar/stop-list content, `GradientEditSession` wiring, and contextual show/hide (visible
-   only while a gradient face is targeted) are all unchanged from iteration 3 — only the "floating
-   `PanelContainer` anchored over the canvas" framing is gone, replaced by a plain embedded child of
-   the column. See `../../CLAUDE.md`'s Paint column standing decision.
 
 ## Standing decision
 
@@ -59,7 +51,7 @@ Texturized colors.** Faces-only; geometry is inherently per-shape, so there's no
 usefully share across faces the way a named `TextureRecipe` is. Mirrors how flat-color paint already works — the toolbar's
 swatch is just "current color," no named-swatch list — rather than the game-wide-library pattern.
 **No remembered template — every gradient paint is always [current color → solid black]**
-(reversed 2026-07-23, see `../../DEVLOG.md`). `PaintTool._paint_gradient` builds `[Stop(0.0,
+(reversed 2026-07-23). `PaintApply.apply_gradient` builds `[Stop(0.0,
 ctx.color), Stop(1.0, Color.BLACK)]` fresh on every single paint — the exact same `ctx.color` the
 color bar shows (see `../../CLAUDE.md`'s `ColorBar` entry), so a gradient paint can never drift
 from what the color bar displays, and there is nothing gradient-specific to show on that bar at
@@ -98,9 +90,9 @@ outer-stop color — a radial gradient rendered as a flat fill with no visible c
 Baked into the atlas colour page like any other fill (the SVG kind's `SvgExporter.tree_to_svg` writes
 its own gradients as real `<linearGradient>`/`<radialGradient>` defs).
 
-**All of a gradient face's editing is still `PaintTool`/`GradientPanel`'s job, not a 6th `EditTool`
+**All of a gradient face's editing is still `GradientHandleTool`/`GradientPanel`'s job, not a 6th `EditTool`
 mode** — a gradient axis/stops are a paint concern (same category as flat fill, already entirely
-outside `EditTool`). `PaintTool` now owns ONLY the p0/p1 axis-handle drag (`HANDLE` state) —
+outside `EditTool`). `GradientHandleTool` now owns ONLY the p0/p1 axis-handle drag (`HANDLE` state) —
 `p0` (origin) draws as a circle, `p1` (direction+radius) as a square, mirroring how Figma's own
 on-canvas gradient handles differentiate the two roles; `p0`/`p1` grab/drag is unchanged from the
 prior fully-on-canvas design (lazy undo, mirrors `EditTool`'s Curve-mode handle state).
@@ -121,7 +113,7 @@ Stop markers no longer render or hit-test on the shape at all — `CanvasView._d
 draws only the axis line/RADIAL guide arc/two handle shapes now; `Picker.nearest_gradient_stop`/
 `gradient_axis_hit`/`gradient_stop_screen_points`/`GRADIENT_STOP_OFFSET_PX` and
 `CanvasView.pick_gradient_stop_at_cursor`/`pick_gradient_axis_at_cursor` were deleted outright, not
-just unused — there's nothing left on-canvas for them to hit-test. `PaintTool.gradient_target_changed(face_id)`
+just unused — there's nothing left on-canvas for them to hit-test. `GradientHandleTool.gradient_target_changed(face_id)`
 (-1: none) is emitted at every point the canvas's axis-handle-target face changes (`activate()`,
 `on_hover()`, `deactivate()`, and — new — the tail of `_paint_gradient()` itself, so the panel
 appears immediately on the paint click rather than waiting for the next stray hover) — this is the
@@ -132,7 +124,7 @@ gradient).
 
 **Only shapes get gradients — an edge click while the Gradient brush is active is now a genuine
 no-op**, not a fallback flat-outline recolor (fixed alongside this redesign; previously the `kind ==
-EDGE` branch in `PaintTool.on_pressed` ran unconditionally regardless of `ctx.paint_mode`, so
+EDGE` branch in `GradientHandleTool.on_pressed` ran unconditionally regardless of `ctx.paint_mode`, so
 clicking an edge under a tool literally labeled "Gradient" silently flat-recolored it — gated with
 `and ctx.paint_mode != PaintMode.GRADIENT` now; FLAT/PATTERN edge-click behavior is untouched).
 
@@ -149,22 +141,9 @@ selected shows the panel + handles immediately and keeps them up; toggling on wi
 non-gradient (or no) selection shows nothing until the user actually left-clicks a shape, which
 paints it into a gradient (`_paint_gradient`) and locks the target to it right then.
 
-**Every paint-family mode (flat, gradient, pattern) gives the hovered face a distinct cursor
-whenever a click there would CHANGE its paint style rather than re-edit it in place (2026-08-06).**
-`PaintTool._update_paint_cursor` compares the hovered face's actual kind (`gradient != null` →
-GRADIENT, else `pattern_recipe != -1` → PATTERN, else FLAT) against `ctx.paint_mode`: a mismatch sets
-`Control.CURSOR_CAN_DROP` (the same "something will be placed/replaced here" affordance a drag-drop
-target uses), a match (or non-face hover) resets to plain `CURSOR_ARROW`. Covers all 3×3
-combinations symmetrically — e.g. the Gradient brush over a flat/pattern face, or the flat Paint
-brush over a gradient face, both flag the coming change; the Gradient brush over an already-gradient
-face (a same-style re-edit) stays plain. Set on every `on_hover`/`activate()` tick and reset to
-`CURSOR_ARROW` on `deactivate()` (mirrors `MirrorRegionTool`'s own hover-driven cursor-shape
-convention — see `../../CLAUDE.md` gotchas' cursor-feedback precedent).
-
 **`GradientPanel` is a plain `PanelContainer` embedded in the Paint column's gradient slot
 (`PaintPanel.gradient_slot()`), deliberately NOT a `PopupPanel`** (was a floating overlay docked in
-`_canvas_host` before the 2026-08-10 painting-tools reorg — see `../../CLAUDE.md`'s Paint column
-standing decision). Every `PopupPanel` in this codebase (`ColorEditPopup`, `TileGridScalePopup`,
+`_canvas_host` before the 2026-08-10 painting-tools reorg). Every `PopupPanel` in this codebase (`ColorEditPopup`, `TileGridScalePopup`,
 etc.) auto-dismisses on the very first click outside its own rect — including a click on the canvas
 — which would close the panel the instant the user tries to grab an axis handle while it's open, so
 a plain embedded/floating `PanelContainer` was the right shape either way. Shown/hidden purely via
@@ -177,7 +156,7 @@ never axis geometry) and feeds the committed result back down via `set_gradient(
 Session lifecycle from the shell's side: atomic actions (kind dropdown, reverse, add-stop,
 remove-stop) call `begin()`+`commit()` in one handler; live-drag actions (bar stop-offset drag,
 swatch color drag) lazily `begin()` on the first `..._previewed` signal of a gesture (tracked via
-`PaintController._gradient_panel_change_open`, mirroring `PaintTool._change_open`'s own lazy-begin
+`PaintController._gradient_panel_change_open`, mirroring `GradientHandleTool._change_open`'s own lazy-begin
 idiom) and `commit()` on the terminal `..._committed` signal. The panel is re-seeded centrally from
 `editor_shell._after_model_change()` (not repeated per-handler) whenever it's open — this is what
 `GradientEditSession.commit()`'s `end_change()` → `model_changed` already routes through, so a
@@ -272,12 +251,12 @@ Reported against a curved (bowed-boundary) shape's LINEAR gradient: the fill sho
 zoom-dependent facets slicing across an otherwise smoothly-curved shape, and a duplicated copy's
 gradient looked wrong entirely. Three genuinely independent bugs, found in this order:
 
-1. **`PaintTool._face_bbox` sized a freshly-painted gradient's default axis off the straight vertex
+1. **`PaintApply._face_bbox` sized a freshly-painted gradient's default axis off the straight vertex
    loop, undersizing it against a bowed boundary's real bulge.** Now samples the curved boundary
    (`FaceBoundarySampler.face_polygon`, made public for this) whenever `doc.curved_faces` is on,
    matching what `CanvasView` actually renders. Only affects a BRAND NEW gradient paint's starting
    geometry.
-2. **`ClipboardOps.paste_selection` and `TopologyOps.duplicate_group` offset every duplicated vertex
+2. **`ClipboardOps.paste_selection` offset every duplicated vertex
    but never touched the copied face's `FaceGradient.p0`/`p1`.** Unlike `EdgeData.cp1`/`cp2` (vertex-
    relative offsets that ride along for free), a gradient's axis is **absolute** world position (see
    Standing decision above) — so a duplicate's axis was left stranded exactly where the source
@@ -382,7 +361,7 @@ Feature (`features/`):
   Gradient" action over the current selection (fresh bbox-fit default per face, or same-kind restyle
   keeping existing axis geometry), not a canvas click; `editor_shell` auto-activates
   `Id.GRADIENT` whenever the sole selected face's own `paint_kind()` is GRADIENT, so handles still
-  appear without an extra step. See CLAUDE.md's "Paint column" standing decision.
+  appear without an extra step..
 - **15° angle snap (2026-08-12)** — `ViewOptionsPanel`'s 6th toggle (`Option.GRADIENT_ANGLE_SNAP`,
   default ON, `SettingsKeys.UI_VIEW_GRADIENT_ANGLE_SNAP`/`DEFAULT_VIEW_GRADIENT_ANGLE_SNAP`) mirrors
   its value onto `ToolContext.gradient_angle_snap` (also default `true`); `GradientHandleTool
@@ -412,8 +391,7 @@ Feature (`features/`):
 
 UI (`ui/`):
 - `ToolBar` — the Gradient action lives in `PaintPanel` now (`Btn.GRADIENT`/`Glyph.GRADIENT`,
-  default key `Ctrl+G`), a momentary "Set to Gradient" trigger (no `ButtonGroup`, see CLAUDE.md's
-  Paint column standing decision) rather than a tool-switch button — type (Linear/Radial) is chosen
+  default key `Ctrl+G`), a momentary "Set to Gradient" trigger (no `ButtonGroup`) rather than a tool-switch button — type (Linear/Radial) is chosen
   in `GradientPanel`'s dropdown, not by which button was pressed.
 - `CanvasView.set_gradient_baker` wires a `GradientBaker` so a RADIAL-gradient face draws its
   `GradientTexture2D` pattern instead of a flat fill, mutually exclusive with the marker-texture path

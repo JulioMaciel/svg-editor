@@ -1,114 +1,23 @@
-# Scale — the removed wheel-driven Scale button, and the Reference-image scale that shares its name
+# Reference image — scale row, Move, Crop, Origin
 
-Per-feature deep-dive doc (see `../../CLAUDE.md`'s "Knowledge base layout" — **read on demand**).
+Per-feature deep-dive doc (see `../../CLAUDE.md`'s "Knowledge base" — **read on demand**). The whole-document scale this doc used to
+share a name with lives in `FIT_CANVAS.md`.
 
-> **2026-09-20: the wheel-driven Scale button was replaced outright by Fit Canvas**
-> (`FIT_CANVAS.md`). Its toolbar slot, glyph and `TopologyOps.scale_whole_document` live on; everything
-> else described below as "the Scale button" — the wheel/Ctrl+Wheel gestures, `ScaleWeightPopup`, the
-> F1/F2 shortcuts, per-selection scaling — is gone. This doc now keeps (1) the design discussion, which
-> is still the reasoning behind whole-document scaling and `px_per_cell` compensation, (2) a record of
-> what the old feature was and why it went, and (3) the unrelated Reference-image scale buttons.
-
-## What it was (2026-09-12 .. 2026-09-20)
-
-Formerly "Grid resolution scale" (`GRID_SCALE.md`): a fixed `Grid+`/`Grid-` pair that doubled or halved
-the whole document's coordinate resolution, then a single armed toggle driven by the mouse wheel that
-grew/shrank whatever was selected (shapes, a layer, or the whole asset when nothing was), about its own
-bbox centre, snapped to the 0.1 grid, with a right-click 10-100% per-notch weight
-(`ScaleWeightPopup`, `SettingsKeys.UI_SCALE_WHEEL_PCT`) and a Ctrl+Wheel always-on shortcut.
-
-**Why it went:** it had no target, no preview and no idea what size an asset SHOULD be. Assets are baked
-through `sdf_bake_dims` (longest side in cells x 8, capped at 256 texels), so the real question is "which
-power-of-two frame does this fit in, and what does it cost me to get there" — and a wheel notch answers
-neither. It also silently mis-scaled: face/Line **outline widths**, Component **`instance_offset`**
-anchors were never scaled, and its weld test refused every whole-document
-scale on any asset holding one Split's twin vertices. Fit Canvas fixes all three (`FIT_CANVAS.md`).
-**Accepted loss:** there is no longer any way to scale one shape or one layer.
-
-## Discussion history (carried from the original Grid Scale design)
-
-1. **Atlas export evaluation** (the trigger for the original half-cell-vertex line of questioning) —
-   is the atlas packed as tight as the SDF/crisp-edges technique allows, and is a 0.5-precision
-   vertex worth adding? Confirmed per-asset bake dims already come from `ExportBounds.compute(doc)`
-   (content bbox, not a fixed canvas) and `AtlasPacker` already shelf-packs tight — no waste there.
-2. **Decimal vertices vs. rescaling the grid** — the original framing of "how would I even place a
-   point at half a cell." Decimal (float) vertex storage was flagged as invasive at the time:
-   `VertexStore.find_at`'s exact `Vector2i` equality (vertex dedup/reuse), Mirror mode's
-   integer-exact doubled-axis math, a format version bump, and touching every consumer of a vertex
-   position. Rescaling the whole grid (multiply every coordinate by a factor, keep everything
-   integer) was cheaper architecturally but, if applied broadly, inflates every scaled asset's
-   SDF-bake texel footprint. **This is now moot** — `VertexStore` has stored plain floats since
-   Duplicate & Scale's Free mode shipped, so a genuinely fractional vertex (here, 0.1-decimal) costs
-   nothing extra; Scale still uses the "rescale, keep it opt-in per document" shape below for the
-   whole-document case specifically, because that's the one case with a pixel-size contract to keep.
-3. **Re-evaluation from the shipped shader/atlas pipeline's runtime perspective** — the crisp-edges
-   fragment shader does zero per-vertex work; its cost is purely a function of on-screen pixel
-   coverage, decoupled from authoring precision. The real runtime lever is SDF-bake texel footprint
-   (`bake_longest = clampi(longest_cells * 8, 1, 256)`, `features/game_preview_renderer.gd:252`) —
-   quadratic in an asset's content-bbox cell count, capped at 256 texels/side. `ExportBounds.compute`
-   (`features/export_bounds.gd:44-47`) always rounds outward to whole cells regardless of whether a
-   vertex sits at an integer or fractional position — so growing a SHAPE (not the whole document)
-   costs nothing extra in bake footprint beyond the shape's own new size, while growing the WHOLE
-   document via `scale_whole_document` still grows its content bbox cell count, same tradeoff the
-   original Grid+ always had.
-
-## Why the whole-document case still compensates px_per_cell
-
-(Still true, now driven by Fit Canvas — `FIT_CANVAS.md`. "Wheel weight" below means the old per-notch
-factor; Fit's factor comes from its frame search instead.)
-
-`TopologyOps.scale_whole_document(doc, factor)` is `whole_document_target` + `scale_target`, plus
-`px_per_cell = maxi(1, roundi(px_per_cell / factor))` and (only when already `> 0`)
-`tile_period = maxi(1, roundi(tile_period * factor))` — exactly what `scale_grid_up`/`scale_grid_down`
-used to do, generalized from a fixed ×2/÷2 to an arbitrary `factor`. Two reasons this survives as its
-own case rather than folding into plain `scale_target`:
-
-- **A per-shape/per-layer scale has no document-wide pixel contract to preserve.** Resizing one
-  shape is supposed to make it visibly bigger or smaller in the exported atlas — compensating
-  `px_per_cell` for a partial selection would silently cancel out the very resize the user asked for.
-- **The whole-document case is the one that inherits Grid+/Grid-'s original promise**: "make my
-  editing grid finer/coarser without changing what ships." An arbitrary `factor` (not just 2.0) means
-  `px_per_cell`'s floor-divide drift (documented below) is now possible at ANY weight, not just an
-  odd `px_per_cell` at the old fixed ×2 step — accepted for the same reason the original tradeoff was
-  accepted: `ExportBounds`'s existing `SLACK_CELLS` padding already absorbs sub-pixel concerns
-  elsewhere in this pipeline.
-
-## What survives of the mechanism
-
-`TopologyOps.whole_document_target`, `can_scale_target`, `scale_target` and
-`scale_whole_document` are all still here — `scale_whole_document` gained a `pivot`, a `checked` flag and
-the outline/anchor/reference "extras", `can_scale_target` a source-position (not vertex-id) weld test with
-a coincidence epsilon. Detail in `FIT_CANVAS.md` "The whole-document scale". `scale_target`
-also backs Mirror/Flip. (`with_holes`, the grid-Hole fold-in, went with Holes.) `snap_decimal` and `_bbox` are unchanged.
-
-## Tradeoffs that still apply
-
-- **`px_per_cell`/`tile_period` drift.** `scale_whole_document` rounds both to the nearest int via
-  `roundi`, so a `factor` that doesn't divide/multiply them evenly loses a fraction of intended scale.
-  Not guarded against; `ExportBounds`'s `SLACK_CELLS` padding absorbs sub-pixel concerns elsewhere in
-  the pipeline.
-- **A Shape Component instance's own geometry can't be scaled independently** — it is re-derived from
-  its master every tick. A whole-document scale scales master, instance and the instance's absolute
-  anchor together, so the pair stays consistent.
-
-## Related but separate: Reference image scale, move + crop
+## Scale row, Move, Crop and Origin
 
 `ui/reference_panel.gd`'s scale row (`_scale_up_big`/`_scale_up`/`_scale_down`/`_scale_down_big`,
 icon-only buttons — no "Grow"/"Shrink" text since 2026-07-30's icon pass, glyphs drawn by the
 panel's own inner `_Icon` class, same "draw-only child Control" idiom as `ToolButton._Glyph` but
 trimmed to just the glyph) do **not** touch document grid coordinates **unless** the row's trailing
 toggle button (`_link_drawing`, chain-link glyph) is pressed. Un-toggled (the default), a click only
-grows/shrinks `ReferenceImage.rect` (a fractional-cell placement rect, see `../../CLAUDE.md`
-"Reference image = embedded tracing guide") by `ReferenceController.SCALE_STEP` (×1.1 / ÷1.1, `main/controllers/reference_controller.gd`) around its own center, floored at `ReferenceTool.MIN_SIZE` (0.5 cells) on shrink —
+grows/shrinks `ReferenceImage.rect` (a fractional-cell placement rect) by `ReferenceController.SCALE_STEP` (×1.1 / ÷1.1, `main/controllers/reference_controller.gd`) around its own center, floored at `ReferenceTool.MIN_SIZE` (0.5 cells) on shrink —
 the ++/-- buttons raise the step to its 10th power (`pow(SCALE_STEP, 10.0)`, ≈×2.59) for a
 bigger jump instead of a fixed different constant. `_link_drawing` itself has **no handler of its
 own** — it's a pure state flag the other four buttons read (`_link_drawing.button_pressed`) at click
 time and pass along as `scale_requested`'s third argument, `scale_drawing`. When true,
 `ReferenceController._on_scale` also calls `TopologyOps.scale_document_around(_doc, center, factor)` —
 same `center`/`factor` as the reference rect's own scale, so the drawing stays aligned under the
-guide — as part of the same undo step. Document vertices stay integer-grid by convention (see
-`../../CLAUDE.md` "Vertices stay integer grid coords, by convention") for THIS op specifically —
-unlike `scale_target`'s 0.1 decimal-grid rounding, `scale_document_around` always rounds each scaled
+guide — as part of the same undo step. Unlike `scale_target`'s 0.1 decimal-grid rounding, `scale_document_around` always rounds each scaled
 vertex to the nearest WHOLE cell; a 1.1×/2.59× factor is essentially never exact, so this stays
 deliberately lossy, unlike the reference rect's own free float resize. Handled by
 `ReferenceController._on_scale`, undo-tracked like the panel's `Clear` button (`ctx.begin_change()`/
@@ -175,7 +84,7 @@ func sync_toggles() -> void:
     panel.set_move_active(ref_active and not ref_tool.is_cropping())
     panel.set_crop_active(ref_tool.is_cropping())
 ```
-Both `ReferencePanel.set_move_active`/`set_crop_active` (mirror `ToolBar.set_scale_active`'s idiom)
+Both `ReferencePanel.set_move_active`/`set_crop_active` 
 recompute from ground truth every time, so callers can freely mix `_on_toolbar` (which fires this
 indirectly via `_refresh_tool_ui`/`ToolController.changed`) with an explicit follow-up call, in any
 order, and always land correct. Called from `_refresh_tool_ui()` (covers any tool switch), the
@@ -187,10 +96,7 @@ that point, and the button should say so.
 
 ## File map
 
-- `features/topology_ops.gd` — `whole_document_target`, `can_scale_target`,
-  `scale_target`, `scale_whole_document`, `snap_decimal`, `_bbox` (see `FIT_CANVAS.md`), and
-  `scale_document_around` (the Reference panel's separate arbitrary-factor, round-to-WHOLE-cell scale).
-- `ui/tool_button.gd` — `Glyph.RESIZE`, now the toolbar's Fit button's glyph.
+- `features/topology_ops.gd` — `scale_document_around` (the Reference panel's arbitrary-factor, round-to-WHOLE-cell scale).
 - `ui/reference_panel.gd` — icon-only `_scale_up_big`/`_scale_up`/`_scale_down`/`_scale_down_big` +
   `_link_drawing` toggle (own `_Icon` inner class for the glyphs), `Move`/`Crop` toggle buttons,
   `Origin` button, `_clear` (danger-red icon button), `scale_requested(up, big, scale_drawing)`/

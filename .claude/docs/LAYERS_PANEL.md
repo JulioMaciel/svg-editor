@@ -85,7 +85,7 @@ hook, alpha ×0.6) to read as computed rather than hand-typed.
 | Layer | `layer_component` of its layer | same | `layer_component` of it + each sub-layer |
 
 "Own" is `TopologyOps.shape_component`, never the flooded component (a flood through a shared vertex
-dragged neighbours along, DEVLOG 2026-08-11). Vertex/Edge picks select ALL the row's handles, so a
+dragged neighbours along). Vertex/Edge picks select ALL the row's handles, so a
 drag or nudge moves them all — asked for; click one handle to single it out.
 
 **Only the picked shape draws handles** (user rule, 2026-10-02). The FOCUS used to be the flooded

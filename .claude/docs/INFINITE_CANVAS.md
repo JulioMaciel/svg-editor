@@ -1,6 +1,6 @@
 # Infinite canvas — freeform grid + export-time auto-sizing
 
-Per-feature deep-dive doc (see `../../CLAUDE.md`'s "Knowledge base layout" — **read on demand**, only
+Per-feature deep-dive doc (see `../../CLAUDE.md`'s "Knowledge base" — **read on demand**, only
 when working on this feature; `../../CLAUDE.md` itself keeps just a short pointer in its Standing
 decisions section, plus the core model summary in its Domain model section).
 
@@ -56,7 +56,7 @@ to what `fit_to_available`/`center_pan` already centered on. The manual "Center 
 pan-only and zoom-untouched, so it can be pressed any time the view has drifted. Seamless-tiling
 wrap-preview ghosts and the shape-drop clamp (`ShapeTypes.grid_corners`/
 `TopologyOps.default_shape_corners`) are both `tile_period`-gated too — meaningless/unclamped
-respectively when freeform. See `../../DEVLOG.md` 2026-07-18 for the full implementation pass.
+respectively when freeform.
 
 ## File map
 

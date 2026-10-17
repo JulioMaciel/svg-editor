@@ -1,6 +1,6 @@
 # Generated game-side asset classes — StaticAssets / DynamicAssets
 
-Per-feature deep-dive doc (see `../../CLAUDE.md`'s "Knowledge base layout" — **read on demand**, only
+Per-feature deep-dive doc (see `../../CLAUDE.md`'s "Knowledge base" — **read on demand**, only
 when working on this feature). Covers the codegen step Atlas Export now also runs: three ready-to-use
 GDScript files, written alongside the atlas pages/manifest/shader this doc's sibling,
 `ATLAS_EXPORT.md`, already covers — read that one first for the packing/writing pipeline itself; this
@@ -17,12 +17,9 @@ GDScript files written into the same target dir on every export: `static_assets.
 over StaticAssets/DynamicAssets" below. **Each of the two named
 render-class files holds
 exactly ONE shared `Renderer` class + ONE shared `Data` class (`extends Resource`, plain fields, no
-`@export`) — never one class per asset (collapsed 2026-08-20 (3), see "Codegen collapsed into shared
-Renderer/Data classes" below).** A static-batchable asset / creature family is just one
+`@export`) — never one class per asset.** A static-batchable asset / creature family is just one
 `const NAME := &"unique/path"` StringName constant + one entry in a shared `const _ROWS:
-Dictionary[StringName, Dictionary]` lookup table (2026-08-21 (3), see "Identifiers became const
-StringName paths" below — replaced an intermediate unscoped-`enum`-+-positional-`Array` shape, itself
-replacing an earlier `static var NAME: Data` + `_static_init()` shape); game code calls the shared
+Dictionary[StringName, Dictionary]` lookup table; game code calls the shared
 `StaticAssets.spawn(StaticAssets.ROCK_A)` / `DynamicAssets.spawn(DynamicAssets.WOLF)` instead of
 hand-writing manifest-lookup + MultiMesh-wiring boilerplate per asset. Only two real
 `class_name`s are ever registered regardless of library size (hundreds of assets would otherwise mean
@@ -67,8 +64,7 @@ GDScript nested classes also have no LEXICAL access to their enclosing class's m
 call from inside a nested class fails too — confirmed empirically, not assumed). `_render_common.gd`
 sidesteps both: it's an independent file with no self-reference of its own, reached via a plain
 `preload()` from inside the shared `Renderer` class (in both `static_assets.gd` and
-`dynamic_assets.gd` — now just ONE `preload()` site per file instead of one per asset/family, since
-2026-08-20 (3)'s collapse) — a preload of a genuinely different file needs neither the global class
+`dynamic_assets.gd` — now just ONE `preload()` site per file instead of one per asset/family) — a preload of a genuinely different file needs neither the global class
 table nor any nested-class scoping trick, so it works identically whether the hosting project has
 scanned anything yet or not.
 
@@ -90,8 +86,7 @@ needed.
 
 A `Renderer` instance's own atlas UV rect never varies per instance (unlike the page-batching recipe
 `PREVIEW_CRISP_EDGES.md` documents, where `INSTANCE_CUSTOM` differs per instance because many
-DIFFERENT assets share one draw call) — it's read from the injected `Data.uv` (was a baked `const _UV`
-per asset class before the 2026-08-20 (3) collapse) and stamped identically onto every slot.
+DIFFERENT assets share one draw call) — it's read from the injected `Data.uv` and stamped identically onto every slot.
 `_render_common.gd`'s `get_static_material(page, variant)` is a lazy cache keyed by `(page,
 "base"|"wind")`, so every `Renderer` instance on the same page/variant shares one `ShaderMaterial` —
 safe because the only thing that varies per instance (the UV rect) already travels via
@@ -143,15 +138,12 @@ own explicit setting rather than computed.
 Data (`documents/`):
 - `AssetClassNaming` — pure stored-value decoder (`codegen_category`/`codegen_variant`) plus
   `creature_family_from_name` (name-based family derivation, see above) plus `const_case` identifier
-  sanitization (SCREAMING_SNAKE_CASE identifiers — a `const` name today, was an `enum` member before
-  2026-08-21 (3), a `static var` name before that, PascalCase CLASS names before that; `pascal_case`
-  itself was removed with the 2026-08-20 (3) collapse below since there's no per-asset/family class
-  left to name). No longer touches `AssetStore`/paths at all.
+  sanitization (identifiers for the generated members; there is no per-asset/family class to name). No longer touches `AssetStore`/paths at all.
 - `AssetClassWriter` — `build_render_common_source` (unchanged) + `build_static_assets_source`/
   `build_dynamic_assets_source` (pure text builders, directly assertable, each emitting one shared
   `Renderer`/`Data` pair via `_static_data_class`/`_static_renderer_class`/`_dynamic_data_class`/
   `_dynamic_renderer_class`, then one `const NAME := &"path"` StringName constant + one `const _ROWS:
-  Dictionary[StringName, Dictionary]` entry per asset/family (2026-08-21 (3), via
+  Dictionary[StringName, Dictionary]` entry per asset/family  (via
   `_static_row_text`/`_dynamic_row_text`) — both now read from `_collect_static_rows`/
   `_collect_dynamic_rows`, see "Generated demo scene" below) +
   `build_demo_scene_source`/`build_demo_scene_tscn` (same "Generated demo scene" section) + a thin
@@ -201,67 +193,6 @@ Coordinator (`main/`):
   persists the commit via the exact same pattern `on_rename`/`on_delete`/`on_duplicate`
   already use: mutate the store directly (or the live doc), then `_mark_dirty()` — the debounced
   flush writes the WHOLE store, so an out-of-band mutation to a non-active asset persists for free.
-
-## 2026-08-20 (2): Manual category tagging replaced the folder convention
-
-The original design above (folder-prefixed virtual paths as the category/family/facing signal) was
-replaced the same day it shipped, after the user tried it and found manually typing
-`"props/rock_a"`-style names tedious and error-prone. Full cutover, no path fallback:
-`AssetClassNaming.category_for_path`/`variant_for_category`/`static_class_name`/`dynamic_family`/
-`dynamic_member_key` (and their private path-splitting helpers) were removed outright. 4 stored
-`render_category` values (`RENDER_CATEGORY_PROP`/`WIND_PLANT`/`FX`/`CREATURE`) even though Prop and
-FX still codegen identically as "static/base" today — kept distinct so a user's FX pick doesn't
-silently alias to Prop in the saved data if FX ever gets its own codegen treatment. `creature_facing`
-is a fixed N/E/S/W picker, never free text (by explicit user choice — narrower than "any named
-variant," but simpler UI). `AssetDocument.FORMAT_VERSION` 44, `AtlasManifest` v6 — see
-`documents/asset_document.gd`'s own dated comment block for the full field-by-field rationale.
-
-## 2026-08-20 (3): Codegen collapsed into shared Renderer/Data classes
-
-The original one-`class`-per-asset (StaticAssets) / one-`class`-per-family (DynamicAssets) design —
-each generated inner class ~25-35 lines, byte-identical except 3-4 baked `const`s — was flagged as
-duplicated generated code (a real screenshot of `static_assets.gd`'s repeated `class Rock extends
-MultiMeshInstance2D:` boilerplate) and replaced the same day with Godot Resources decoupling data from
-logic, at the user's explicit request. Each generated file now holds exactly ONE shared `Renderer`
-class (`extends MultiMeshInstance2D`/`Node2D`, all the place/move/remove/clear or set_facing logic,
-written once) + ONE shared `Data` class (`extends Resource`, plain `var` fields, deliberately no
-`@export` — matches the sibling stronghold project's own existing Resource-based data-blueprint
-convention, `bp_gd/bp_plant.gd` et al, confirmed by reading it before choosing this shape). A static
-asset / creature family is now just `static var NAME: Data` + one `Data.new(...)` assignment inside a
-shared `static func _static_init() -> void:` (Godot 4.4+'s static-constructor hook, available at this
-project's 4.7.1 target) — game code calls the shared `StaticAssets.spawn(StaticAssets.ROCK_A) ->
-Renderer` / `DynamicAssets.spawn(DynamicAssets.WOLF) -> Renderer`, replacing the old
-`StaticAssets.RockA.new()`/`DynamicAssets.Wolf.new()` per-asset-class call.
-
-Per-asset/family identifiers changed from PascalCase class names (`pascal_case`) to SCREAMING_SNAKE
-`static var` names (`AssetClassNaming.const_case`, same tokenization, upcased-and-`_`-joined instead
-of capitalized-and-concatenated) — collision suffixing (`AssetClassWriter._unique_name`) is otherwise
-unchanged, MINUS its brief `ClassDB.class_exists` native-class-collision guard (added earlier the same
-session for a real reported bug: an asset named "tree" generating `class Tree extends
-MultiMeshInstance2D:`, silently shadowing Godot's own `Tree` control and tripping its "hides a native
-class" editor warning) — that guard is now dead weight and was removed, since a `static var` never
-triggers that warning; a `test_static_source_name_matching_native_class_name_is_not_suffixed`
-regression test locks in the removal (a "tree"-named asset now correctly stays unsuffixed).
-
-Declaration order in generated output is `Data` before `Renderer` in both files (not the reverse) —
-`Renderer._init(data: Data)`/`spawn(data: Data) -> Renderer` type-reference the sibling nested class,
-and while outer-method-referencing-its-own-nested-classes is the well-established-safe GDScript
-direction (the documented broken case, above, is nested-class-reaching-INTO-its-ENCLOSING-class, not
-sibling-to-sibling), ordering data first removes even the theoretical risk for zero cost.
-
-`tests/unit/asset_class_writer_test.gd`'s 3 "exercise real MultiMesh/ShaderMaterial semantics" tests
-needed a new invocation pattern since there's no more per-asset nested class to pull via
-`script.get_script_constant_map()`: `_compiled_instance(src)` compiles the source via the suite's
-existing `GDScript.new()`+`source_code`+`reload()` path, then EXPLICITLY calls `._static_init()` on
-the resulting instance before returning it — rather than trust Godot's "runs once automatically" static-
-constructor timing for this unusual anonymous-script load path (the same path whose lack of real
-`class_name` registration is why `_render_common.gd` had to be an independent file in the first
-place), the explicit call removes the doubt outright (harmless — every `_static_init()` assignment is
-idempotent). Direct member access on the `RefCounted`-typed instance local (`inst.ROCK_A`,
-`inst.spawn(...)`) works fine despite the declared static type not knowing those members — confirmed
-empirically by the passing suite, the same "duck-type through a script-extended base type" mechanic
-the PRE-EXISTING suite already relied on (`rock.place(...)` on a plain `MultiMeshInstance2D`-typed
-local).
 
 ## 2026-08-21: Generated demo scene
 
@@ -330,109 +261,6 @@ readback under the headless dummy driver. Verify a real export's
 output by regenerating `stronghold/assets/atlas/assets_demo.gd`/`.tscn` for real and headless-running
 it a few frames (`Godot ... --headless --path . --quit-after 60` from inside `stronghold/`) to confirm
 no runtime errors against whatever the current real library actually contains.
-
-## 2026-08-21 (2): per-asset identifiers became an enum + row table
-
-From a screenshot of the generated `static_assets.gd`'s `static var TERRAIN: Data` / `static var
-ROCK_LARGE: Data` / ... block, the user pointed out every one of these is the same type, and asked for
-them to become enum items instead, minimizing the parameters needed to instance one. The call shape
-was already right (`StaticAssets.spawn(StaticAssets.ROCK_A)`), but getting there needed TWO generated
-declarations per asset — a `static var ROCK_A: Data` plus a `ROCK_A = Data.new(...)` line inside a
-shared `static func _static_init() -> void:` — and that `_static_init()` static-constructor mechanism
-was the trickiest part of the 2026-08-20 (3) collapse below (its "runs once automatically" timing
-isn't trustworthy for an anonymously-compiled script, the reason `asset_class_writer_test.gd`'s
-`_compiled_instance` helper used to call it explicitly).
-
-Per-asset/family identifiers are now a plain unscoped `enum { ROCK_A, FERN }` (no enum type name —
-just int constants directly on the class) plus a positional `const _ROWS: Array[Dictionary]`, index
-`i` holding row `i`'s own asset data:
-```gdscript
-enum { ROCK_A, FERN }
-
-const _ROWS: Array[Dictionary] = [
-	{"page": 0, "variant": "base", "uv": Color(...)},   # ROCK_A
-	{"page": 0, "variant": "wind", "uv": Color(...)},   # FERN
-]
-
-static func spawn(kind: int) -> Renderer:
-	var row: Dictionary = _ROWS[kind]
-	return Renderer.new(Data.new(row["page"], row["variant"], row["uv"]))
-```
-An `Array[Dictionary]` indexed by the enum member's own ordinal, not a `Dictionary[int, Dictionary]`
-keyed BY the enum members — deliberately, to avoid relying on "are enum members legal as `const`
-dict-literal keys" (untested in this codebase); positional indexing has no such question, since both
-the enum and the array are built from the exact same `rows` list in the exact same order
-(`_collect_static_rows`/`_collect_dynamic_rows`, added in the "Generated demo scene" section above,
-unaffected by this change). The trailing `# NAME` comment on each row is documentation only.
-
-**`Data`/`Renderer` are UNCHANGED — only identifier STORAGE collapsed further, not the logic/data
-split itself.** `Data` stays a real `Resource` (the user's own explicit choice earlier in this same
-session, matching `bp_gd/bp_plant.gd`'s convention) — `spawn(kind: int)` just builds one on demand
-from the looked-up row instead of the caller (or `_static_init()`) having pre-built one. `spawn`'s own
-signature is the only thing that changed, from `spawn(data: Data) -> Renderer` to `spawn(kind: int) ->
-Renderer` — every existing `StaticAssets.NAME`/`DynamicAssets.NAME` reference (this doc, the demo
-generator's own output, real game code already written against the old shape) needed ZERO call-site
-changes, since an unscoped enum member and a `static var` are both just plain `ClassName.NAME` access.
-
-**The whole `_static_init()` static-constructor-timing question is gone, not just worked around.**
-Every per-asset declaration is now a compile-time `enum`/`const`, available the instant the script
-loads — no constructor call needed in ANY context, including `asset_class_writer_test.gd`'s own
-`GDScript.new()+reload()` compiles. `_compiled_instance`'s explicit `inst._static_init()` call was
-deleted outright (there's nothing left to call); its 3 downstream tests (`place`/`remove`/growth,
-facing-swap) needed no other changes — `inst.ROCK_A`/`inst.spawn(...)` duck-type exactly as before,
-`ROCK_A` now just resolves to an `int` instead of a pre-built `Data` object. `spawn()`'s body text is
-also now unconditional regardless of row count (no more `if rows.is_empty(): append("\tpass")` special
-case anywhere in `AssetClassWriter`) — an empty batch is simply `enum {}` / `const _ROWS:
-Array[Dictionary] = []`, and `spawn()` would only ever be called with an out-of-range `kind` if game
-code passed one that was never a real declared member, which isn't this generator's problem to guard
-against (same "trust the caller" boundary the rest of this codebase's generated API already has).
-
-## 2026-08-21 (3): identifiers became const StringName paths
-
-Same day, one more turn: the user asked for the `enum` above to become `const` `StringName`
-constants instead, each value "a unique path for each asset" rather than an opaque `int` ordinal.
-Confirmed via AskUserQuestion: the path is the asset's own `AtlasManifest.Entry.source_path` — the
-stable AssetStore virtual path (e.g. `"props/rock_a"`), already guaranteed unique by the store itself,
-so no suffixing is ever needed at the VALUE level (unlike the const_case'd IDENTIFIER, which still can
-collide and still gets `_unique_name`-suffixed exactly as before — two different paths, e.g.
-`"props/rock-a"` and `"creatures/rock_a"`, can const-case to the same `ROCK_A`). A creature family
-(several facing entries merged into one row) has no single real `source_path` of its own, so it uses
-its own derived family string instead (e.g. `"wolf"`) — synthetic but still unique, since two
-different families never share a derived name (the same `_unique_name` guarantee that already applied
-to the family's IDENTIFIER now also covers its path).
-
-```gdscript
-const ROCK_A := &"props/rock_a"
-const FERN := &"plants/fern"
-
-const _ROWS: Dictionary[StringName, Dictionary] = {
-	&"props/rock_a": {"page": 0, "variant": "base", "uv": Color(...)},   # ROCK_A
-	&"plants/fern": {"page": 0, "variant": "wind", "uv": Color(...)},   # FERN
-}
-
-static func spawn(kind: StringName) -> Renderer:
-	var row: Dictionary = _ROWS[kind]
-	return Renderer.new(Data.new(row["page"], row["variant"], row["uv"]))
-```
-
-`_ROWS`'s own keys are the raw `&"..."` literal again, not a reference to the sibling `const ROCK_A`
-symbol — same "don't introduce an untested GDScript const/collection edge case" caution the (2) section
-above already applied when it chose a positional `Array` over a `Dictionary` keyed BY enum members; a
-const-to-const reference as a dict-literal key is normally unremarkable in GDScript (e.g. `const B :=
-A + 1`), but repeating one short literal string costs nothing and removes the question entirely. This
-also fully retires the ONE thing the enum design still needed bookkeeping for — row `i` in `_ROWS` had
-to correspond to enum member `i`, mitigated only by a non-load-bearing trailing comment; a dict keyed
-directly by each asset's own path has no positional dependency left at all (the `# NAME` comment stays,
-purely for human readability now).
-
-`Data`/`Renderer` are UNCHANGED again — only the identifier's own type changed (`StringName` instead
-of `int`), and `StaticAssets.ROCK_A`/`DynamicAssets.WOLF` call sites (this doc, the demo generator's
-own output, real game code) needed zero changes, same as every prior step of this identifier's
-evolution — a `const`, an unscoped `enum` member, and a `static var` are all just `ClassName.NAME`
-access. `_collect_static_rows`/`_collect_dynamic_rows` each gained a `"path"` key (`e.source_path` for
-static rows; the already-computed `raw_family` string for dynamic rows) alongside their existing
-`"name"`/`"size"` keys — no new derivation needed for the dynamic side, just stashing a value the loop
-already had in hand.
 
 ## 2026-08-21 (4): hardcoded strings in the generated output became named StringName constants
 
@@ -630,11 +458,9 @@ matches the stub's own pre-export state exactly.
 **Path lookup is a positional `Array[StringName]` indexed by the enum's own ordinal, not a
 `Dictionary` keyed by enum member** — deliberately, the same caution `_static_row_text`'s own doc
 comment already applies elsewhere in this file: an enum member used as a `const` dict-literal key is
-an untested GDScript edge case this generator has avoided since the 2026-08-21 (2) entry above (it's
-exactly why static/dynamic identifiers moved OFF an unscoped `enum` in the first place, toward the
-StringName-`const` shape they have today). Positional-by-ordinal sidesteps the question entirely —
-`_STATIC_PATHS[Static.ROCK_A]` is plain array indexing, no const-folding involved — and mirrors that
-same 2026-08-21 (2) design (an `enum` + positional `Array`), just index-shifted by 1 for the `none`
+an untested GDScript edge case this generator has avoided (it's
+exactly why static/dynamic identifiers are not an unscoped `enum`). Positional-by-ordinal sidesteps the question entirely —
+`_STATIC_PATHS[Static.ROCK_A]` is plain array indexing, no const-folding involved — and is just index-shifted by 1 for the `none`
 sentinel.
 
 **Two new small row-collectors in `AssetClassWriter`, deliberately separate from
@@ -713,7 +539,7 @@ behavior changed as a direct consequence: it used to return `&""` (a hand-writte
 array's own index-0 slot); now, with no special-casing at all, `find_key(0)` legitimately returns the
 literal string `"none"` itself. A caller that spawns with that StringName hits the exact same
 `_ROWS[kind]` KeyError every other invalid `kind` already produces (`spawn()`'s established
-"trust the caller" boundary, see the 2026-08-21 (2)/(3) entries above) — no worse than the old `&""`
+"trust the caller" boundary) — no worse than the old `&""`
 behavior, which also had no matching `_ROWS` entry and would ALSO have KeyError'd on an actual spawn
 attempt.
 

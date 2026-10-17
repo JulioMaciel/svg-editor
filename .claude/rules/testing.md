@@ -4,7 +4,7 @@ paths:
 ---
 # Test framework conventions
 
-Our own ~2-file runner under `tests/framework/` (no third-party dependency — copied from the IDE).
+Our own runner under `tests/framework/` (runner + base classes) (no third-party dependency — copied from the IDE).
 It discovers `tests/**/*_test.gd`, runs each suite, prints a summary, and exits 0 (all pass) / 1
 (any failure or none found).
 

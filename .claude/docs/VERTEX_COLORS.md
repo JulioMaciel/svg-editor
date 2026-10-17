@@ -2,7 +2,7 @@
 
 Per-vertex explicit color overrides that auto-interpolate across a face's own corners, like
 standard 3D mesh vertex-color painting. See CLAUDE.md's Domain model / architecture map for a
-one-line pointer here, and DEVLOG.md 2026-08-19 for the build entry.
+one-line pointer here.
 
 ## Why this exists / non-breaking guarantee
 
@@ -192,7 +192,7 @@ unchanged — it only ever runs once per manual export, so its own unconditional
 
 Fix (6), follow-up: (5) fixed the redraw-frequency half of the perf problem but not zooming
 specifically — reported as "still quite broken on zooming." Root cause: (5)'s cheap key still had
-one view-dependent ingredient, `world_bbox`, computed by the CALLER via `CanvasView._world_bbox(pts)`
+one view-dependent ingredient, `world_bbox`, computed by the CALLER
 from the currently on-screen `pts`. A curved face's screen-space boundary is sampled at a
 ZOOM-DEPENDENT density (`_curve_screen_points`'s own doc comment: "finely enough… to look smooth at
 any zoom without over-sampling tiny edges"), so `world_bbox`'s exact floating-point extent shifted

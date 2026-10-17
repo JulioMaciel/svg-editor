@@ -1,6 +1,6 @@
 # Compound shapes — one shape, several closed outlines (`FaceData.part_of`)
 
-Per-feature deep-dive doc (see `../../CLAUDE.md`'s "Knowledge base layout" — **read on demand**, only
+Per-feature deep-dive doc (see `../../CLAUDE.md`'s "Knowledge base" — **read on demand**, only
 when working on this feature; `../../CLAUDE.md` itself keeps just short pointers).
 
 ## What it is
@@ -74,7 +74,7 @@ The grid model **has holes again**, as rings on the face (`HOLES.md`). From FORM
 region was split into hole-free pieces of one compound (`RegionBool.split_holes`, then `ExactSplit` rebuilt the
 pieces exactly along straight cut sources); that cost seams, `SeamTwins` bookkeeping, a straight cut through every
 hole and lossy hole fills in SVG -> grid. All of it is deleted: `split_holes` and its cut machinery, `ExactSplit`,
-`BoundaryStitch.straight_source`/`subpath_source`, the `compound` plan field, `SvgHoleCover`. The producers:
+the `compound` plan field, `SvgHoleCover`. The producers:
 
 - **`SvgToGrid._emit_path`**: an outer with holes is one face with hole rings (`SVG_ASSETS.md` "Holes are rings").
 - **`ShapeSubtract`**: a target is ONE region (`RegionBool.make(outer, holes)`), a cutter's holes are rings too, and
@@ -112,7 +112,7 @@ IDENTICAL outline (width, colour, align, join, layer) are outlined as ONE shape:
   off-screen still draws it, since it may outline on-screen siblings), `AtlasBoundarySampler.build`
   (appended after the anchor's fill entry) and FitCanvas's ghost. The other members draw nothing.
 
-`LayerOutline.content_regions` and `ExportBounds`' outline reach stay per face: a per-face band along
+`LayerOutline`'s regions and `ExportBounds`' outline reach stay per face: a per-face band along
 a cut lies inside the union's fill anyway, so the silhouette and the reach come out the same.
 
 ## Old files

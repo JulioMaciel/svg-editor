@@ -1,21 +1,13 @@
 # Crisp edges — analytic-SDF reconstruction shipped as a shared atlas
 
-Per-feature deep-dive doc (see `../../CLAUDE.md`'s "Knowledge base layout" — **read on demand**, only
-when working on this feature; `../../CLAUDE.md` itself keeps just a one-line pointer). This one
-cluster spans **fourteen** DEVLOG entries (2026-07-17 (6) through 2026-07-18 (17), then (19)-(20) —
-(18) in between is the unrelated Variants-feature removal) as the technique went through several
-genuinely wrong attempts before landing — that history is the point of this doc: read it before
-touching this code again, so a future pass doesn't re-walk the same dead ends.
-
-**2026-08-07: the Preview dock (the live "as-in-game" inspection panel this technique was originally
-prototyped in) was fully removed** — see `../../CLAUDE.md`'s removal note. The SDF-bake math and the
-game-facing shader documented below survive unchanged, now living solely in `GamePreviewRenderer` as
-Atlas Export's own baking step; every mention of the Preview dock/`PreviewPanel` below is historical
-context for *why* the technique looks the way it does, not live code.
+Per-feature deep-dive doc (see `../../CLAUDE.md`'s "Knowledge base" — **read on demand**, only when working on this feature).
+The technique went through several genuinely wrong attempts before landing; the dead ends are recorded inline below so a
+future pass does not re-walk them. The old Preview dock (where the technique was prototyped) is gone: the SDF-bake math and the
+game-facing shader below live in `GamePreviewRenderer` as Atlas Export's own baking step.
 
 ## What it is
 
-**Atlas Export** (`AtlasExportCoordinator`, DEVLOG (16)) — the *only* game asset export path
+**Atlas Export** (`AtlasExportCoordinator`) — the *only* game asset export path
 (the old flat per-file SVG export and flat-baked atlas mode were both retired in favor of this,
 see "Standing decision" in `../../CLAUDE.md`). Every batch-exported file gets packed into one
 **shared SDF atlas + one shared color atlas** (not a texture pair per sprite), plus one shared
@@ -30,18 +22,18 @@ this export path — see the 2026-08-07 note above.
 Three earlier approaches were tried and rejected in this exact order; understanding why each failed
 is load-bearing for anyone touching this code:
 
-1. **Hard alpha-threshold** (`ALPHA = step(0.5, ALPHA)` on the existing raster — DEVLOG (6)/(7)).
+1. **Hard alpha-threshold** (`ALPHA = step(0.5, ALPHA)` on the existing raster).
    Binarizing thorvg's own noisy per-pixel coverage at a handful of source pixels can't approximate
    a diagonal cleanly — produces an uneven, broken-looking notch pattern, not a clean line. Rejected
    outright by the user ("real lines, not pixels"). Also needed Nearest filter forced on to even
    show the binarization, which is its own UX smell.
-2. **SDF baked once at a fixed resolution, then just zoomed like any other texture** (DEVLOG (8)/(9)).
+2. **SDF baked once at a fixed resolution, then just zoomed like any other texture**.
    Wrong architecture: SDF's whole trick — staying crisp at *any* zoom — only works if the
    reconstruction shader (the `fwidth`-based `smoothstep` below) runs at the actual *displayed*
    resolution each frame, because `fwidth` needs the real on-screen derivative. Baking it once at a
    small fixed size and then blitting that finished bitmap around is barely different from plain
    antialiasing, just repackaged — looked the same as attempt 1 all over again.
-3. **`max(face_coverage, raw_alpha)` as a stroke/open-line fallback** (DEVLOG (11)). Once the live
+3. **`max(face_coverage, raw_alpha)` as a stroke/open-line fallback**. Once the live
    shader was in place, this let thorvg's own *wider* (in screen pixels, once zoomed) antialiasing
    band poke through outside the SDF's tight one, showing up as ghost jagged pixels around the new
    clean edge. Alpha is `face_coverage` alone now — no raster fallback at all.
@@ -53,10 +45,10 @@ fragment math minus the per-instance UV remap):
 
 ```glsl
 void fragment() {
-    vec4 fill = texture(color_tex, UV);       // bilinear-sampled at display time (DEVLOG (17))
+    vec4 fill = texture(color_tex, UV);       // bilinear-sampled at display time
     float enc = texture(sdf_tex, UV).r;        // smooth analytic signed distance, bilinear-sampled
     float d = (enc - 0.5) * 2.0 * spread_cells;
-    float aa = max(fwidth(d) * 0.25, 0.0001);   // screen-space AA width, tuned snug (DEVLOG (13)/(14))
+    float aa = max(fwidth(d) * 0.25, 0.0001);   // screen-space AA width, tuned snug
     float face_coverage = 1.0 - smoothstep(-aa, aa, d);
     COLOR = vec4(fill.rgb, face_coverage * fill.a);
 }
@@ -74,7 +66,7 @@ void fragment() {
   so the blob boundary can blend softly while the fill still reads as one shape's flat color, never
   an average of two." **Known limitation**: because it's a flat swatch, a gradient or texture-recipe
   fill degrades to one representative color under Crisp — see "Fill fidelity" below.
-  - **Display-time sampling is `filter_linear`, not `filter_nearest` (DEVLOG (17)).** Originally
+  - **Display-time sampling is `filter_linear`, not `filter_nearest`.** Originally
     nearest, matching the bake's own hard-nearest logic — but that meant `sdf_tex` only ever
     antialiases an asset's *outer* silhouette (the union of all its faces); every boundary *between
     two faces of the same asset* (a terrain patch, a tree's layered canopy, a rock's shading blob)
@@ -87,8 +79,7 @@ void fragment() {
     (which was blending toward a genuinely *transparent* background texel in the old raw-raster
     path) on the reasoning that "any real asset is opaque everywhere in this texture, so linear
     sampling only ever blends between two real face colors, never toward transparency" — true for a
-    flat swatch, but **(10)'s bug was genuinely REINTRODUCED once real gradients could bake (DEVLOG
-    2026-08-16 (4))**: `paint`'s callable is evaluated even for the nearest-polygon halo/fallback
+    flat swatch, but **(10)'s bug was genuinely REINTRODUCED once real gradients could bake**: `paint`'s callable is evaluated even for the nearest-polygon halo/fallback
     outside a polygon's own silhouette, and a gradient with a transparent stop (a real, legitimate
     author choice — e.g. `tip_fade`, or a soft cross-track-faded stroke edge) returns a genuinely
     transparent color there, right next to a flat-opaque neighbor polygon — the same dark-fringe
@@ -101,7 +92,7 @@ void fragment() {
     doc comment. A no-op for any opaque texel, so this doesn't change how any flat/opaque asset
     renders.
   - **Which face's color wins at a given texel is containment-first, not nearest-boundary-first
-    (DEVLOG (19)).** `PolygonSdf.nearest_polygon_index` used to pick whichever polygon's boundary
+.** `PolygonSdf.nearest_polygon_index` used to pick whichever polygon's boundary
     was geometrically closest, full stop — for a point genuinely inside one face (e.g. the tree
     asset's trunk) but near a *different*, overlapping face's edge (the canopy blob legitimately
     covering the trunk's top), that neighbor's boundary was often nearer than the containing face's
@@ -110,7 +101,7 @@ void fragment() {
     actually contains the point wins, matching plain painter's-algorithm overlap semantics — same
     order `FaceBoundarySampler`/`CanvasView` already paint in); nearest-boundary distance is now only
     the fallback for points outside every polygon (still needed for the outer AA halo).
-- **`face_coverage * fill.a` (2026-08-16 fix, DEVLOG).** `fill.a` (color_tex's own alpha) used to be
+- **`face_coverage * fill.a` (2026-08-16 fix).** `fill.a` (color_tex's own alpha) used to be
   discarded outright — final alpha was `face_coverage` alone, pure SDF-silhouette coverage. That was
   correct back when every fill was opaque everywhere, but once a real per-pixel gradient could bake
   genuine alpha variation (an `EdgeGradient` with `tip_fade`, or any gradient stop with alpha < 1),
@@ -121,10 +112,8 @@ void fragment() {
 - **`fwidth(d)`** is the widest antialiasing band that avoids aliasing; the `* 0.25` multiplier trades
   a little of that safety margin for visible sharpness, at the *exact same* per-fragment cost (still
   2 texture fetches + a few ALU ops) — a tuning constant, not an algorithm change, so it's free for
-  runtime performance regardless of its value (DEVLOG (13) went 1.0→0.6, (14) went 0.6→0.25, close
-  to the floor before a literal hard step would reintroduce true aliasing/shimmer on a live/moving
-  game view — acceptable to flirt with in a static preview, not worth it for a shipped shader).
-- **Corner rounding** (DEVLOG (12)): a single-channel SDF baked 1:1 with grid cells and bilinearly
+  runtime performance regardless of its value.
+- **Corner rounding**: a single-channel SDF baked 1:1 with grid cells and bilinearly
   reconstructed visibly rounds convex corners — their true position lives at sub-texel precision a
   coarse bake never captures (the same reason MSDF exists for crisp text at any scale; not applied
   here, since a much cheaper fix sufficed). `GamePreviewRenderer.SDF_BAKE_SUPERSAMPLE` (8) bakes at
@@ -138,14 +127,14 @@ void fragment() {
   risk once supersampling proved good enough.
 - **Bbox-pruned per-pixel polygon culling (2026-08-16)** — a real multi-asset Atlas Export batch
   showed this O(pixels × segments) cost is the actual bottleneck (minutes, not the threading dispatch
-  around it, see DEVLOG 2026-08-16 "PolygonSdf bbox-pruned..."). `union_signed_distance`/
+  around it). `union_signed_distance`/
   `nearest_polygon_index` gained an optional `bboxes: Array[Rect2]` param (one entry per polygon,
   precomputed ONCE per `bake`/`bake_color` call, not per pixel) — a polygon whose bbox the query point
   sits outside of is skipped outright (its true distance is provably >= the bbox distance, so it
   can't beat an already-as-good running best), a big win for any asset with several spatially-
   separated parts. Proven exact, not a heuristic: a polygon whose bbox CONTAINS the point is always
   still fully evaluated (the bound is 0/useless there), which is what keeps overlapping/nested
-  polygons (the exact scenario DEVLOG (19) above cared about) correct — see
+  polygons correct — see
   `polygon_sdf_test.gd`'s bbox-specific tests. Every pre-existing `PolygonSdf` test still passes
   verbatim (bboxes are opt-in via the trailing param; omitted = old behavior, unchanged).
 - **Per-bake spatial index, `PolygonIndex` (2026-09-24)** — bbox pruning does nothing for a polygon
@@ -160,13 +149,12 @@ void fragment() {
   differences found are texels where `is_point_in_polygon`'s own skewed ray passed through a vertex and
   flipped its parity. Measured per Atlas Export bake (4x SDF + flat colour pass): maga5.5_grid 419s + 56s
   -> 9.4s + 8.1s, human 32.9s + 14.3s -> 4.6s + 8.5s, maga_cc 4.1s + 1.5s -> 2.0s + 1.0s.
-- **Point-count/tessellation-density blowup (DEVLOG 2026-08-16 "Tessellation point-count scoping
-  investigation") — scoped, not yet fixed.** The remaining real bottleneck for several assets isn't
+- **Point-count/tessellation-density blowup — scoped, not yet fixed.** The remaining real bottleneck for several assets isn't
   pixel count at all: `StrokeRibbon`'s ROUND join always inserts a fixed 7 points per bend regardless
   of angle, `FaceBoundarySampler.CURVE_STEPS` is a flat 12-segment curve subdivision, `SketchStroke`
   densifies up to 16x per segment — one real asset's polygons hit 800-1000+ points each from this,
   independent of `PolygonSdf`'s own per-pixel cost. All three are shared with live canvas rendering
-  and/or SVG export, not bake-only, so a fix needs its own design pass — see the DEVLOG entry for the
+  and/or SVG export, not bake-only, so a fix needs its own design pass — see the
   full per-constant call-site map.
 - **SDF render resolution decoupled from the packing/manifest resolution (2026-08-16 follow-up,
   sibling to the color decoupling above).** `SDF_BAKE_MAX_CELLS`'s 256-cell cap is fine for the
@@ -222,7 +210,7 @@ identical shader and the identical bake, so the difference wasn't the shader at 
 
 - **`edge_samples`** (`GamePreviewRenderer.COLOR_EDGE_SAMPLES` = 2, i.e. 2×2): a texel whose own 3×3
   neighborhood doesn't all resolve to the same winning polygon is resolved once per sub-sample and
-  averaged in PREMULTIPLIED space (the same storage form, for the same DEVLOG (10) reason — a
+  averaged in PREMULTIPLIED space (the same storage form, for the same reason as above — a
   transparent sub-sample can only ever pull the average toward transparent). Winners are computed
   once into a coarse index map up front, which doubles as the "is this texel on a seam" test, so only
   a perimeter pays the extra samples, never an area.
@@ -351,12 +339,12 @@ kept.
 ## Exporting to the game — one shared atlas, one shader, MultiMesh2D-ready
 
 Atlas Export (`main/atlas_export_coordinator.gd`, `AtlasExportCoordinator`) is now the **one** export
-path (DEVLOG (16)) — the old per-file flat `SvgExporter` disk write and the old flat-baked atlas mode
+path — the old per-file flat `SvgExporter` disk write and the old flat-baked atlas mode
 (`CanvasBaker`) are both gone. **Manual-only** (reversed 2026-08-04, see `.claude/docs/ATLAS_EXPORT.md`
 "What it is") — no automatic/debounced trigger; the only two triggers are the status bar's pending-
 export pill and Ctrl+E (`FILE_EXPORT`), both flushing `editor_shell._export_saver` straight into
 `run_export`, always every asset in the in-memory `AssetStore` (2026-08-16 added whole-asset content-
-hash caching on top — see DEVLOG "Atlas Export: whole-asset caching..." — so an unchanged asset skips
+hash caching on top — so an unchanged asset skips
 the bake and reuses its previously-written pixels instead of always re-baking every asset).
 
 Per file: `AtlasBoundarySampler.build` (not `FaceBoundarySampler.polygons` directly —
@@ -391,7 +379,7 @@ gradient now bakes its EXACT per-pixel color (`FaceGradient`/`EdgeGradient`'s ow
 `axis_t`/cross-track formulas, evaluated directly per bake texel — no rasterization/GPU-interpolation
 step involved at all, so none of the seam classes documented elsewhere in this repo for the live
 canvas's own mesh-based gradient rendering can occur here) instead of one representative swatch. See
-`AtlasBoundarySampler`'s own doc comment and `../../DEVLOG.md` 2026-08-16. A texture-recipe
+`AtlasBoundarySampler`'s own doc comment. A texture-recipe
 (procedural marker) fill still degrades to one flat swatch — same as before, still tracked as a
 `../../TODO.md` candidate (source `color_tex` from a real raster bake instead).
 
@@ -426,7 +414,7 @@ guarantee as the rest of this feature.
 
 ## Recommended in-game usage pattern (MultiMesh2D)
 
-None of this is built in `stronghold` yet except the DEVLOG (16) proof scene — this is the concrete
+None of this is built in `stronghold` yet except the proof scene — this is the concrete
 recipe:
 
 - **One `MultiMeshInstance2D` per atlas *page***, not per sprite. `multimesh = MultiMesh.new()`;
@@ -443,7 +431,7 @@ recipe:
   page). The shader's `vertex()` reads this as `INSTANCE_CUSTOM`
   and remaps `UV` into that sub-rect before the fragment stage samples it. `QuadMesh`'s own default
   UV is V-flipped for 2D use (it's a 3D-oriented `PrimitiveMesh`) — the shader flips it back before
-  remapping (DEVLOG (20)), so a plain `QuadMesh` (as recommended below) renders right-side up with
+  remapping, so a plain `QuadMesh` (as recommended below) renders right-side up with
   no caller-side workaround needed.
 - **Material**: one `ShaderMaterial` (`crisp_edges_atlas.gdshader`) shared by the whole
   `MultiMeshInstance2D`, with `sdf_atlas`/`color_atlas` set to that page's two PNGs and
@@ -460,51 +448,11 @@ recipe:
   at all — using Crisp-shaded art *within* a TileMap would need a custom `TileData` shader override
   or per-cell `MultiMeshInstance2D` placement instead of `TileMap`'s own cell rendering. Not built.
 
-## v1 scope — known, accepted gaps (stroke/line baking fixed 2026-08-16; see below)
-
-- **Flat fill fidelity for texture-recipe patterns only** (see "Fill fidelity" above) — a real
-  gradient (face OR stroke) now bakes exactly; a hand-painted texture-recipe fill still degrades to
-  one flat swatch, still a `../../TODO.md` candidate.
-
-## Stroke/line geometry now baked too (2026-08-16)
-
-**Previously**: `FaceBoundarySampler`/`PolygonSdf` only modeled closed face loops — a stroked edge or
-a standalone open line (Line tool) had no SDF opinion at all, so under Crisp it was simply invisible.
-
-**Now**: `AtlasBoundarySampler` (`features/atlas_boundary_sampler.gd`) — a new sibling to
-`FaceBoundarySampler` — walks `TopologyOps.layer_shapes` per visible layer (the same non-quadratic
-"face + its boundary, or a standalone chain" enumeration the Layers panel already uses) and turns
-every stroke into real fillable ribbon polygon(s) via the SAME `StrokeRibbon`/`DashSplitter`/
-`SketchStroke` primitives `CanvasView._draw_ribbon_edge` already builds on-screen geometry from — one
-polygon per sketch-pass x parallel-line x dash-"on"-run, exactly mirroring what's already rendered
-live. A genuine bend between two independent standalone edges gets `EdgeJointGeometry
-.join_bridge_polygon`/`concave_join_bridge_polygon` (2026-08-16, extended same-day from an initial
-convex-only fill to BOTH sides — a sharp/acute bend can leave a real gap on the concave side too, not
-just the convex one; see DEVLOG 2026-08-16 (6)) — deliberately does NOT attempt the abandoned
-concave-side smooth-GRADIENT-blend feature reverted 4x the prior week (`../../DEVLOG.md` 2026-08-15
-(8)-(19)), a different, harder problem (live GPU-mesh color blending) than this flat-blended-patch
-silhouette fill — so a bent BUTT-capped chain doesn't leave a silhouette hole on either side.
-`AtlasExport
-Coordinator`/`tools/export_game_assets.gd` both now build `polygons`/`colors`/`paint` via
-`AtlasBoundarySampler.build(doc, -Vector2(bounds.position), texels_per_cell)` instead of
-`FaceBoundarySampler.polygons()` directly — `FaceBoundarySampler`'s own public API is
-untouched (still used elsewhere), just no longer the atlas bake's own entry point.
-
-**Zero runtime/shader cost either way** — `GamePreviewRenderer.CRISP_EDGE_ATLAS_SHADER_SRC` is
-byte-identical; every new cost (more polygons in `PolygonSdf`'s own O(pixels x segments) loop, the
-new per-texel `Callable` invocations for a gradient) is inside `AtlasExportCoordinator.run_export()`'s
-existing offline per-asset bake loop, unreachable from any game-facing code path.
-
-`EdgeGradientMath`/`EdgeJointGeometry` (`features/`) hold the actual per-point gradient/joint math,
-lifted verbatim out of `CanvasView` (which now just delegates to them) so the live canvas and the
-bake share one implementation instead of two copies drifting apart — see their own class doc
-comments and `../../DEVLOG.md` 2026-08-16.
-
 ## File map
 
 Data (`documents/`):
 - `atlas_manifest.gd` (`AtlasManifest`) — v3 shape, one entry per `.svgart` file, no per-variant
-  nesting (see "Exporting to the game" above, DEVLOG (18)). `build`/`write(entries, sdf_page_files,
+  nesting (see "Exporting to the game" above). `build`/`write(entries, sdf_page_files,
   color_page_files, page_size, shader_filename, spread_cells, ...)`.
 - `atlas_packer.gd` (`AtlasPacker`) / `atlas_writer.gd` (`AtlasWriter`) — unchanged pure
   geometry/blit-and-edge-extend helpers (see `../../ATLAS_EXPORT.md`... actually
@@ -541,60 +489,4 @@ pure geometry/distance math), `game_preview_renderer_test.gd` (`sdf_bake_dims` o
 (unchanged). **`AtlasExportCoordinator` itself has no test file** — it needs `DocumentIO`/`Settings`
 wiring, same untested-by-design boundary the rest of this codebase's UI-owning coordinators have.
 **The atlas shader's actual on-screen sharpness/batching has no headless test** — verified by
-building the EXE and by the `stronghold` proof scene (DEVLOG (16)).
-
-## Build history
-
-- `../../DEVLOG.md` **2026-07-17 (6)** — shipped the (later-rejected) hard alpha-threshold Crisp
-  toggle.
-- **(7)** — forced Nearest filter on when Crisp is on (needed for the threshold approach to show at
-  all; later reverted in (9)).
-- **(8)** — user rejected the threshold result outright ("real lines, not pixels"); rebuilt as a
-  baked analytic SDF pass — still architecturally wrong (baked once, not live).
-- **(9)** — found the real bug: SDF must reconstruct live, at display time. Moved the shader into
-  `PreviewPanel`; reverted (7)'s Nearest-filter forcing (now counterproductive).
-- **(10)** — found a second, distinct bug: dark fringe from sampling color off a texel blended
-  toward transparent/black. Added the separate hard-nearest `color_tex`.
-- **(11)** — found a third, distinct bug: residual jagged "ghost" pixels from the `max(face_coverage,
-  raw_alpha)` stroke fallback letting the old wide AA band show through. Dropped the fallback.
-- **(12)** — corners visibly rounded (expected SDF/bilinear limitation, not a bug this time).
-  Supersampled the bake 8× (capped) via `PolygonSdf`'s new `cell_size` param.
-- **(13)**/**(14)** — user confirmed it worked, asked for sharper; tightened the AA band multiplier
-  (1.0 → 0.6 → 0.25), a free (zero runtime cost) tuning constant.
-- **(15)** — first export pass: one texture pair per canvas, one `Sprite2D`+`ShaderMaterial` per
-  sprite (`CrispEdgeExport`). **Rejected by the user** — didn't match the actual goal (shared atlas,
-  MultiMesh2D batching) — fully superseded by (16), not kept.
-- **(16)** — the real export: replaced (15) with a shared SDF+color atlas integrated into the
-  existing Atlas Export pipeline (`AtlasPacker`/`AtlasWriter`/`AtlasManifest` v2), retired the old
-  flat per-canvas SVG export and flat-baked atlas mode entirely (`CanvasExporter.export_all`,
-  `CanvasBaker`, `VariantManifest` all removed), added the MultiMesh-aware
-  `CRISP_EDGE_ATLAS_SHADER_SRC`, and built a real proof-of-concept `MultiMeshInstance2D` scene in
-  `stronghold` (still otherwise greenfield) confirming it renders correctly and batches.
-- This doc — all of the above pulled into one place per `../../CLAUDE.md`'s "spin out a per-feature
-  doc when several entries turn out to be one isolated cluster" rule.
-- **(17)** — user built real game-art content (terrain/grass/tree/rock) and ran the `stronghold`
-  proof scene themselves; screenshot showed oversized/overlapping instances (the demo scene's own
-  `TILE_SPACING`/`DISPLAY_SCALE`/camera-zoom constants, not a pipeline bug — fixed) and blocky
-  internal same-asset seams (a real pipeline gap: `color_tex`/`color_atlas` switched
-  `filter_nearest` → `filter_linear`, see "Standing decision" above for why that's safe).
-- **(18)** — unrelated: the Variants (multi-canvas) feature was removed project-wide. Atlas Export's
-  manifest bumped to v3 (flat per-file, no per-variant nesting — see `../../CLAUDE.md`), and the
-  tool scripts (17) used (`tools/build_game_assets.gd`/`export_game_assets.gd`) were deleted since
-  they targeted the old multi-canvas API; the real `.svgart` content they produced was kept.
-- **(19)** — found a fourth, distinct baking bug (this one pre-dates (17), just not yet hit by
-  content with real face overlap): `PolygonSdf.nearest_polygon_index` picked whichever polygon's
-  boundary was nearest by unsigned distance, ignoring containment — visibly deformed the tree
-  trunk's baked shape wherever it overlapped the canopy. Fixed to check containment first (topmost
-  polygon in z-order wins), nearest-boundary only as the outside-every-polygon fallback. `tools/
-  export_game_assets.gd` rewritten against the new (18) flat-manifest API and re-run to ship the fix.
-- **(20)** — user confirmed (19) fixed the trunk, then reported the real `stronghold` render came
-  out upside down. Isolated to the MultiMesh/atlas path only (Preview dock, no `QuadMesh` involved,
-  already rendered right): `QuadMesh`'s own default UV is V-flipped for 3D use, and `CRISP_EDGE
-  _ATLAS_SHADER_SRC`'s `vertex()` was remapping it straight into the atlas rect with no correction.
-  One-line V-flip before the remap fixed it for every real consumer following the documented
-  MultiMesh2D pattern, not just the demo scene.
-- **2026-07-19** — pages were always written at the full `page_size` square regardless of how
-  sparsely packed they were (a project with a handful of small assets still shipped a full 4096×4096
-  PNG). Added `AtlasWriter.trim_pages` (crops each composed page to the union of its own placements'
-  rects, grown by the padding gutter) and bumped the manifest to v4 (`page_dims` per page). See
-  `.claude/docs/ATLAS_EXPORT.md` for the packer/writer side of this change.
+building the EXE and by the `stronghold` proof scene.

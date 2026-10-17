@@ -1,6 +1,6 @@
 # Hand-painted texture fill — explicit id-link, baked into export
 
-Per-feature deep-dive doc (see `../../CLAUDE.md`'s "Knowledge base layout" — **read on demand**, only
+Per-feature deep-dive doc (see `../../CLAUDE.md`'s "Knowledge base" — **read on demand**, only
 when working on this feature; `../../CLAUDE.md` itself keeps just a short pointer). Sibling feature
 to `TEXTURES.md`'s "Texturized colors" — reuses that feature's whole node-graph authoring engine,
 but resolves and ships completely differently. Read `TEXTURES.md` first; this doc only covers what's
@@ -26,7 +26,7 @@ recipe's graph references the new `paint_color` node. Two resolution mechanisms 
 
 **2026-08-18 redesign: texture stopped being a third paint-kind alternative and became an
 independent overlay, painted OVER by whichever tint (flat or gradient) the face already has — see
-CLAUDE.md "Hand-painted texture fill" for the full architecture change.** Reverses this doc's
+this doc's Standing decision for the full architecture change.** Reverses this doc's
 original "gradient always wins over both, pattern_recipe is mutually exclusive with gradient/flat"
 framing below, which described the pre-2026-08-18 model. Current priority in
 `CanvasView._draw_face_fill`: `pattern_recipe != -1` and the recipe resolves → the linked recipe's
@@ -78,7 +78,7 @@ selection, no-op if no recipe has been armed yet. `FaceStore.set_fill`/`set_grad
 clear `pattern_recipe`, and `set_pattern` no longer touches `fill`/`gradient` — texture and tint are
 two fully independent axes now (tint itself stays exclusive: flat XOR gradient, unchanged). The old
 Paint-column `Btn.PATTERN`/`Alt+G` "Set to Texture" trigger moved to `TextureApplyBar`'s own button
-(same shortcut id, same keycap) — see CLAUDE.md's "Paint column" standing decision.
+(same shortcut id, same keycap).
 
 ## Gradient tint over a linked texture (2026-08-18)
 

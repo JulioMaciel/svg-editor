@@ -1,6 +1,6 @@
 # Texturized colors — procedural node-graph marker-color shader
 
-Per-feature deep-dive doc (see `../../CLAUDE.md`'s "Knowledge base layout" — **read on demand**, only
+Per-feature deep-dive doc (see `../../CLAUDE.md`'s "Knowledge base" — **read on demand**, only
 when working on this feature; `../../CLAUDE.md` itself keeps just short pointers in its Architecture map
 and Standing decisions sections).
 
@@ -42,14 +42,14 @@ toggle (`EditorShell._set_view`) swaps the central+docked area between the norma
 view and a full-area `TextureGraphEditor` (`GraphEdit`-based: a node-type palette, one
 `TextureNodeUI` `GraphNode` per graph node, `connection_request`/`disconnection_request`/
 `delete_nodes_request` drive `TextureGraph` edits) + its own `TexturePanel` recipe-list dock.
-Selecting/creating a recipe in either dock (`EditorShell._edit_texture`/`_new_texture`) loads it
+Selecting/creating a recipe in either dock (either dock's select / new handlers) loads it
 by reference — the editor mutates the *live* `TextureLibrary` entry directly, no clone, no Save/
 Cancel: every change emits `TextureGraphEditor.changed(recipe_id)`, which re-bakes, refreshes
 both docks, repaints the canvas, and debounce-autosaves the library (`EditorShell
 ._mark_texture_dirty`/`_flush_texture_autosave` — mirrors the document's own autosave). A
 colliding marker color reverts the picker and warns rather than blocking a save. The library is
 **game-wide**, not per-document (`TextureLibraryIO`'s own `texture_library.json`,
-Settings-configured path). Feature-complete end to end — see `../../DEVLOG.md` 2026-06-27 (phases 1-3)
+Settings-configured path). Feature-complete end to end
 and 2026-06-27 (ribbon workspace switch) and `../../TODO.md` for the remaining polish-tier follow-ups
 (flat/marker collision warning, perlin/voronoi nodes, node-layout persistence).
 

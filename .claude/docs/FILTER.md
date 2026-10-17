@@ -149,7 +149,7 @@ verbatim (see that file's own doc comment for the two real bugs each one was lea
 1. Every chip/toggle row lives in a `GridContainer`/`HBoxContainer` with a fixed size, never an
    `HFlowContainer` — a `ScrollContainer` sizes its child to that child's own minimum width along
    the axis it doesn't scroll, and a flow container's minimum width is a single chip.
-2. The scrolling body's height is set explicitly (`_apply_body_height`) — a vertically-scrolling
+2. The scrolling body's height is set explicitly (in code) — a vertically-scrolling
    `ScrollContainer` reports zero minimum height on its own.
 3. A rebuild must `remove_child` **before** `queue_free` — `queue_free` is deferred, so a stale
    child otherwise lingers for the rest of the frame and the rebuilt row draws doubled.
@@ -183,7 +183,7 @@ inside their column instead of growing it.
 ## Isolate: a separate dim channel
 
 `CanvasView._face_filter_dim` / `GRID_FILTER_DIM` (0.15) is a **separate** dictionary from
-`_face_preview_alpha` (CLAUDE.md "Layers panel per-row preview alpha") — reusing that one would let
+`_face_preview_alpha` (`LAYERS_PANEL.md` "Layers panel per-row preview alpha") — reusing that one would let
 the filter's Isolate toggle silently clobber a user's own per-row preview-alpha setting. The two
 multiply together in `_draw_faces_and_edges` instead:
 `face_dim = layer_opacity * _face_preview_alpha.get(fid, 1.0)`, then `face_dim *= GRID_FILTER_DIM`

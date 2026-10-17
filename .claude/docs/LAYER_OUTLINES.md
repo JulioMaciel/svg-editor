@@ -1,6 +1,6 @@
 # Layer Outlines — generated silhouette shapes behind a layer's art (one per separate piece)
 
-Per-feature deep-dive doc (see `../../CLAUDE.md`'s "Knowledge base layout" — **read on demand**, only
+Per-feature deep-dive doc (see `../../CLAUDE.md`'s "Knowledge base" — **read on demand**, only
 when working on this feature; `../../CLAUDE.md` itself keeps just short pointers).
 
 ## What it is
@@ -53,17 +53,6 @@ lights no row. A hand-deleted outline shape is removed on the canvas (it has no 
 **The contrast with a face's outline** (`SHAPE_OUTLINES.md`; the per-shape Border that used to be the other live
 outline was retired into it, 2026-10-06): an outline is a property resolved at draw/bake time. A Layer Outline is
 generated once and then left alone — generated, then an ordinary authored shape.
-
-## History — why not v1
-
-The first version (commit `5655c83`) minted a **band** (offset ring minus the art) per disconnected
-piece of art, each its own face with its own Hole face where the art was. On a converted SVG layer of
-16 separate pieces that meant 16 `outline_N` rows plus 16 `hole` rows — rejected. v2 made the whole
-layer's silhouette ONE compound shape, its separate pieces disjoint parts of it. v3 (2026-09-26, the
-user's "a shape cannot be separated pieces") keeps v2's solid silhouette — no bands, no holes — but
-mints one shape per separate piece. The 16-segment belt is 16 `outline_N` rows again, the cost of the
-rule; the 16 hole rows that sank v1 do not come back (a kept gap is a hole RING of its piece's one face now, 2026-10-10 --
-not a second row).
 
 ## Data model
 
@@ -295,13 +284,9 @@ Picking: the art is in front, so a click on the art picks the art. A click insid
 hits no outline piece at all -- there is nothing there -- so the body showing through a belt ring
 stays clickable.
 
-## Drawing — history of the holed outline (2026-09-20)
+## Drawing — the refit ladder
 
-Until FORMAT_VERSION 55 an enclosed gap was an alpha-0 `hole_of` face, and an outline with several of
-them drew through the canvas's bridged hole fill. Two real bugs came out of that: a bridge that ran
-through the wrong copy of an earlier bridge's corner (fixed in `SvgFlatten.bridged_polygon`, which
-still serves the SVG kind), and refit hole rings that looped at sub-0.1-cell features and so failed
-ear clipping only at some zooms. The second is why `LayerOutline._refit` judges its result *as
+Refit hole rings can loop at sub-0.1-cell features and fail ear clipping at some zooms, so `LayerOutline._refit` judges its result *as
 `mint_loop` will store it* (`_minted_ring`) at `SIMPLE_CHECK_UNIT` (1024 px/cell) and walks a ladder:
 the fit, the fit with only its crossing segments straightened (`RingRefit.untangle`), each snapped to
 0.01 and then left unsnapped; the flat ring (snapped, else verbatim) is the last resort. That rule
@@ -537,7 +522,7 @@ Lines) and grows it by `width` export px (÷ `px_per_cell`), sent to the BACK of
 paints over it and only the rim shows. Each separate piece of that silhouette is its own outline shape
 (primary `FaceData.layer_outline`, one row each, `outline`, `outline_2`, ...); a genuine enclosed gap at
 least as wide as the outline itself is a hole ring of that piece's ONE face (`FaceData.holes`, `HOLES.md`; a
-narrower one is filled in, `LayerOutline._narrower_than`). v1 minted a band plus a linked Hole FACE per piece (16
+narrower one is filled in, `RegionBool.narrower_than`). v1 minted a band plus a linked Hole FACE per piece (16
 outline rows + 16 hole rows on a belt) and was rejected — never go back to bands and linked hole faces. Each is then
 an ordinary, freely-editable shape: "Update Outline" and the settings panel's Apply regenerate from
 the layer's `LayerData.outline` recipe (discarding hand edits), the row's colour swatch only repaints.

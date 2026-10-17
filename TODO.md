@@ -1,7 +1,6 @@
 # TODO — forward-looking candidates
 
-Not started until explicitly discussed and planned. See `CLAUDE.md` for standing decisions and
-`DEVLOG.md` for shipped history.
+Not started until explicitly discussed and planned. See `CLAUDE.md` for standing decisions (shipped history lives in git).
 
 - Outline/Line: gradient/textured outline paint (currently flat colour only), a per-instance outline
   override on a face (Shape Component instances always follow their master's outline, no override
@@ -22,8 +21,6 @@ Not started until explicitly discussed and planned. See `CLAUDE.md` for standing
   gated to Face/Shape/Layer mode, and Open Path needs an Edge-mode selection; see
   `.claude/docs/LINES.md`'s "Close Path / Open Path" for why this was deferred rather than
   retrofitted).
-
-
 
 - `RegionBool.union` on a big many-holed layer: ~29 s for `maga5_grid` layer 0's 204 content regions
   (the old x16 conversion; the Layer Outline plan is ~48 s end to end). Every accepted merge re-keyholes

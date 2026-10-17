@@ -1,6 +1,6 @@
 # Components & Instances — reusable, live-synced layer/sub-layer trees
 
-Per-feature deep-dive doc (see `../../CLAUDE.md`'s "Knowledge base layout" — **read on demand**, only
+Per-feature deep-dive doc (see `../../CLAUDE.md`'s "Knowledge base" — **read on demand**, only
 when working on this feature; `../../CLAUDE.md` itself keeps just a short pointer). The central idea is a
 full-re-derive live-sync pass hooked into the two `ToolContext` chokepoints (`end_change()` and
 `emit_live_change()`), extended from "one derived shape" to "a whole cloned layer tree with a persisted id
