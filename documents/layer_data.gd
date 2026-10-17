@@ -30,7 +30,7 @@ var side_v: String = ""  # vertical axis: "", "top", "center", "bottom" -- same 
 var side_r: String = ""  # radial axis: "", "inner", "outer" -- same idiom as `side`, no "center"
 	# (no meaningful inner/outer midpoint). Never drives a flip, only a tag swap on duplicate.
 var force_children_names: bool = false  # forces EVERY direct shape child of this layer into
-	# TopologyOps.shape_uses_parent_name's pattern regardless of each shape's own FaceData
+	# ShapeNaming.shape_uses_parent_name's pattern regardless of each shape's own FaceData
 	# .use_parent_name -- see that function. Only actually renames a child that has at least one
 	# side tag set; an untagged child is unaffected.
 ## Layer Outline recipe (see .claude/docs/LAYER_OUTLINES.md) -- what "Add Layer Outline"/"Update

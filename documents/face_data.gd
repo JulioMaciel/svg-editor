@@ -41,7 +41,7 @@ var side_v: String = ""  # vertical axis: "", "top", "center", "bottom" -- same 
 	# independent field, manual only (see `side` above).
 var side_r: String = ""  # radial axis: "", "inner", "outer" -- same idiom as `side`, no "center",
 	# manual only (see `side` above).
-var use_parent_name: bool = false  # opts this shape into TopologyOps.shape_uses_parent_name's
+var use_parent_name: bool = false  # opts this shape into ShapeNaming.shape_uses_parent_name's
 	# pattern -- its display name becomes "<owning layer's name> <side-tag suffix>" instead of
 	# `name`/the "Shape N" fallback. Only takes effect while at least one side tag above is set
 	# (see shape_uses_parent_name); also forced on regardless of this flag when the owning

@@ -237,7 +237,7 @@ static func detach_shape_instance(doc: AssetDocument, instance_fid: int) -> void
 ## is the FIRST instance of this master AND the master has any explicit side tag set, the
 ## instance gets each axis's opposite tag and keeps the master's own name; otherwise, if the
 ## master's name carries a lone left/right cue, the instance is named with the opposite term
-## instead of "<name> instance" (TopologyOps.opposite_directional_name directly -- no need for a
+## instead of "<name> instance" (ShapeNaming.opposite_directional_name directly -- no need for a
 ## wider word set here, since nothing at shape scope drives an auto-flip off it the way
 ## duplicate_layer's own vertical pairing does). A SECOND instance falls back to the plain
 ## "<name> instance" suffix, same as an untagged master would from the first instance onward.
@@ -251,12 +251,12 @@ static func add_shape_instance(doc: AssetDocument, master_fid: int) -> int:
 	var new_side_r := ""
 	var new_name := master.name + " instance"
 	if is_first_instance and (master.side != "" or master.side_v != "" or master.side_r != ""):
-		new_side = TopologyOps.opposite_side_h(master.side)
-		new_side_v = TopologyOps.opposite_side_v(master.side_v)
-		new_side_r = TopologyOps.opposite_side_r(master.side_r)
+		new_side = ShapeNaming.opposite_side_h(master.side)
+		new_side_v = ShapeNaming.opposite_side_v(master.side_v)
+		new_side_r = ShapeNaming.opposite_side_r(master.side_r)
 		new_name = master.name
 	elif is_first_instance:
-		var swapped_name := TopologyOps.opposite_directional_name(master.name)
+		var swapped_name := ShapeNaming.opposite_directional_name(master.name)
 		if swapped_name != "":
 			new_name = swapped_name
 	var new_id := doc.faces.add(PackedInt32Array(), master.layer, master.fill)

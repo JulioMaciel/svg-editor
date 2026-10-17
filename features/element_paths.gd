@@ -51,11 +51,11 @@ static func side_suffix(side: String, side_v: String, side_r: String) -> String:
 
 
 ## A shape row's own text (no path, no tags): a parent-name-pattern shape shows its owning layer's name
-## (TopologyOps.shape_uses_parent_name), else its custom name, else `fallback` ("Shape N").
+## (ShapeNaming.shape_uses_parent_name), else its custom name, else `fallback` ("Shape N").
 static func shape_display_name(doc: AssetDocument, layer_id: int, f: FaceData, fallback: String) -> String:
 	if f == null:
 		return fallback
-	if TopologyOps.shape_uses_parent_name(doc, f):
+	if ShapeNaming.shape_uses_parent_name(doc, f):
 		var layer := doc.layers.get_layer(layer_id)
 		if layer != null:
 			return layer.name  # prefix only -- the side-tag suffix is its own badge in the panel

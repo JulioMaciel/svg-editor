@@ -799,16 +799,16 @@ func _copy_face(kf: int, out: Dictionary) -> void:
 	if TopologyOps.is_compound_member(doc, kf):
 		n.part_of = TopologyOps.compound_primary(doc, kf)
 	else:
-		n.side = TopologyOps.opposite_side_h(k.side) if vertical else k.side
-		n.side_v = k.side_v if vertical else TopologyOps.opposite_side_v(k.side_v)
+		n.side = ShapeNaming.opposite_side_h(k.side) if vertical else k.side
+		n.side_v = k.side_v if vertical else ShapeNaming.opposite_side_v(k.side_v)
 		n.side_r = k.side_r
 		n.use_parent_name = k.use_parent_name
 		var name := k.name
 		if vertical and k.side == "" and k.side_v == "" and k.side_r == "":
-			var flipped := TopologyOps.opposite_directional_name(k.name)
+			var flipped := ShapeNaming.opposite_directional_name(k.name)
 			if flipped != "":
 				name = flipped
-		n.name = TopologyOps.dedupe_shape_sibling_name(doc, k.layer, nid, name)
+		n.name = ShapeNaming.dedupe_shape_sibling_name(doc, k.layer, nid, name)
 	doc.faces.place_behind(nid, kf)
 	copies.append(nid)
 	(out["copy_source"] as Dictionary)[nid] = kf
@@ -823,7 +823,7 @@ func _copy_line(kl: int) -> void:
 	n.outline_color = k.outline_color
 	n.outline_join = k.outline_join
 	n.outline_cap = k.outline_cap
-	var flipped := TopologyOps.opposite_directional_name(k.name) if vertical else ""
+	var flipped := ShapeNaming.opposite_directional_name(k.name) if vertical else ""
 	n.name = flipped if flipped != "" else k.name
 	touched_lines.append(nid)
 

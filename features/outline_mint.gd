@@ -31,6 +31,6 @@ static func mint_ring(doc: AssetDocument, layer_id: int, regions: Array, color: 
 			doc.faces.set_holes(fid, rings)
 		var f := doc.faces.get_face(fid)
 		f.hidden = hidden
-		f.name = TopologyOps.dedupe_shape_sibling_name(doc, layer_id, fid, name_base)
+		f.name = ShapeNaming.dedupe_shape_sibling_name(doc, layer_id, fid, name_base)
 		faces.append(fid)
 	return faces

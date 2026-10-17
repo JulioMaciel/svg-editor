@@ -17,9 +17,9 @@ Inner/Outer; "Center" appears in both the horizontal and vertical group since it
 midpoint of either axis, not paired against an opposite the way the other values are), shown as a
 compact multi-letter badge next to the row (e.g. "TL" for top-left) instead of hand-typed name
 text — any axis tag being set takes priority over the name-text fallback (copy gets each axis's
-own opposite value via `TopologyOps.opposite_side_h`/`_v`/`_r`, name unchanged); only when ALL 3
+own opposite value via `ShapeNaming.opposite_side_h`/`_v`/`_r`, name unchanged); only when ALL 3
 axes are untagged do both functions fall back to detecting a lone left/right word already in the
-source name via regex (`TopologyOps.opposite_directional_name`/
+source name via regex (`ShapeNaming.opposite_directional_name`/
 `ComponentOps._opposite_directional_name`, left/right/l/r only — NOT extended to top/bottom/
 inner/outer, legacy behavior unchanged) and text-swapping it. `duplicate_layer` flips the
 duplicated geometry on whichever axis actually swapped — horizontally when `side` was
@@ -36,7 +36,7 @@ own — tag + badge only, plain carry-over on duplicate (e.g. `TopologyOps.commi
 **Parent-name pattern.** A shape's display name can be auto-composed as its owning layer's own
 name verbatim (e.g. layer "Arm" → shape name "Arm"), prefix ONLY — never the side-tag suffix too,
 since that's already shown as its own badge right next to the name (`_draw_side_badge`); folding
-it into the text as well would just duplicate it — see `TopologyOps.shape_uses_parent_name`. Only
+it into the text as well would just duplicate it — see `ShapeNaming.shape_uses_parent_name`. Only
 takes effect while the shape actually carries at least one side tag (the badge is what the suffix
 means; an untagged shape has nothing for the pattern to distinguish); turned on either per-shape
 (`FaceData.use_parent_name`, the
@@ -46,7 +46,7 @@ overrides each child's own flag, shown disabled+checked on a child while active)
 owning layer live-updates every child using the pattern for free — `ui/layers_panel.gd`'s
 `_make_shape_row` reads the layer's name fresh on every `refresh()`, and a layer rename already
 triggers one. Two sibling shapes under the pattern can never end up with the identical tag combo
-(same composed name): `TopologyOps.parent_name_conflict`/`layer_force_children_names_conflicts`
+(same composed name): `ShapeNaming.parent_name_conflict`/`layer_force_children_names_conflicts`
 gate every tag change, `use_parent_name` toggle, and `force_children_names` toggle in
 `main/editor_shell.gd` — a rejected change is a no-op that flashes the row red
 (`PanelRow.flash_warning`, the same inline-warning idiom as `color_bar.gd`/

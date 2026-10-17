@@ -154,7 +154,7 @@ static func _add_shape(run: _Run, layer: int, raw: Variant) -> int:
 		run.doc.faces.set_outline(fid, float(od.get("px", 0.0)) / run.scale, color,
 				FaceData.OutlineAlign.CENTER, FaceData.OutlineJoin.ROUND)
 	if not name.is_empty():
-		run.doc.faces.set_name(fid, TopologyOps.dedupe_shape_sibling_name(run.doc, layer, fid, name))
+		run.doc.faces.set_name(fid, ShapeNaming.dedupe_shape_sibling_name(run.doc, layer, fid, name))
 	return fid
 
 

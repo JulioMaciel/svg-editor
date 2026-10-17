@@ -279,7 +279,7 @@ build_exe.ps1                     # release -> build\svg-editor.exe (PCK embedde
   (`CanvasHide`, one undo step); Alt+middle-click = select + eyedrop; Curve mode's edge click cycles the curve
   kind; Outline mode's plain middle-click climbs to the layer / its parent (2026-10-07). `LAYERS_PANEL.md`
 - **Ctrl+click on a Layers eye solos** (user rule, 2026-10-01): `VisibilitySolo.plan` is the one rule, one undo step. `LAYERS_PANEL.md`
-- **Names**: full-path uniqueness via `TopologyOps.unique_child_name` (`NAME_UNIQUENESS.md`); directional
+- **Names**: full-path uniqueness via `ShapeNaming.unique_child_name` (`NAME_UNIQUENESS.md`); directional
   duplicate naming and the parent-name pattern (`LAYERS_PANEL.md`).
 - **Layers Grid view**: only shapes and Lines become tiles; rows are reused across refreshes; every panel walk
   goes through `LayersPanel._items()`; every picture is `ShapeThumbnail.Cache` art built by

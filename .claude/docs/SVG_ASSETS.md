@@ -680,7 +680,7 @@ grid reads a ring's role from its slot.
 **Each separate outline is its own grid shape** (`_name_shape`): a grid shape is one connected piece, so
 an SVG path's separate outlines (maga5.5's face and neck) become separate shapes, and a holed outline
 is still ONE face (its hole rings). Every shape carries
-the node's name made unique among its layer's shapes (`TopologyOps.dedupe_shape_sibling_name`, `_2`,
+the node's name made unique among its layer's shapes (`ShapeNaming.dedupe_shape_sibling_name`, `_2`,
 `_3`, ... — `NAME_UNIQUENESS.md`). Two earlier states were both wrong:
 every outline under the SAME name (duplicate full paths), and — for one day, 2026-09-26 — every outline
 of a path joined into ONE compound of disjoint parts.

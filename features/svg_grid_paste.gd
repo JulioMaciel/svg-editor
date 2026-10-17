@@ -67,7 +67,7 @@ static func _finish_face(doc: AssetDocument, src: FaceData, fid: int, layer_id: 
 	var look: Dictionary = looks[src.layer]
 	var alpha: float = look["alpha"]
 	var f := doc.faces.get_face(fid)
-	f.name = TopologyOps.dedupe_shape_sibling_name(doc, layer_id, fid, src.name)
+	f.name = ShapeNaming.dedupe_shape_sibling_name(doc, layer_id, fid, src.name)
 	f.hidden = src.hidden or bool(look["hidden"])
 	f.tint_target = src.tint_target
 	if is_equal_approx(alpha, 1.0):
@@ -92,7 +92,7 @@ static func _finish_line(doc: AssetDocument, src: LineData, lid: int, layer_id: 
 	for other in doc.lines.ids_in_layer(layer_id):
 		if other != lid and not doc.lines.get_line(other).name.is_empty():
 			taken.append(doc.lines.get_line(other).name)
-	doc.lines.set_name(lid, TopologyOps.unique_child_name(taken, src.name) if not src.name.is_empty() else "")
+	doc.lines.set_name(lid, ShapeNaming.unique_child_name(taken, src.name) if not src.name.is_empty() else "")
 	doc.lines.set_hidden(lid, src.hidden or bool(look["hidden"]))
 	if not is_equal_approx(alpha, 1.0):
 		doc.lines.set_outline(lid, l.outline_width,

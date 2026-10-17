@@ -321,7 +321,7 @@ func on_rename(id: int, new_name: String) -> void:
 	var l := _ctx.doc.layers.get_layer(id)
 	if l == null:
 		return
-	new_name = TopologyOps.dedupe_layer_sibling_name(_ctx.doc, l.parent_id, id, new_name, l.side, l.side_v, l.side_r)
+	new_name = ShapeNaming.dedupe_layer_sibling_name(_ctx.doc, l.parent_id, id, new_name, l.side, l.side_v, l.side_r)
 	if l.name == new_name:
 		return  # a no-op costs no undo step
 	_ctx.record_change()
@@ -502,7 +502,7 @@ func on_side_requested(id: int, axis: String, side: String) -> void:
 ## "Auto-name Children". Refused (the row flashes) when 2+ of the layer's tagged shapes share the same tags -- they
 ## would compose to one name the moment all start using the pattern.
 func on_force_children_names_requested(id: int, value: bool) -> void:
-	if value and TopologyOps.layer_force_children_names_conflicts(_ctx.doc, id):
+	if value and ShapeNaming.layer_force_children_names_conflicts(_ctx.doc, id):
 		DebugLog.line("[layers] force_children_names l%d REJECTED -- sibling shapes share the same tags" % id)
 		_layers.flash_layer_warning(id, "Two or more shapes here already share the same tags")
 		return

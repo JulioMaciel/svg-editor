@@ -156,7 +156,7 @@ func on_shape_rename(seed_id: int, new_name: String) -> void:
 	var f := _ctx.doc.faces.get_face(seed_id)
 	if f == null or (f.name == new_name and not f.use_parent_name):
 		return  # a no-op costs no undo step
-	new_name = TopologyOps.dedupe_shape_sibling_name(_ctx.doc, f.layer, seed_id, new_name)
+	new_name = ShapeNaming.dedupe_shape_sibling_name(_ctx.doc, f.layer, seed_id, new_name)
 	_ctx.record_change()
 	if _ctx.doc.faces.get_use_parent_name(seed_id):
 		_ctx.doc.faces.set_use_parent_name(seed_id, false)  # a deliberate manual edit opts back out
@@ -278,7 +278,7 @@ func on_duplicate(seed_ids: Array[int]) -> void:
 		var f := _ctx.doc.faces.get_face(seed_id)
 		var comp: Dictionary = units[seed_id]["comp"]
 		var new_ids := ClipboardOps.paste_selection(_ctx.doc, units[seed_id]["blob"], f.layer)
-		var swapped_name := TopologyOps.opposite_directional_name(f.name)
+		var swapped_name := ShapeNaming.opposite_directional_name(f.name)
 		if swapped_name != "":
 			TopologyOps.flip_shape(_ctx.doc, new_ids, TopologyOps.FlipDir.HORIZONTAL)
 			var new_seed_id := TopologyOps.mapped_new_seed(seed_id, comp, new_ids)
@@ -399,7 +399,7 @@ func on_tint_target(seed_ids: Array[int], value: bool) -> void:
 
 ## Shape side-tag menu (FaceData.side / side_v / side_r), `axis` "h" / "v" / "r". Refused (the row flashes) when the shape
 ## uses the parent-name pattern (own flag or its layer's `force_children_names`) and the new tags would collide with a
-## sibling's auto-name (`TopologyOps.parent_name_conflict`).
+## sibling's auto-name (`ShapeNaming.parent_name_conflict`).
 func on_side_requested(seed_id: int, axis: String, side: String) -> void:
 	var f := _ctx.doc.faces.get_face(seed_id)
 	if f == null:
@@ -413,7 +413,7 @@ func on_side_requested(seed_id: int, axis: String, side: String) -> void:
 		"r": side_r = side
 	var layer := _ctx.doc.layers.get_layer(f.layer)
 	var will_use_pattern := f.use_parent_name or (layer != null and layer.force_children_names)
-	if will_use_pattern and TopologyOps.parent_name_conflict(_ctx.doc, f.layer, seed_id, side_h, side_v, side_r) != -1:
+	if will_use_pattern and ShapeNaming.parent_name_conflict(_ctx.doc, f.layer, seed_id, side_h, side_v, side_r) != -1:
 		DebugLog.line("[layers] side seed=%d axis=%s -> '%s' REJECTED -- would collide with a sibling's auto-name" % [seed_id, axis, side])
 		_layers.flash_shape_warning(seed_id, "Would match another shape's auto-name here")
 		return
@@ -439,7 +439,7 @@ func on_use_parent_name(seed_id: int, value: bool) -> void:
 	var f := _ctx.doc.faces.get_face(seed_id)
 	if f == null:
 		return
-	if value and TopologyOps.parent_name_conflict(_ctx.doc, f.layer, seed_id, f.side, f.side_v, f.side_r) != -1:
+	if value and ShapeNaming.parent_name_conflict(_ctx.doc, f.layer, seed_id, f.side, f.side_v, f.side_r) != -1:
 		DebugLog.line("[layers] use_parent_name seed=%d REJECTED -- would collide with a sibling" % seed_id)
 		_layers.flash_shape_warning(seed_id, "Would match another shape's auto-name here")
 		return

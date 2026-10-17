@@ -193,7 +193,7 @@ signal shape_tint_target_requested(seed_id: int, value: bool)
 ## "h"/"v"/"r" axis convention as `side_requested` above.
 signal shape_side_requested(seed_id: int, axis: String, side: String)
 ## Right-click "Use Parent Name" on a single shape row -- see FaceData.use_parent_name/
-## TopologyOps.shape_uses_parent_name.
+## ShapeNaming.shape_uses_parent_name.
 signal shape_use_parent_name_requested(seed_id: int, value: bool)
 ## Right-click "Copy Painting" on a single shape row -- stashes fill/gradient/pattern_recipe from
 ## this face into editor_shell's session-only clipboard. See has_painting_clipboard below.
@@ -216,7 +216,7 @@ signal instance_unlocked_requested(id: int, value: bool)
 ## Right-click "Detach from Component" on an instance root row -- see ComponentOps.detach_instance.
 signal detach_instance_requested(id: int)
 ## Right-click "Auto-name Children" on a layer row -- see LayerData.force_children_names/
-## TopologyOps.shape_uses_parent_name.
+## ShapeNaming.shape_uses_parent_name.
 signal force_children_names_requested(id: int, value: bool)
 ## Right-click "Make Component"/"Remove Component" on a single shape row -- see
 ## ShapeComponentOps.set_shape_component_master / .claude/docs/COMPONENTS.md's "Shape
@@ -1803,7 +1803,7 @@ func _make_shape_item(row: ShapeItem, layer_id: int, item: Dictionary) -> void:
 	var side := f.side if f != null else ""
 	var side_v := f.side_v if f != null else ""
 	var side_r := f.side_r if f != null else ""
-	var uses_parent_name := TopologyOps.shape_uses_parent_name(_doc, f)
+	var uses_parent_name := ShapeNaming.shape_uses_parent_name(_doc, f)
 	var is_shape_component := f != null and f.component_master
 	var is_shape_instance := f != null and f.instance_of != -1
 	var shape_instance_unlocked := f != null and f.instance_unlocked

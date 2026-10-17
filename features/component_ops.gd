@@ -298,9 +298,9 @@ static func add_instance(doc: AssetDocument, master_root_id: int) -> int:
 	var new_side_r := ""
 	var new_name := master.name + " instance"
 	if is_first_instance and (master.side != "" or master.side_v != "" or master.side_r != ""):
-		new_side = TopologyOps.opposite_side_h(master.side)
-		new_side_v = TopologyOps.opposite_side_v(master.side_v)
-		new_side_r = TopologyOps.opposite_side_r(master.side_r)
+		new_side = ShapeNaming.opposite_side_h(master.side)
+		new_side_v = ShapeNaming.opposite_side_v(master.side_v)
+		new_side_r = ShapeNaming.opposite_side_r(master.side_r)
 		new_name = master.name
 	elif is_first_instance:
 		var swapped_name := _opposite_directional_name(master.name)
@@ -571,7 +571,7 @@ static func _mint_or_get_face(doc: AssetDocument, root: LayerData, master_fid: i
 
 
 ## Case-insensitive isolated-directional-word swap backing add_instance's first-instance naming --
-## own copy of TopologyOps.opposite_directional_name's regex/logic (small duplicate beats coupling,
+## own copy of ShapeNaming.opposite_directional_name's regex/logic (small duplicate beats coupling,
 ## same precedent this file's own _bbox_of already sets), but with a WIDER word set: that one only
 ## ever handles left/right/l/r, because it also drives duplicate_layer's automatic horizontal flip on
 ## a match (a vertical up/down/top/bottom swap there would need a different flip axis, out of scope

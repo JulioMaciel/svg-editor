@@ -29,7 +29,7 @@ var _shape_instance_unlocked := false  # only meaningful when _is_shape_instance
 var _side_h := ""  # horizontal axis: "", "left", "center", "right" -- see FaceData.side
 var _side_v := ""  # vertical axis: "", "top", "center", "bottom" -- see FaceData.side_v
 var _side_r := ""  # radial axis: "", "inner", "outer" -- see FaceData.side_r
-var _uses_parent_name_pattern := false  # see TopologyOps.shape_uses_parent_name -- dims the
+var _uses_parent_name_pattern := false  # see ShapeNaming.shape_uses_parent_name -- dims the
 	# name text (_name_color) and notes it in the tooltip; the displayed _name itself is
 	# already the composed text, computed by the caller (LayersPanel._make_shape_item).
 var _drag_marker := DROP_NONE
@@ -121,7 +121,7 @@ func has_holes() -> bool:
 	return _hole_count > 0
 
 
-## Grays out an auto-composed name (see TopologyOps.shape_uses_parent_name) so it visually reads as
+## Grays out an auto-composed name (see ShapeNaming.shape_uses_parent_name) so it visually reads as
 ## computed rather than hand-typed -- alpha-multiplies whatever color the item would otherwise use,
 ## matching this codebase's existing "dim via alpha, no new color constant" convention (e.g.
 ## ui/tool_button.gd's own dim).

@@ -11,7 +11,7 @@ func test_shape_row_click_keeps_the_live_edit_mode() -> void:
 	assert_eq(shell._tools.edit_mode(), EditTool.Mode.EDGE)
 
 
-## --- Parent-name pattern coordination (TopologyOps.shape_uses_parent_name) ----------------------
+## --- Parent-name pattern coordination (ShapeNaming.shape_uses_parent_name) ----------------------
 
 func test_shape_use_parent_name_requested_accepts_when_no_conflict() -> void:
 	var shell := await _mount_shell()

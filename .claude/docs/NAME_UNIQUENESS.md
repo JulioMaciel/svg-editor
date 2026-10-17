@@ -25,7 +25,7 @@ and are covered below: layer side tags, and the parent-name pattern. (Grid Holes
 
 ## The shared algorithm
 
-`TopologyOps.unique_child_name(taken: PackedStringArray, base_name: String) -> String` is the one
+`ShapeNaming.unique_child_name(taken: PackedStringArray, base_name: String) -> String` is the one
 suffix primitive: returns `base_name` if free, else the first free `base_name_N` (starting at
 `N=2`, filling a gap rather than always jumping past the highest existing suffix — if `_2` is
 taken but `_3` is free, the next collision lands on `_3`).
@@ -34,14 +34,14 @@ Two sibling-group wrappers around it, one per element kind, each scoped to the g
 determines the FULL PATH (not the whole document — see "Scope" below), and each only ever renaming
 the ONE element being created/renamed, never a pre-existing untouched sibling:
 
-- **`TopologyOps.dedupe_layer_sibling_name(doc, parent_id, exclude_layer_id, candidate_name, side, side_v, side_r)`**
+- **`ShapeNaming.dedupe_layer_sibling_name(doc, parent_id, exclude_layer_id, candidate_name, side, side_v, side_r)`**
   — sibling set = `doc.layers.children_of(parent_id)` for a sub-layer, or every top-level layer
   (`parent_id == -1`) for a root layer. Only non-empty sibling names participate, AND only a
   sibling carrying the exact same `(side, side_v, side_r)` tag tuple counts as a real collision —
   see "The layer side-tag carve-out" below.
-- **`TopologyOps.dedupe_shape_sibling_name(doc, layer_id, exclude_seed_id, candidate_name)`** —
+- **`ShapeNaming.dedupe_shape_sibling_name(doc, layer_id, exclude_seed_id, candidate_name)`** —
   sibling set = `doc.faces.ids_in_layer(layer_id)`, excluding compound parts (no row of their own), and any face where
-  `TopologyOps.shape_uses_parent_name(doc, f)` is true — see "The parent-name-pattern carve-out".
+  `ShapeNaming.shape_uses_parent_name(doc, f)` is true — see "The parent-name-pattern carve-out".
   Only non-empty sibling `.name` values participate.
 
 ## Displaying a full path
@@ -63,7 +63,7 @@ reuse the same full path independently.
 Per the "Parent-name pattern" standing decision in CLAUDE.md, 2+ shapes using
 `FaceData.use_parent_name` (or a layer's `force_children_names`) are **meant** to show identical
 text — the owning layer's own name — distinguished only by a side badge next to the name, never by
-the text itself. `TopologyOps.parent_name_conflict` / `layer_force_children_names_conflicts`
+the text itself. `ShapeNaming.parent_name_conflict` / `layer_force_children_names_conflicts`
 already guard THAT tuple (rejecting a change that would make two such siblings carry the identical
 `(side, side_v, side_r)` tuple). `dedupe_shape_sibling_name` therefore excludes any
 `shape_uses_parent_name` shape from its comparison set entirely — this feature must never fight
@@ -106,7 +106,7 @@ different tags is left alone.
 A move changes WHICH layer a shape sits on — i.e. its full path's prefix — so it can introduce a
 fresh collision that neither shape's own rename ever anticipated (two shapes both plainly named
 "Wing", never renamed while colliding, ending up in the same layer via a move). Every place a
-shape's own `.layer` field changes calls the shared `TopologyOps._dedupe_shape_name_after_layer_change
+shape's own `.layer` field changes calls the shared `ShapeNaming.dedupe_shape_name_after_layer_change
 (doc, seed_id, new_layer)` right after the reassignment:
 
 - `move_shape_to_layer` (and by extension `create_group`, built on it) — once per face in the
@@ -160,7 +160,7 @@ invariant pointing here.
 **Full-path name uniqueness.** No two shape elements on an asset may resolve to the same full path
 — its layer chain (max one level of nesting) down to its own name, e.g. `Body/Arm/Left`. A
 collision auto-suffixes the LATER element with `_2`, `_3`, ... via the one shared primitive,
-`TopologyOps.unique_child_name` (no zero-padding — a plain `_2` beats a wider `_002` for what's
+`ShapeNaming.unique_child_name` (no zero-padding — a plain `_2` beats a wider `_002` for what's
 almost always a single digit); the bare name always wins first, and a gap in the
 existing suffixes is filled before a new one is appended past the highest. An unnamed layer/shape's
 own fallback text ("Layer N" by global id, "Shape N" by per-layer position) is already unique by
@@ -169,7 +169,7 @@ are excluded). Two existing patterns are deliberately
 NOT touched by this, because both already show identical text between siblings ON PURPOSE,
 distinguished by a badge rather than the text itself: a shape using the "Parent-name pattern" (its
 own `parent_name_conflict` tag-tuple check already governs it) is excluded from
-`TopologyOps.dedupe_shape_sibling_name`'s comparison entirely, and a "Directional duplicate naming"
+`ShapeNaming.dedupe_shape_sibling_name`'s comparison entirely, and a "Directional duplicate naming"
 tagged layer pair (e.g. `"eye"`(left) / `"eye"`(right)) only collides against a sibling sharing its
 exact `(side, side_v, side_r)` tuple too — only untagged siblings sharing a name (or two siblings
 tagged identically) are a genuine collision; running the one-time migration below against the
@@ -180,7 +180,7 @@ and `TopologyOps.duplicate_layer`'s `"<name> copy"` fallback;
 `TopologyOps.commit_duplicate_scaled`'s own pre-existing whole-document shape-name dedupe
 (`_incremented_shape_name`) got its suffix separator unified to `_N` too (was `" N"`, a bare
 space) without changing its broader scope. A MOVE is the other way a full path changes:
-`TopologyOps._dedupe_shape_name_after_layer_change` re-checks a shape after `move_shape_to_layer`/
+`ShapeNaming.dedupe_shape_name_after_layer_change` re-checks a shape after `move_shape_to_layer`/
 `move_selection_to_layer`/`merge_layer_down` reassign its `.layer` field, and
 `move_layer_to_parent` re-checks a reparented layer's name against its new sibling set the same way
 `duplicate_layer` does. Component instances (live-mirrored, always carrying their master's name

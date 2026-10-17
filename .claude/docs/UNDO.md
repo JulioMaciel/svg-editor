@@ -123,7 +123,7 @@ and render category; reference-image opacity; and the mass texture unlink behind
 **Deliberately pushes nothing:**
 
 - `LayerRowsController.on_preview_alpha_changed` — the per-row preview alpha never touches the document at all.
-- Every rejected edit: `TopologyOps.parent_name_conflict` / `layer_force_children_names_conflicts`
+- Every rejected edit: `ShapeNaming.parent_name_conflict` / `layer_force_children_names_conflicts`
   refusals, an empty rename string, a Shape Component/Instance refused a cross-layer move. A refusal
   mutates nothing, so a push would leave a dead step that swallows a later Ctrl+Z.
 - Every no-op re-apply of a value that is already set.

@@ -204,7 +204,7 @@ static func release(doc: AssetDocument, touched: Array[Dictionary]) -> Array[int
 			nf.tint_target = enc.tint_target
 			nf.layer_outline_excluded = enc.layer_outline_excluded
 			var base := "%s hole" % enc.name if enc.name != "" else "hole"
-			doc.faces.set_name(nfid, TopologyOps.dedupe_shape_sibling_name(doc, enc.layer, nfid, base))
+			doc.faces.set_name(nfid, ShapeNaming.dedupe_shape_sibling_name(doc, enc.layer, nfid, base))
 			doc.faces.place_above(nfid, anchor)
 			anchor = nfid
 			out.append(nfid)

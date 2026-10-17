@@ -59,7 +59,7 @@ const BAND_UNDERLAP := 0.0625
 ## Cross-product floor under which three consecutive ring points count as collinear (cells^2).
 const COLLINEAR_EPS := 1e-9
 ## Name each innermost-ring outline shape starts from (deduped per layer: outline, outline_2, ... -- see
-## TopologyOps.dedupe_shape_sibling_name); a further ring's is `ring_name`.
+## ShapeNaming.dedupe_shape_sibling_name); a further ring's is `ring_name`.
 const OUTLINE_NAME := "outline"
 
 

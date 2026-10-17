@@ -482,14 +482,14 @@ static func _emit_path(n: SvgNode, xf: Transform2D, layer_id: int, alpha: float,
 		(state["ribbon_groups"] as Array).append({"fids": ribbons, "name": n.name})
 
 
-## Names the shape `fid`: `name`, made unique among its layer's shapes (`TopologyOps.dedupe_shape_sibling_name`,
+## Names the shape `fid`: `name`, made unique among its layer's shapes (`ShapeNaming.dedupe_shape_sibling_name`,
 ## .claude/docs/NAME_UNIQUENESS.md) -- a path's outlines and a file full of paths all called "path" land as
 ## `path`, `path_2`, ... Never several outlines of a node as one shape: a grid shape is one connected piece, so
 ## separate outlines of one SVG path become separate shapes (a 2026-09-26 cut joined them all into one
 ## compound -- a face and its neck became one shape -- and was reverted the same day).
 static func _name_shape(doc: AssetDocument, fid: int, name: String) -> void:
 	var f := doc.faces.get_face(fid)
-	f.name = TopologyOps.dedupe_shape_sibling_name(doc, f.layer, fid, name)
+	f.name = ShapeNaming.dedupe_shape_sibling_name(doc, f.layer, fid, name)
 
 
 ## True when the 0.1 grid cannot hold hole `sp`: under 3 distinct corners once snapped, or snapped so
@@ -742,7 +742,7 @@ static func _emit_stroke_ring(n: SvgNode, sp: SvgSubpath, layer_id: int, width: 
 	var f := doc.faces.get_face(fid)
 	f.hidden = hidden or not n.visible
 	doc.faces.set_outline(fid, width, stroke, FaceData.OutlineAlign.CENTER, _stroke_join(n))
-	f.name = TopologyOps.dedupe_shape_sibling_name(doc, layer_id, fid, n.name)
+	f.name = ShapeNaming.dedupe_shape_sibling_name(doc, layer_id, fid, n.name)
 	return fid
 
 
@@ -823,7 +823,7 @@ static func _emit_line(doc: AssetDocument, e: Dictionary, layer: int) -> int:
 		if other != lid and not doc.lines.get_line(other).name.is_empty():
 			taken.append(doc.lines.get_line(other).name)
 	var name := String(e["name"])
-	doc.lines.set_name(lid, TopologyOps.unique_child_name(taken, name) if not name.is_empty() else "")
+	doc.lines.set_name(lid, ShapeNaming.unique_child_name(taken, name) if not name.is_empty() else "")
 	return lid
 
 

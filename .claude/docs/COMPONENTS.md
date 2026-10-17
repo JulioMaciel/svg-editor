@@ -330,7 +330,7 @@ independent per shape, never forced by resync — same precedent as the layer ve
 layer (only a cloned *child* face's name gets force-copied there; a shape-component's master/instance
 *is* the identity-bearing row, exactly like an instance root layer is). First-instance naming reuses
 the exact same "Directional duplicate naming" convention (opposite side tag, or a swapped
-left/right word in the name) via `TopologyOps.opposite_side_h/_v/_r`/`opposite_directional_name`.
+left/right word in the name) via `ShapeNaming.opposite_side_h/_v/_r`/`opposite_directional_name`.
 
 ## Sync engine — `features/shape_component_ops.gd` (`class_name ShapeComponentOps`)
 
