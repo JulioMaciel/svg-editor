@@ -165,7 +165,7 @@ build_exe.ps1                     # release -> build\svg-editor.exe (PCK embedde
 - **One pure `plan()` drives preview AND commit** (Subtract, Simplify, Fit, Mirror, Weld…) so they cannot
   drift. Whole-document previews run on a scratch clone; Subtract/Simplify use canvas ghosts.
 - **One shared legality predicate per action**, used by both toolbar enablement and the op
-  (`split_candidate_face`, `ShapeSubtract.refusal`, `LayerStore.can_set_parent`, `LayerOutline.refusal`,
+  (`VertexEdgeOps.split_candidate_face`, `ShapeSubtract.refusal`, `LayerStore.can_set_parent`, `LayerOutline.refusal`,
   `OutlineTargets.outline_add_targets`, `OutlineExpand.targets`…). Target ops (Grow/Hull/Bridge) plan through
   `TargetOps.plan`; their toolbar gate is coarse, the reason is in the panel. Outline mode has no gate.
 - **The Context dock** (user request, 2026-10-04): every contextual panel lives in ONE docked panel under the
