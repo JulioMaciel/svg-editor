@@ -133,7 +133,7 @@ and render category; reference-image opacity; and the mass texture unlink behind
 - `AssetLibraryController.on_rename` / `on_delete` / `on_duplicate` / `on_bin_restore` / `on_bin_purge` —
   asset-store operations, not document edits (a delete is recovered through the Recycle Bin,
   `RECYCLE_BIN.md`).
-- The `Settings` half of `_on_px_per_cell_changed` / `_on_curved_faces_changed`: those write the
+- The `Settings` half of `SettingsController.on_px_per_cell_changed` / `on_curved_faces_changed`: those write the
   app-wide default for *future* new documents. Undo restores this document's field and leaves the
   default where the user put it.
 - Preview handlers (`LayerRowsController.on_opacity_previewed`, `_on_popup_color_preview`, `RecolorSession

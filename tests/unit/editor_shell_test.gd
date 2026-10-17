@@ -434,7 +434,7 @@ func test_alt_middle_click_eyedrops_the_face_instead_of_hiding() -> void:
 func test_document_settings_are_undoable() -> void:
 	var shell := await _mount_shell()
 	var orig := shell._doc.curved_faces
-	shell._on_curved_faces_changed(not orig)
+	shell._settings.on_curved_faces_changed(not orig)
 	assert_eq(shell._doc.curved_faces, not orig)
 	shell._undo()
 	assert_eq(shell._doc.curved_faces, orig)

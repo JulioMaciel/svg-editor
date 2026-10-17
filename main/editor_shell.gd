@@ -135,7 +135,7 @@ var _shape_ops := ShapeOpsController.new()
 var _holes := HolesController.new()
 var _shape_picker_popup: ShapePickerPopup  # opened by right-clicking the toolbar's Add Square button
 var _new_kind_menu: PopupMenu  # opened by "New" -- which kind (grid/SVG) to create, see NewKind
-var _settings_dialog: SettingsDialog
+var _settings := SettingsController.new()  # the Settings dialog + its field handlers + the shortcuts editor
 var _name_label := Label.new()
 var _size_label := Label.new()
 var _save_dialog: FileDialog
@@ -184,7 +184,7 @@ func _ready() -> void:
 
 ## Feature controllers are shell children: Nodes whose own signals drive them, wired in _build_ui.
 func _add_controllers() -> void:
-	for c: Node in [_svg_filter, _svg_colors, _grid_filter, _svg_tree, _assets, _subtract, _simplify, _fit, _trace, _focus, _target_ops, _shape_ops, _holes, _outline, _layer_rows, _shape_rows, _components, _paint, _curve, _ref, _canvas_menus, _window_state, _session_log, _commands]:
+	for c: Node in [_svg_filter, _svg_colors, _grid_filter, _svg_tree, _assets, _subtract, _simplify, _fit, _trace, _focus, _target_ops, _shape_ops, _holes, _outline, _layer_rows, _shape_rows, _components, _paint, _curve, _ref, _canvas_menus, _window_state, _session_log, _commands, _settings]:
 		add_child(c)
 
 
@@ -269,20 +269,8 @@ func _build_popups() -> void:
 	_new_kind_menu.set_item_tooltip(NewKind.TRACE, "Turn a picture (clipboard, file or drop) into a new grid asset")
 	_new_kind_menu.id_pressed.connect(_on_new_kind_chosen)
 
-	_settings_dialog = SettingsDialog.new()
-	add_child(_settings_dialog)
-	_settings_dialog.setup_shortcuts(_shortcuts)
-	_settings_dialog.tile_period_changed.connect(_on_tile_period_changed)
-	_settings_dialog.px_per_cell_changed.connect(_on_px_per_cell_changed)
-	_settings_dialog.canvas_px_changed.connect(_on_canvas_px_changed)
-	_settings_dialog.page_size_changed.connect(_on_page_size_changed)
-	_settings_dialog.target_dir_changed.connect(_on_target_dir_changed)
-	_settings_dialog.res_path_prefix_changed.connect(_on_res_path_prefix_changed)
-	_settings_dialog.debug_log_changed.connect(_session_log.on_debug_log_changed)
-	_settings_dialog.curved_faces_changed.connect(_on_curved_faces_changed)
-	_settings_dialog.shortcut_rebind_requested.connect(_on_rebind)
-	_settings_dialog.shortcut_reset_requested.connect(_on_reset_shortcut)
-	_settings_dialog.shortcut_reset_all_requested.connect(_on_reset_shortcuts)
+	_settings.attach_ui(_ctx, _shortcuts)
+	_settings.dialog.debug_log_changed.connect(_session_log.on_debug_log_changed)
 
 
 ## Canvas, selection and cursor signals.
@@ -326,6 +314,11 @@ func _wire_controllers() -> void:
 	for op: Node in [_subtract, _simplify, _fit, _target_ops, _outline]:
 		op.page_opening.connect(_close_op_pages)
 		op.status_message.connect(_status.set_action_result)
+	_settings.dirtied.connect(_mark_dirty)
+	_settings.status_refresh_requested.connect(_refresh_status)
+	_settings.fit_zoom_requested.connect(_window_state.fit_zoom)
+	_settings.canvas_cell_px_changed.connect(_on_canvas_cell_px_changed)
+	_settings.shortcuts_changed.connect(_refresh_keycaps)
 	_trace.apply_requested.connect(_on_trace_applied)
 	_trace.opening.connect(_on_trace_opening)
 	_trace.status_message.connect(_status.set_action_result)
@@ -642,7 +635,7 @@ func _build_file_bar() -> PanelContainer:
 	# Splitter separates the file actions above from Settings -- opens the single Settings popup
 	# (General/Atlas Export/Display/Keyboard Shortcuts, each an expandable DockSection).
 	hb.add_child(VSeparator.new())
-	hb.add_child(_file_button("Settings", _open_settings))
+	hb.add_child(_file_button("Settings", _settings.open))
 
 	# Whole-column show / hide for the draw workspace's docks, centered by an expand-fill spacer either side; wired by
 	# `_wire_dock_column_toggles` once the columns exist.
@@ -1254,16 +1247,6 @@ func _on_escape() -> void:
 
 
 # --- Settings dialog ---------------------------------------------------------
-func _open_settings() -> void:
-	_settings_dialog.open(
-		_doc.tile_period,
-		_doc.px_per_cell,
-		Settings.get_int(SettingsKeys.SECTION_UI, SettingsKeys.UI_CANVAS_CELL_PX, SettingsKeys.DEFAULT_CANVAS_CELL_PX),
-		Settings.get_int(SettingsKeys.SECTION_ATLAS, SettingsKeys.ATLAS_PAGE_SIZE, SettingsKeys.DEFAULT_ATLAS_PAGE_SIZE),
-		_target_dir(),
-		Settings.get_string(SettingsKeys.SECTION_ATLAS, SettingsKeys.ATLAS_RES_PATH_PREFIX, SettingsKeys.DEFAULT_ATLAS_RES_PATH_PREFIX),
-		Settings.get_bool(SettingsKeys.SECTION_DEBUG, SettingsKeys.DEBUG_LOG_ENABLED, true),
-		_doc.curved_faces)
 
 
 ## Ctrl+E: runs the atlas export now. Export is manual-only (see _mark_dirty/_run_export) -- this and
@@ -1273,51 +1256,19 @@ func _export_now() -> void:
 	_export_saver.flush()
 
 
-## tile_period is a per-document, non-destructive export / tiling-preview flag (0 = freeform): changing it never rescales
-## geometry and never persists a global default.
-func _on_tile_period_changed(v: int) -> void:
-	if _doc.tile_period == v:
-		return  # a no-op costs no undo step
-	_ctx.record_change()
-	_doc.tile_period = v
-	_mark_dirty()
-	_window_state.fit_zoom()  # refits when switching TO bounded; no-ops when switching to freeform
-	_refresh_status()
-
-
-## Only the per-document field is undoable; the Settings write is the app-wide default for FUTURE docs (same split in
-## `_on_curved_faces_changed`).
-func _on_px_per_cell_changed(v: int) -> void:
-	Settings.set_int(SettingsKeys.SECTION_GRID, SettingsKeys.GRID_PX_PER_CELL, v)
-	if _doc.px_per_cell == v:
-		return  # a no-op costs no undo step
-	_ctx.record_change()
-	_doc.px_per_cell = v
-	_mark_dirty()
-	_refresh_status()
-
-
-func _on_canvas_px_changed(v: int) -> void:
-	Settings.set_int(SettingsKeys.SECTION_UI, SettingsKeys.UI_CANVAS_CELL_PX, v)
-	_canvas_cell_px = v
-	_canvas.set_base_cell_px(float(v))
-	_focus.set_base_cell_px(v)
+## The Settings dialog moved the canvas cell size: both canvases re-base and the zoom refits.
+func _on_canvas_cell_px_changed(px: int) -> void:
+	_canvas_cell_px = px
+	_canvas.set_base_cell_px(float(px))
+	_focus.set_base_cell_px(px)
 	_window_state.fit_zoom()
 
 
-func _on_target_dir_changed(dir: String) -> void:
-	Settings.set_string(SettingsKeys.SECTION_ATLAS, SettingsKeys.ATLAS_TARGET_DIR, dir)
-	_mark_dirty()  # target dir moved — re-export into the new location right away
-
-
-func _on_page_size_changed(v: int) -> void:
-	Settings.set_int(SettingsKeys.SECTION_ATLAS, SettingsKeys.ATLAS_PAGE_SIZE, v)
-	_mark_dirty()
-
-
-func _on_res_path_prefix_changed(prefix: String) -> void:
-	Settings.set_string(SettingsKeys.SECTION_ATLAS, SettingsKeys.ATLAS_RES_PATH_PREFIX, prefix)
-	_mark_dirty()  # generated classes' preload() paths depend on this -- re-export to regenerate them
+## A shortcut was rebound / reset: every keycap on the toolbars follows.
+func _refresh_keycaps() -> void:
+	_toolbar.refresh_keycaps(_shortcuts)
+	_mode_bar.refresh_keycaps(_shortcuts)
+	_paint.refresh_keycaps(_shortcuts)
 
 
 ## Make Hole / Release Hole by document kind: a grid doc's selected shapes (HolesController), an SVG doc's selected
@@ -1372,40 +1323,6 @@ func _on_canvas_face_pick_cancelled() -> void:
 	_target_pick.set_picking(false)
 
 
-## Like grid-cell/px-per-cell edits, this applies to the currently open document too, not just
-## future new docs.
-func _on_curved_faces_changed(on: bool) -> void:
-	Settings.set_bool(SettingsKeys.SECTION_EXPORT, SettingsKeys.EXPORT_CURVED_FACES, on)
-	if _doc.curved_faces == on:
-		return  # a no-op costs no undo step
-	_ctx.record_change()  # the doc field is undoable; the Settings default above is not
-	_doc.curved_faces = on
-	_mark_dirty()
-	_canvas.queue_redraw()
-
-
-# --- Shortcuts editor -------------------------------------------------------
-func _on_rebind(action: StringName, combos: PackedInt32Array) -> void:
-	_shortcuts.rebind(action, combos)
-	_apply_shortcut_change()
-
-
-func _on_reset_shortcut(action: StringName) -> void:
-	_shortcuts.reset(action)
-	_apply_shortcut_change()
-
-
-func _on_reset_shortcuts() -> void:
-	_shortcuts.reset_all()
-	_apply_shortcut_change()
-
-
-func _apply_shortcut_change() -> void:
-	_shortcuts.save()
-	_toolbar.refresh_keycaps(_shortcuts)
-	_mode_bar.refresh_keycaps(_shortcuts)
-	_paint.refresh_keycaps(_shortcuts)
-	_settings_dialog.refresh_shortcuts()
 
 
 ## T toggles the seamless-tiling preview (8 faint wrapped copies of the art around the tile).
@@ -1479,41 +1396,17 @@ func _capture_ui_state() -> Dictionary:
 func _apply_ui_state(ui: Dictionary) -> void:
 	# ONE select_sets() -- undoing a big Simplify/Subtract restores thousands of ids, and a per-id
 	# add() re-ran the whole _on_selection_changed cascade for each (see SelectionModel.add_sets).
-	var faces := PackedInt32Array()
-	for fid in ui.get("faces", [] as Array[int]):
-		if _doc.faces.has(int(fid)):
-			faces.append(int(fid))
-	var edges := PackedInt32Array()
-	for eid in ui.get("edges", [] as Array[int]):
-		if _doc.edges.has(int(eid)):
-			edges.append(int(eid))
-	var verts := PackedInt32Array()
-	for vid in ui.get("vertices", [] as Array[int]):
-		if _doc.vertices.has(int(vid)):
-			verts.append(int(vid))
+	var faces := UiStateFilter.surviving_ids(ui, "faces", _doc.faces.has)
+	var edges := UiStateFilter.surviving_ids(ui, "edges", _doc.edges.has)
+	var verts := UiStateFilter.surviving_ids(ui, "vertices", _doc.vertices.has)
 	_selection.select_sets(verts, edges, faces, PackedInt32Array())
 	var focus: Array[int] = []
-	for vid in ui.get("focus", [] as Array[int]):
-		if _doc.vertices.has(int(vid)):
-			focus.append(int(vid))
+	for vid in UiStateFilter.surviving_ids(ui, "focus", _doc.vertices.has):
+		focus.append(vid)
 	_canvas.set_edit_focus(focus)
 	var active: int = int(ui.get("active_layer", _active_layer))
 	_set_active_layer(active if _doc.layers.has(active) else _layers_svc.top_layer())
-	_layers.set_selection_state(_surviving_panel_selection(ui.get("panel", {})))
-
-
-## The captured Layers-panel multi-select, minus rows whose layer or shape the restore removed.
-func _surviving_panel_selection(panel: Dictionary) -> Dictionary:
-	var shapes: Dictionary = {}
-	for key in (panel.get("selected_shape_keys", {}) as Dictionary):
-		var entry: Dictionary = panel["selected_shape_keys"][key]
-		if _doc.faces.has(int(entry.get("seed_id", -1))) and _doc.layers.has(int(entry.get("layer_id", -1))):
-			shapes[key] = entry
-	var layers: Dictionary = {}
-	for lid in (panel.get("selected_layer_ids", {}) as Dictionary):
-		if _doc.layers.has(int(lid)):
-			layers[lid] = true
-	return {"selected_shape_keys": shapes, "selected_layer_ids": layers}
+	_layers.set_selection_state(UiStateFilter.surviving_panel_selection(_doc, ui.get("panel", {})))
 
 
 # --- Signal handlers --------------------------------------------------------

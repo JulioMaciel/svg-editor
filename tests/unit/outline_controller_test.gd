@@ -661,7 +661,7 @@ func test_the_width_spin_shows_cells_and_ignores_px_per_cell() -> void:
 	shell._outline.shape_face.resync_edit()
 	shell._outline.shape_face.sync_panel()
 	assert_eq(shell._outline.shape_face.panel.width_spinbox().value, 0.5)
-	shell._on_px_per_cell_changed(32)
+	shell._settings.on_px_per_cell_changed(32)
 	assert_eq(shell._outline.shape_face.panel.width_spinbox().value, 0.5, "cells do not care about px per cell")
 	assert_eq(shell._doc.faces.get_face(fid).outline_width, 0.5)
 
