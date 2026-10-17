@@ -243,7 +243,7 @@ still separates a hole.
   canvas lights the ONE row; `_reconcile_dicts_from_selection` keys a selected part as its primary's
   row (`compound_primary`).
 
-## Reorder — `TopologyOps.reorder_shape` is an explicit splice now
+## Reorder — `ZOrderOps.reorder_shape` is an explicit splice now
 
 Dragging a row used to step the seed face one notch at a time with `bring_selection_forward`/
 `send_selection_backward`, taking the step count from row indices. Those swap with the next same-layer
@@ -271,7 +271,7 @@ through it. Any new shape-unit cascade must handle `part_of`. An op that REPLACE
 individual outlines deletes them with `TopologyOps.delete_parts`, never a bare `delete_shape` (which
 on a primary takes every part): a doomed primary first hands the compound -- and its row name and
 tags -- to its largest surviving member (`promote_compound_primary`). Subtract and Hull do. Row drag-reorder
-(`TopologyOps.reorder_shape`) is now an explicit splice of the row's whole `shape_unit`. The canvas's
+(`ZOrderOps.reorder_shape`) is now an explicit splice of the row's whole `shape_unit`. The canvas's
 hover/selection outline skips the straight sides two hovered/selected pieces of one compound share by
 position (`CompoundSeams.edges`) -- a whole compound outlines its silhouette, never its
 cut lines; a lone piece still shows its own. Full detail in `.claude/docs/COMPOUND_SHAPES.md`.

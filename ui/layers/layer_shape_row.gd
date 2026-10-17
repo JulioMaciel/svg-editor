@@ -5,7 +5,7 @@ extends ShapeItem
 ## layer (chevron/name column only -- the eye toggle stays right-aligned at the same X as every other
 ## row, tree depth or not). A shape that carries a live outline wears a badge (`has_outline()`). Renameable
 ## (double-click, same PanelRow inline LineEdit as a layer row) and
-## drag-to-reorder within its own layer (see TopologyOps.reorder_shape). Dragged onto a DIFFERENT
+## drag-to-reorder within its own layer (see ZOrderOps.reorder_shape). Dragged onto a DIFFERENT
 ## layer's own row instead moves the whole shape unit there (see TopologyOps.move_shape_to_layer,
 ## `LayerRow.shape_layer_drop_requested`) -- the same path a drag into a "Group" sub-layer's own row
 ## uses, no special-casing needed. Not trash-deletable -- a shape is deleted via its geometry, not

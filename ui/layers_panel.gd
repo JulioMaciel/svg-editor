@@ -31,7 +31,7 @@ extends VBoxContainer
 ## "Add Outline" (only offered when the shape has none yet) / "Remove Outline" / "Reset Outline Shape" /
 ## "Hide Outline" (once it has one). Shape rows also get their own eye toggle (editor-only hide, see
 ## TopologyOps.set_shape_hidden, which cascades to the shape's Outline), double-click rename, and
-## drag-to-reorder scoped to same layer (see TopologyOps.reorder_shape, which carries the Outline along) —
+## drag-to-reorder scoped to same layer (see ZOrderOps.reorder_shape, which carries the Outline along) —
 ## not trash-deletable, a shape is removed via its geometry, not this row.
 ##
 ## Any shape-row right-click (one row or a whole multi-select, same-layer or not) also offers

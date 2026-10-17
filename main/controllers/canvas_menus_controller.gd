@@ -212,8 +212,8 @@ func _on_layer_arrange_menu_action(id: int) -> void:
 	if ids.is_empty():
 		return
 	var op: Callable = [
-		TopologyOps.bring_layer_to_front, TopologyOps.bring_layer_forward,
-		TopologyOps.send_layer_backward, TopologyOps.send_layer_to_back,
+		ZOrderOps.bring_layer_to_front, ZOrderOps.bring_layer_forward,
+		ZOrderOps.send_layer_backward, ZOrderOps.send_layer_to_back,
 	][id]
 	if id <= 1:
 		ids.reverse()  # top-most first

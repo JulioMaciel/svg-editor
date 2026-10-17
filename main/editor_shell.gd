@@ -1152,10 +1152,10 @@ func _build_dispatch() -> Dictionary[StringName, Callable]:
 	d[ShortcutActions.SEL_GROW_SHAPES] = func() -> void: _target_ops.on_shortcut(TargetOps.Op.GROW)
 
 	d[ShortcutActions.SEL_DELETE] = _commands.delete_selected
-	d[ShortcutActions.SEL_BRING_TO_FRONT] = func() -> void: _commands.apply_order_op(TopologyOps.bring_selection_to_front)
-	d[ShortcutActions.SEL_BRING_FORWARD] = func() -> void: _commands.apply_order_op(TopologyOps.bring_selection_forward)
-	d[ShortcutActions.SEL_SEND_BACKWARD] = func() -> void: _commands.apply_order_op(TopologyOps.send_selection_backward)
-	d[ShortcutActions.SEL_SEND_TO_BACK] = func() -> void: _commands.apply_order_op(TopologyOps.send_selection_to_back)
+	d[ShortcutActions.SEL_BRING_TO_FRONT] = func() -> void: _commands.apply_order_op(ZOrderOps.bring_selection_to_front)
+	d[ShortcutActions.SEL_BRING_FORWARD] = func() -> void: _commands.apply_order_op(ZOrderOps.bring_selection_forward)
+	d[ShortcutActions.SEL_SEND_BACKWARD] = func() -> void: _commands.apply_order_op(ZOrderOps.send_selection_backward)
+	d[ShortcutActions.SEL_SEND_TO_BACK] = func() -> void: _commands.apply_order_op(ZOrderOps.send_selection_to_back)
 	d[ShortcutActions.TOOL_ADD_SQUARE] = func() -> void: _on_toolbar(ToolBar.Btn.ADD_SQUARE)
 	d[ShortcutActions.TOOL_ADD_TRIANGLE] = func() -> void: _on_toolbar(ToolBar.Btn.ADD_TRIANGLE)
 	d[ShortcutActions.TOOL_ADD_DIAMOND] = func() -> void: _on_toolbar(ToolBar.Btn.ADD_DIAMOND)

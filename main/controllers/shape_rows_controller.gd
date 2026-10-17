@@ -179,7 +179,7 @@ func on_line_rename(line_id: int, new_name: String) -> void:
 
 func on_shape_reorder(layer_id: int, seed_id: int, target_seed_id: int, before: bool) -> void:
 	_ctx.begin_change()
-	TopologyOps.reorder_shape(_ctx.doc, layer_id, seed_id, target_seed_id, before)
+	ZOrderOps.reorder_shape(_ctx.doc, layer_id, seed_id, target_seed_id, before)
 	_ctx.end_change()
 	_svc.refresh()
 	_ctx.canvas.queue_redraw()

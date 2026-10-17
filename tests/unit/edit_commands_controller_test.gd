@@ -158,7 +158,7 @@ func test_apply_order_op_without_a_face_or_edge_selected_pushes_no_undo_step() -
 	var shell := await _mount_shell()
 	_shape_in(shell)
 	var v := shell._history.version()
-	shell._commands.apply_order_op(TopologyOps.bring_selection_to_front)
+	shell._commands.apply_order_op(ZOrderOps.bring_selection_to_front)
 	assert_eq(shell._history.version(), v)
 
 

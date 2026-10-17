@@ -714,7 +714,7 @@ func test_reorder_shape_moves_face_within_layer() -> void:
 	var f3 := TopologyOps.add_default_shape(doc, Vector2i(20, 0), 4, layer, Color.BLUE)
 	assert_eq(doc.faces.ids_in_layer(layer), [f1, f2, f3])
 	# drag f3 to before f1 -- becomes frontmost-to-backmost order f3, f1, f2
-	TopologyOps.reorder_shape(doc, layer, f3, f1, true)
+	ZOrderOps.reorder_shape(doc, layer, f3, f1, true)
 	assert_eq(doc.faces.ids_in_layer(layer), [f3, f1, f2])
 
 
@@ -1992,7 +1992,7 @@ func test_bring_selection_to_front_carries_boundary_edges() -> void:
 	var v5 := doc.vertices.add(Vector2i(10, 9))
 	var e_other := doc.edges.add(v4, v5, layer)  # unrelated edge, added last -- currently frontmost
 	assert_eq(doc.edges.ids_in_layer(layer), [e1, e2, e3, e_other])
-	TopologyOps.bring_selection_to_front(doc, [fid], [])
+	ZOrderOps.bring_selection_to_front(doc, [fid], [])
 	assert_eq(doc.faces.ids_in_layer(layer), [fid])
 	assert_eq(doc.edges.ids_in_layer(layer), [e_other, e1, e2, e3])  # the shape's own edges came along
 
@@ -2006,7 +2006,7 @@ func test_send_selection_backward_on_a_raw_edge() -> void:
 	var e1 := doc.edges.add(v1, v2, layer)
 	var e2 := doc.edges.add(v2, v3, layer)
 	assert_eq(doc.edges.ids_in_layer(layer), [e1, e2])
-	TopologyOps.send_selection_backward(doc, [], [e2])
+	ZOrderOps.send_selection_backward(doc, [], [e2])
 	assert_eq(doc.edges.ids_in_layer(layer), [e2, e1])
 
 
@@ -2028,7 +2028,7 @@ func test_reorder_selection_dedupes_edge_selected_both_ways() -> void:
 	var e_front := doc.edges.add(v5, v6, layer)
 	var fid := doc.faces.add(PackedInt32Array([v1, v2]), layer, Color.RED)
 	assert_eq(doc.edges.ids_in_layer(layer), [e_shape, e_mid, e_front])
-	TopologyOps.bring_selection_forward(doc, [fid], [e_shape])
+	ZOrderOps.bring_selection_forward(doc, [fid], [e_shape])
 	assert_eq(doc.edges.ids_in_layer(layer), [e_mid, e_shape, e_front])
 
 
@@ -2810,9 +2810,9 @@ func test_bring_layer_to_front_and_send_to_back() -> void:
 	var bottom := doc.layers.order()[0]
 	var mid := doc.layers.add()
 	var top := doc.layers.add()
-	assert_true(TopologyOps.bring_layer_to_front(doc, bottom))
+	assert_true(ZOrderOps.bring_layer_to_front(doc, bottom))
 	assert_eq(doc.layers.order(), [mid, top, bottom])
-	assert_true(TopologyOps.send_layer_to_back(doc, bottom))
+	assert_true(ZOrderOps.send_layer_to_back(doc, bottom))
 	assert_eq(doc.layers.order(), [bottom, mid, top])
 
 
@@ -2821,9 +2821,9 @@ func test_bring_layer_forward_moves_exactly_one_step() -> void:
 	var a := doc.layers.order()[0]
 	var b := doc.layers.add()
 	var c := doc.layers.add()
-	assert_true(TopologyOps.bring_layer_forward(doc, a))
+	assert_true(ZOrderOps.bring_layer_forward(doc, a))
 	assert_eq(doc.layers.order(), [b, a, c])
-	assert_true(TopologyOps.send_layer_backward(doc, a))
+	assert_true(ZOrderOps.send_layer_backward(doc, a))
 	assert_eq(doc.layers.order(), [a, b, c])
 
 
@@ -2831,9 +2831,9 @@ func test_layer_order_op_at_the_end_reports_no_change() -> void:
 	var doc := AssetDocument.new()
 	var a := doc.layers.order()[0]
 	var b := doc.layers.add()
-	assert_false(TopologyOps.bring_layer_forward(doc, b))  # already top-most
-	assert_false(TopologyOps.send_layer_backward(doc, a))  # already bottom-most
-	assert_false(TopologyOps.bring_layer_to_front(doc, 999))  # unknown layer
+	assert_false(ZOrderOps.bring_layer_forward(doc, b))  # already top-most
+	assert_false(ZOrderOps.send_layer_backward(doc, a))  # already bottom-most
+	assert_false(ZOrderOps.bring_layer_to_front(doc, 999))  # unknown layer
 	assert_eq(doc.layers.order(), [a, b])
 
 
@@ -2845,9 +2845,9 @@ func test_layer_order_ops_keep_sub_layer_families_intact() -> void:
 	var sub := doc.layers.add_sub_layer(parent, "Group")
 	var other := doc.layers.add()
 	assert_eq(doc.layers.order(), [parent, sub, other])
-	assert_true(TopologyOps.bring_layer_to_front(doc, parent))
+	assert_true(ZOrderOps.bring_layer_to_front(doc, parent))
 	assert_eq(doc.layers.order(), [other, parent, sub])  # the family moved as one unit
-	assert_false(TopologyOps.bring_layer_forward(doc, sub))  # can't leave the family block
+	assert_false(ZOrderOps.bring_layer_forward(doc, sub))  # can't leave the family block
 	assert_eq(doc.layers.order(), [other, parent, sub])
 
 
@@ -4159,16 +4159,16 @@ func test_delete_parts_of_every_member_deletes_the_compound() -> void:
 func test_reorder_shape_brings_the_parts_along() -> void:
 	var s := _compound()  # z order: primary, part, other
 	var doc: AssetDocument = s["doc"]
-	TopologyOps.reorder_shape(doc, s["base"], s["primary"], s["other"], false)  # compound in front of other
+	ZOrderOps.reorder_shape(doc, s["base"], s["primary"], s["other"], false)  # compound in front of other
 	assert_eq(doc.faces.ids_in_layer(s["base"]), [s["other"], s["primary"], s["part"]])
 
 
 func test_reordering_a_shape_behind_a_compound_passes_the_whole_block() -> void:
 	var s := _compound()
 	var doc: AssetDocument = s["doc"]
-	TopologyOps.reorder_shape(doc, s["base"], s["other"], s["primary"], true)  # other behind the compound
+	ZOrderOps.reorder_shape(doc, s["base"], s["other"], s["primary"], true)  # other behind the compound
 	assert_eq(doc.faces.ids_in_layer(s["base"]), [s["other"], s["primary"], s["part"]])
-	TopologyOps.reorder_shape(doc, s["base"], s["other"], s["primary"], false)  # ...and back in front
+	ZOrderOps.reorder_shape(doc, s["base"], s["other"], s["primary"], false)  # ...and back in front
 	assert_eq(doc.faces.ids_in_layer(s["base"]), [s["primary"], s["part"], s["other"]])
 
 
@@ -4179,7 +4179,7 @@ func test_reorder_shape_lands_exactly_past_a_compound_neighbour() -> void:
 	var b := TopologyOps.add_default_shape(doc, Vector2i(10, 0), 4, layer, Color.GREEN)
 	var part := TopologyOps.add_default_shape(doc, Vector2i(20, 0), 4, layer, Color.GREEN)
 	doc.faces.get_face(part).part_of = b  # sits in front of b -- a non-row face between rows
-	TopologyOps.reorder_shape(doc, layer, a, b, false)
+	ZOrderOps.reorder_shape(doc, layer, a, b, false)
 	assert_eq(doc.faces.ids_in_layer(layer), [b, part, a])
 
 
