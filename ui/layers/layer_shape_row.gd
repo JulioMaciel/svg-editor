@@ -13,7 +13,7 @@ extends ShapeItem
 ## grouping, see `_is_active` reused as the "multi-selected" highlight) instead of selecting on
 ## canvas; right-click offers "Group" once ≥2 rows are multi-selected (see
 ## LayersPanel._on_shape_context), or the outline items ("Add Outline", "Remove Outline") for a
-## lone selected row (see LayersPanel._add_outline_items).
+## lone selected row (see LayersShapeMenu._add_outline_items).
 ##
 ## The shared signals, state, glyphs and gestures live on `ShapeItem` (the grid view's `ShapeTile`
 ## extends it too); this class owns only the list geometry.

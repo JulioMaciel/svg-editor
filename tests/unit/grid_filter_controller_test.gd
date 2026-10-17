@@ -43,7 +43,7 @@ func test_grid_filter_match_right_click_offers_the_multi_row_menu() -> void:
 	c.fills = [Color.RED]
 	shell._grid_filter.apply_criteria(c)
 	shell._layers._on_shape_context(layer_id, fid_a, Vector2(10, 10))
-	assert_eq(shell._layers._shape_popup_mode, LayersPanel._ShapePopupMode.MULTI)
+	assert_eq(shell._layers._shape_menu.mode, LayersShapeMenu.Mode.MULTI)
 	assert_eq(shell._layers._selected_shape_keys.size(), 2)
 	assert_true(shell._layers._selected_shape_keys.has("%d:%d" % [layer_id, fid_a]))
 	assert_true(shell._layers._selected_shape_keys.has("%d:%d" % [layer_id, fid_b]))

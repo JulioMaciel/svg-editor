@@ -39,7 +39,7 @@ extends VBoxContainer
 ## order (see LayerMenu.populate) that reassigns the whole selection onto the chosen one in a single
 ## undo step, the menu counterpart of dragging a shape row onto a layer row ("New Layer" mints a
 ## fresh default-named layer inside that same step). See shapes_move_to_layer_requested /
-## _add_move_to_layer_submenu.
+## LayersShapeMenu._add_move_submenu.
 ##
 ## Multiple shape rows can also be grouped: right-click on a multi-selected set of ≥2 same-layer
 ## rows offers "Group", which creates a SUB-LAYER (see LayerData.parent_id, LayerEditOps.create_group)
@@ -268,18 +268,6 @@ enum _MenuId { SELECT_ALL, DUPLICATE, COPY, MERGE_DOWN, MOVE_SELECTION, ADD_SUBL
 	SIDE_H_LEFT, SIDE_H_CENTER, SIDE_H_RIGHT, SIDE_V_TOP, SIDE_V_CENTER, SIDE_V_BOTTOM, SIDE_R_INNER, SIDE_R_OUTER, FORCE_CHILDREN_NAMES, DELETE,
 	MAKE_COMPONENT, REMOVE_COMPONENT, ADD_INSTANCE, SWAP_HORIZONTAL, ALLOW_OVERRIDES, LOCK_COLORS, DETACH_INSTANCE,
 	ADD_LAYER_OUTLINE, LAYER_OUTLINE_SETTINGS, PASTE_OUTLINE_STYLE, Z_INDEX }  # Add and Paste are the multi-layer menu's batch items, Settings the single menu's one entry, Z_INDEX the sub-layer-only submenu's parent item
-enum _ShapePopupMode { MULTI, SINGLE }
-enum _ShapeMenuId { DUPLICATE, DELETE, SELECT_VERTICES, SELECT_EDGES, SELECT_FACES, SELECT_SHAPE, MARK_TINT_TARGET, UNMARK_TINT_TARGET,
-	SIDE_H_LEFT, SIDE_H_CENTER, SIDE_H_RIGHT, SIDE_V_TOP, SIDE_V_CENTER, SIDE_V_BOTTOM, SIDE_R_INNER, SIDE_R_OUTER, USE_PARENT_NAME, COPY_PAINTING, PASTE_PAINTING,
-	MAKE_SHAPE_COMPONENT, REMOVE_SHAPE_COMPONENT, ADD_SHAPE_INSTANCE, SHAPE_SWAP_HORIZONTAL, SHAPE_ALLOW_OVERRIDES, SHAPE_LOCK_COLORS, DETACH_SHAPE_INSTANCE,
-	OPEN_PATH,  # .claude/docs/LINES.md -- see shape_open_path_requested
-	MOVE_TO_LAYER,  # the "Move to Layer" submenu's own parent item -- the chosen layer arrives on `_move_menu.id_pressed` instead, see _on_move_menu_action
-	EXCLUDE_FROM_LAYER_OUTLINE, INCLUDE_IN_LAYER_OUTLINE,  # a plain shape's per-shape exclusion, see FaceData.layer_outline_excluded
-	ADD_OUTLINE, REMOVE_OUTLINE,  # the live outline (face outline), see _add_outline_items
-	MAKE_HOLE, RELEASE_HOLES }  # see _add_hole_items
-## Multi-select shape menu items with no single-row twin -- the rest reuse `_ShapeMenuId`, so GROUP
-## sits past its range.
-enum _MultiMenuId { GROUP = 100 }
 
 var _list := VBoxContainer.new()
 var _scroll: ScrollContainer
@@ -349,16 +337,8 @@ var has_painting_clipboard: bool = false
 ## Whether editor_shell's session-only Layer Outline style clipboard holds a recipe -- "Paste Outline Style"
 ## is only offered (enabled) then. Set by the shell after every copy.
 var has_outline_style_clipboard: bool = false
-var _shape_popup: PopupMenu
-var _shape_popup_mode := _ShapePopupMode.SINGLE
-## The one boundary edge "Open Path" would drop, resolved when the single-select shape menu was
-## built (-1 = not offered/not eligible) -- read back by _on_shape_popup_action's OPEN_PATH case.
-## See .claude/docs/LINES.md.
-var _open_path_edge_id := -1
-## The "Move to Layer" submenu hanging off `_shape_popup` -- one item per layer/sub-layer, item id =
-## layer id (see LayerMenu.populate). Rebuilt on every context-menu open, since both the layer tree
-## and which rows must be grayed out depend on the current document and selection.
-var _move_menu: PopupMenu
+## The shape rows' context menu (single / multi-select) and its "Move to Layer" submenu.
+var _shape_menu: LayersShapeMenu
 var _line_popup: PopupMenu
 var _line_move_menu: PopupMenu
 enum _LineMenuId { DELETE, CLOSE_PATH, MOVE_TO_LAYER }
@@ -456,13 +436,7 @@ func _ready() -> void:
 	_z_menu.id_pressed.connect(_on_z_menu_action)
 	_popup.add_child(_z_menu)
 
-	_shape_popup = PopupMenu.new()
-	_shape_popup.id_pressed.connect(_on_shape_popup_action)
-	add_child(_shape_popup)
-
-	_move_menu = PopupMenu.new()
-	_move_menu.id_pressed.connect(_on_move_menu_action)
-	_shape_popup.add_child(_move_menu)
+	_shape_menu = LayersShapeMenu.new(self)
 
 	_line_popup = PopupMenu.new()
 	_line_popup.id_pressed.connect(_on_line_popup_action)
@@ -2109,7 +2083,7 @@ func _on_line_popup_action(id: int) -> void:
 
 
 ## A destination was picked from the Line row's own "Move to Layer" submenu (`id` IS the layer id, or
-## `LayerTargets.NEW_LAYER`, see LayerMenu.populate) -- the _on_move_menu_action twin. Lines already on
+## `LayerTargets.NEW_LAYER`, see LayerMenu.populate) -- the LayersShapeMenu.on_move_action twin. Lines already on
 ## the target are dropped here, so the shell's batch is never a no-op.
 func _on_line_move_menu_action(id: int) -> void:
 	var ids := _ctx_line_ids()
@@ -2366,7 +2340,7 @@ func _on_shape_dropped_on_layer(seed_id: int, target_layer_id: int) -> void:
 			in_selection = true
 			break
 	if in_selection and _selected_shape_keys.size() > 1:
-		_on_move_menu_action(target_layer_id)
+		_shape_menu.on_move_action(target_layer_id)
 	else:
 		shape_move_to_layer_requested.emit(seed_id, target_layer_id)
 
@@ -2421,10 +2395,10 @@ func _on_shape_alt_select(layer_id: int, seed_id: int) -> void:
 ## Right-click on a shape row: if it isn't already part of the multi-select, right-clicking it
 ## replaces the multi-select with just this row (mirrors common "right-click selects first" UX).
 ## At 2+ rows the menu holds only what applies to every selected shape (see the multi-select block
-## at the end and _multi_shape_targets).
+## at the end and LayersShapeMenu.multi_targets).
 ## A lone selected row offers "Duplicate"/"Delete" (TopologyOps.shape_component's own-row-only unit --
 ## see ShapeRowsController.on_duplicate/ShapeRowsController.on_delete), the "Select ..." family,
-## the shape's outline items (`_add_outline_items`: "Add Outline" / "Remove Outline"), and either "Mark as
+## the shape's outline items (`LayersShapeMenu._add_outline_items`: "Add Outline" / "Remove Outline"), and either "Mark as
 ## Tint Target" (flat fill only) or "Remove Tint Target" (already marked) -- see FaceStore.
 ## set_tint_target / .claude/docs/CREATURE_COLOR_VARIANTS.md; "Copy Painting"/"Paste Painting"
 ## (the latter disabled until has_painting_clipboard is true); "Group" is offered instead once the
@@ -2441,245 +2415,13 @@ func _on_shape_context(layer_id: int, seed_id: int, screen_pos: Vector2) -> void
 		_emit_panel_selection()
 		_persist_state()
 		_refresh_local()
-	if _selected_shape_keys.size() == 1:
-		_shape_popup_mode = _ShapePopupMode.SINGLE
-		_shape_popup.clear()
-		_shape_popup.add_item("Duplicate", _ShapeMenuId.DUPLICATE)
-		_shape_popup.add_item("Delete", _ShapeMenuId.DELETE)
-		_add_move_to_layer_submenu()
-		_shape_popup.add_separator()
-		_shape_popup.add_item("Select Vertices", _ShapeMenuId.SELECT_VERTICES)
-		_shape_popup.add_item("Select Edges", _ShapeMenuId.SELECT_EDGES)
-		_shape_popup.add_item("Select Faces", _ShapeMenuId.SELECT_FACES)
-		_shape_popup.add_item("Select Shape", _ShapeMenuId.SELECT_SHAPE)
-		_shape_popup.add_separator()
-		_add_outline_items(seed_id)
-		_add_hole_items(seed_id)
-		# Open Path (.claude/docs/LINES.md) -- needs exactly one boundary edge of THIS shape
-		# currently selected on the canvas (Edge mode); which edge gets dropped is never
-		# guessed. Shown always, disabled otherwise, so the action stays discoverable.
-		_open_path_edge_id = -1
-		if _last_sel_edges.size() == 1 and TopologyOps.open_face_candidate(_doc, seed_id, _last_sel_edges[0]):
-			_open_path_edge_id = _last_sel_edges[0]
-		_shape_popup.add_item("Open Path", _ShapeMenuId.OPEN_PATH)
-		_shape_popup.set_item_disabled(_shape_popup.get_item_index(_ShapeMenuId.OPEN_PATH), _open_path_edge_id == -1)
-		var tint_face := _doc.faces.get_face(seed_id)
-		if tint_face != null:
-			if tint_face.tint_target:
-				_shape_popup.add_item("Remove Tint Target", _ShapeMenuId.UNMARK_TINT_TARGET)
-			elif tint_face.gradient == null and tint_face.pattern_recipe == -1:
-				_shape_popup.add_item("Mark as Tint Target", _ShapeMenuId.MARK_TINT_TARGET)
-			# A shape of the art may be left out of its layer's outline.
-			if tint_face.layer_outline_excluded:
-				_shape_popup.add_item("Include in Layer Outline", _ShapeMenuId.INCLUDE_IN_LAYER_OUTLINE)
-			else:
-				_shape_popup.add_item("Exclude from Layer Outline", _ShapeMenuId.EXCLUDE_FROM_LAYER_OUTLINE)
-		_shape_popup.add_separator()
-		_shape_popup.add_item("Copy Painting", _ShapeMenuId.COPY_PAINTING)
-		_shape_popup.add_item("Paste Painting", _ShapeMenuId.PASTE_PAINTING)
-		_shape_popup.set_item_disabled(_shape_popup.get_item_index(_ShapeMenuId.PASTE_PAINTING), not has_painting_clipboard)
-		_shape_popup.add_separator()
-		var shape_side_h := tint_face.side if tint_face != null else ""
-		var shape_side_v := tint_face.side_v if tint_face != null else ""
-		var shape_side_r := tint_face.side_r if tint_face != null else ""
-		_shape_popup.add_radio_check_item("Left", _ShapeMenuId.SIDE_H_LEFT)
-		_shape_popup.set_item_checked(_shape_popup.get_item_index(_ShapeMenuId.SIDE_H_LEFT), shape_side_h == "left")
-		_shape_popup.add_radio_check_item("Center", _ShapeMenuId.SIDE_H_CENTER)
-		_shape_popup.set_item_checked(_shape_popup.get_item_index(_ShapeMenuId.SIDE_H_CENTER), shape_side_h == "center")
-		_shape_popup.add_radio_check_item("Right", _ShapeMenuId.SIDE_H_RIGHT)
-		_shape_popup.set_item_checked(_shape_popup.get_item_index(_ShapeMenuId.SIDE_H_RIGHT), shape_side_h == "right")
-		_shape_popup.add_separator()
-		_shape_popup.add_radio_check_item("Top", _ShapeMenuId.SIDE_V_TOP)
-		_shape_popup.set_item_checked(_shape_popup.get_item_index(_ShapeMenuId.SIDE_V_TOP), shape_side_v == "top")
-		_shape_popup.add_radio_check_item("Center", _ShapeMenuId.SIDE_V_CENTER)
-		_shape_popup.set_item_checked(_shape_popup.get_item_index(_ShapeMenuId.SIDE_V_CENTER), shape_side_v == "center")
-		_shape_popup.add_radio_check_item("Bottom", _ShapeMenuId.SIDE_V_BOTTOM)
-		_shape_popup.set_item_checked(_shape_popup.get_item_index(_ShapeMenuId.SIDE_V_BOTTOM), shape_side_v == "bottom")
-		_shape_popup.add_separator()
-		_shape_popup.add_radio_check_item("Inner", _ShapeMenuId.SIDE_R_INNER)
-		_shape_popup.set_item_checked(_shape_popup.get_item_index(_ShapeMenuId.SIDE_R_INNER), shape_side_r == "inner")
-		_shape_popup.add_radio_check_item("Outer", _ShapeMenuId.SIDE_R_OUTER)
-		_shape_popup.set_item_checked(_shape_popup.get_item_index(_ShapeMenuId.SIDE_R_OUTER), shape_side_r == "outer")
-		_shape_popup.add_separator()
-		var owning_layer := _doc.layers.get_layer(layer_id)
-		var forced := owning_layer != null and owning_layer.force_children_names
-		_shape_popup.add_check_item("Use Parent Name", _ShapeMenuId.USE_PARENT_NAME)
-		_shape_popup.set_item_checked(_shape_popup.get_item_index(_ShapeMenuId.USE_PARENT_NAME),
-			forced or (tint_face != null and tint_face.use_parent_name))
-		_shape_popup.set_item_disabled(_shape_popup.get_item_index(_ShapeMenuId.USE_PARENT_NAME), forced)
-		if tint_face != null and tint_face.instance_of != -1:
-			_shape_popup.add_separator()
-			_shape_popup.add_item("Swap Horizontally", _ShapeMenuId.SHAPE_SWAP_HORIZONTAL)
-			if tint_face.instance_unlocked:
-				_shape_popup.add_item("Lock Colors", _ShapeMenuId.SHAPE_LOCK_COLORS)
-			else:
-				_shape_popup.add_item("Allow Color Overrides", _ShapeMenuId.SHAPE_ALLOW_OVERRIDES)
-			_shape_popup.add_item("Detach from Component", _ShapeMenuId.DETACH_SHAPE_INSTANCE)
-		elif tint_face != null and tint_face.component_master:
-			_shape_popup.add_separator()
-			_shape_popup.add_item("Add Instance", _ShapeMenuId.ADD_SHAPE_INSTANCE)
-			_shape_popup.add_item("Remove Component", _ShapeMenuId.REMOVE_SHAPE_COMPONENT)
-			_shape_popup.set_item_disabled(_shape_popup.get_item_index(_ShapeMenuId.REMOVE_SHAPE_COMPONENT),
-				not ShapeComponentOps.find_shape_instances(_doc, seed_id).is_empty())
-		elif ShapeComponentOps.can_become_shape_component(_doc, seed_id):
-			_shape_popup.add_separator()
-			_shape_popup.add_item("Make Component", _ShapeMenuId.MAKE_SHAPE_COMPONENT)
-		_shape_popup.position = Vector2i(screen_pos)
-		_shape_popup.popup()
-		return
-	# "Group" needs one common source layer (LayerEditOps.create_group refuses a mixed set), but
-	# "Move to Layer" does not -- every selected shape lands on the same target regardless of where
-	# it came from. So a cross-layer multi-select still gets a menu, just without Group.
-	var same_layer := true
-	for k in _selected_shape_keys:
-		var d: Dictionary = _selected_shape_keys[k]
-		if int(d["layer_id"]) != layer_id:
-			same_layer = false
-			break
-	_shape_popup_mode = _ShapePopupMode.MULTI
-	_shape_popup.clear()
-	if same_layer:
-		_shape_popup.add_item("Group", _MultiMenuId.GROUP)
-	_shape_popup.add_item("Duplicate", _ShapeMenuId.DUPLICATE)
-	_shape_popup.add_item("Delete", _ShapeMenuId.DELETE)
-	_add_move_to_layer_submenu()
-	_shape_popup.add_separator()
-	_shape_popup.add_item("Select Vertices", _ShapeMenuId.SELECT_VERTICES)
-	_shape_popup.add_item("Select Edges", _ShapeMenuId.SELECT_EDGES)
-	_shape_popup.add_item("Select Faces", _ShapeMenuId.SELECT_FACES)
-	_shape_popup.add_item("Select Shape", _ShapeMenuId.SELECT_SHAPE)
-	# Offered while at least one selected shape qualifies; the action touches only those.
-	var extras := false
-	for menu_id: int in [_ShapeMenuId.ADD_OUTLINE, _ShapeMenuId.REMOVE_OUTLINE,
-			_ShapeMenuId.MARK_TINT_TARGET, _ShapeMenuId.UNMARK_TINT_TARGET,
-			_ShapeMenuId.EXCLUDE_FROM_LAYER_OUTLINE, _ShapeMenuId.INCLUDE_IN_LAYER_OUTLINE,
-			_ShapeMenuId.MAKE_HOLE, _ShapeMenuId.RELEASE_HOLES]:
-		if _multi_shape_targets(menu_id).is_empty():
-			continue
-		if not extras:
-			_shape_popup.add_separator()
-			extras = true
-		_shape_popup.add_item(_MULTI_SHAPE_LABELS[menu_id], menu_id)
-	_shape_popup.add_separator()
-	_shape_popup.add_item("Paste Painting", _ShapeMenuId.PASTE_PAINTING)
-	_shape_popup.set_item_disabled(_shape_popup.get_item_index(_ShapeMenuId.PASTE_PAINTING), not has_painting_clipboard)
-	_shape_popup.position = Vector2i(screen_pos)
-	_shape_popup.popup()
+	_shape_menu.open(layer_id, seed_id, screen_pos)
 
 
-## "Add Outline" while the shape has none, "Remove Outline" once any member of it carries one -- the live face
-## outline with the Outline page's sticky defaults. Legality is `TopologyOps.outline_*_targets`, shared with the
-## Outline page; a Shape Component instance (its outline is synced from its master), a generated Layer Outline
-## shape and a face on a Component instance layer are never offered either.
-func _add_outline_items(seed_id: int) -> void:
-	var one: Array[int] = [seed_id]
-	if not OutlineTargets.outline_add_targets(_doc, one).is_empty():
-		_shape_popup.add_item("Add Outline", _ShapeMenuId.ADD_OUTLINE)
-	if not OutlineTargets.outline_remove_targets(_doc, one).is_empty():
-		_shape_popup.add_item("Remove Outline", _ShapeMenuId.REMOVE_OUTLINE)
 
 
-## "Make Hole" (always shown on a grid shape; greyed with the reason as its tooltip while `FaceHoles.plan_make` refuses)
-## and "Release Holes" (only while the shape has holes) -- the one plan behind the toolbar button and the op.
-func _add_hole_items(seed_id: int) -> void:
-	var f := _doc.faces.get_face(seed_id)
-	if f == null or _doc.is_svg():
-		return
-	var why: String = FaceHoles.plan_make(_doc, [seed_id] as Array[int])["refusal"]
-	_shape_popup.add_item("Make Hole", _ShapeMenuId.MAKE_HOLE)
-	if why != "":
-		var idx := _shape_popup.get_item_index(_ShapeMenuId.MAKE_HOLE)
-		_shape_popup.set_item_disabled(idx, true)
-		_shape_popup.set_item_tooltip(idx, why)
-	if f.has_holes():
-		_shape_popup.add_item("Release Holes", _ShapeMenuId.RELEASE_HOLES)
 
 
-const _MULTI_SHAPE_LABELS: Dictionary[int, String] = {
-	_ShapeMenuId.ADD_OUTLINE: "Add Outline",
-	_ShapeMenuId.REMOVE_OUTLINE: "Remove Outline",
-	_ShapeMenuId.MARK_TINT_TARGET: "Mark as Tint Target",
-	_ShapeMenuId.UNMARK_TINT_TARGET: "Remove Tint Target",
-	_ShapeMenuId.EXCLUDE_FROM_LAYER_OUTLINE: "Exclude from Layer Outline",
-	_ShapeMenuId.INCLUDE_IN_LAYER_OUTLINE: "Include in Layer Outline",
-	_ShapeMenuId.MAKE_HOLE: "Make Hole",
-	_ShapeMenuId.RELEASE_HOLES: "Release Holes",
-}
-
-
-## The multi-selected shapes a multi-select menu action applies to -- the single-row menu's own
-## offer rules, per shape.
-func _multi_shape_targets(menu_id: int) -> Array[int]:
-	var all: Dictionary[int, bool] = {}
-	for k in _selected_shape_keys:
-		all[int((_selected_shape_keys[k] as Dictionary)["seed_id"])] = true
-	var out: Array[int] = []
-	var parts: Dictionary = TopologyOps.parts_by_primary(_doc) if menu_id == _ShapeMenuId.MAKE_HOLE else {}
-	for seed_id in all:
-		var f := _doc.faces.get_face(seed_id)
-		if f == null:
-			continue
-		var ok := true
-		match menu_id:
-			_ShapeMenuId.ADD_OUTLINE:
-				ok = not OutlineTargets.outline_add_targets(_doc, [seed_id] as Array[int]).is_empty()
-			_ShapeMenuId.REMOVE_OUTLINE:
-				ok = not OutlineTargets.outline_remove_targets(_doc, [seed_id] as Array[int]).is_empty()
-			_ShapeMenuId.MARK_TINT_TARGET:
-				ok = not f.tint_target and f.gradient == null and f.pattern_recipe == -1
-			_ShapeMenuId.UNMARK_TINT_TARGET:
-				ok = f.tint_target
-			_ShapeMenuId.EXCLUDE_FROM_LAYER_OUTLINE:
-				ok = not f.layer_outline and not f.layer_outline_excluded
-			_ShapeMenuId.INCLUDE_IN_LAYER_OUTLINE:
-				ok = not f.layer_outline and f.layer_outline_excluded
-			_ShapeMenuId.MAKE_HOLE:
-				ok = not _doc.is_svg() and FaceHoles.inner_refusal(_doc, seed_id, parts) == ""
-			_ShapeMenuId.RELEASE_HOLES:
-				ok = f.has_holes()
-		if ok:
-			out.append(seed_id)
-	return out
-
-
-## Appends the "Move to Layer" submenu item to the already-cleared `_shape_popup`: a leading "New
-## Layer", then every layer/sub-layer in this panel's own tree order (LayerMenu.populate). The
-## selection's single source layer is grayed out as a no-op; once the selection spans two or more
-## layers nothing is, since moving onto any of them consolidates the rest there. The parent item is
-## never disabled -- "New Layer" is a destination even in a one-layer document.
-##
-## Rebuilt on every open: `_shape_popup.clear()` drops the submenu ITEM (the `_move_menu` node stays
-## a child of the popup), and both the layer tree and the grayed-out set are selection-dependent.
-func _add_move_to_layer_submenu() -> void:
-	var sources: Dictionary[int, bool] = {}
-	for k in _selected_shape_keys:
-		var d: Dictionary = _selected_shape_keys[k]
-		sources[int(d["layer_id"])] = true
-	var disabled: Dictionary[int, bool] = {}
-	if sources.size() == 1:
-		disabled = sources
-	LayerMenu.populate(_move_menu, _doc, disabled)
-	_shape_popup.add_submenu_node_item("Move to Layer", _move_menu, _ShapeMenuId.MOVE_TO_LAYER)
-
-
-## A destination was picked from the "Move to Layer" submenu (`id` IS the layer id, or
-## `LayerTargets.NEW_LAYER` -- no shape is on that one, so the whole selection goes and the shell mints
-## the layer, see LayerMenu.populate) -- reassigns every shape in this panel's own multi-select onto
-## it at once, whether that's one row or many and whether or not they shared a source layer. Shapes
-## already on the target are dropped here rather than in the shell, so the batch the shell gets is
-## never a no-op (which would otherwise push a dead undo step, see CLAUDE.md "Every persisted
-## document mutation is an undo step"). Clears the multi-select afterwards, the same one-shot
-## convention every other shape-row action follows -- the keys are "layer:seed" pairs and every one
-## of them just went stale.
-func _on_move_menu_action(id: int) -> void:
-	var seed_ids: Array[int] = []
-	for k in _selected_shape_keys:
-		var d: Dictionary = _selected_shape_keys[k]
-		if int(d["layer_id"]) != id:
-			seed_ids.append(int(d["seed_id"]))
-	clear_selection()
-	if not seed_ids.is_empty():
-		shapes_move_to_layer_requested.emit(seed_ids, id)
 
 
 ## Replaces this panel's whole multi-select with just one shape row, exactly as a plain click on it
@@ -2721,132 +2463,6 @@ func clear_selection() -> void:
 	_persist_state()
 	_refresh_local()
 
-
-func _on_shape_popup_action(id: int) -> void:
-	match _shape_popup_mode:
-		_ShapePopupMode.MULTI:
-			if id == _ShapeMenuId.MOVE_TO_LAYER:
-				return  # submenu parent item -- the real action arrives on _move_menu.id_pressed
-			if id == _MultiMenuId.GROUP:
-				var member_ids: Array[int] = []
-				var lid := -1
-				for k in _selected_shape_keys:
-					var d: Dictionary = _selected_shape_keys[k]
-					member_ids.append(int(d["seed_id"]))
-					lid = int(d["layer_id"])
-				clear_selection()
-				group_requested.emit(lid, member_ids)
-				return
-			var ids := _multi_shape_targets(id)
-			clear_selection()
-			if ids.is_empty():
-				return
-			match id:
-				_ShapeMenuId.DUPLICATE:
-					shapes_duplicate_requested.emit(ids)
-				_ShapeMenuId.DELETE:
-					shapes_delete_requested.emit(ids)
-				_ShapeMenuId.SELECT_VERTICES:
-					shapes_select_kind_requested.emit(ids, SelectionModel.Kind.VERTEX)
-				_ShapeMenuId.SELECT_EDGES:
-					shapes_select_kind_requested.emit(ids, SelectionModel.Kind.EDGE)
-				_ShapeMenuId.SELECT_FACES:
-					shapes_select_kind_requested.emit(ids, SelectionModel.Kind.FACE)
-				_ShapeMenuId.SELECT_SHAPE:
-					shapes_select_kind_requested.emit(ids, SELECT_ALL)
-				_ShapeMenuId.ADD_OUTLINE:
-					shapes_outline_requested.emit(ids, true)
-				_ShapeMenuId.REMOVE_OUTLINE:
-					shapes_outline_requested.emit(ids, false)
-				_ShapeMenuId.MAKE_HOLE:
-					shapes_make_hole_requested.emit(ids)
-				_ShapeMenuId.RELEASE_HOLES:
-					shapes_release_holes_requested.emit(ids)
-				_ShapeMenuId.MARK_TINT_TARGET:
-					shapes_tint_target_requested.emit(ids, true)
-				_ShapeMenuId.UNMARK_TINT_TARGET:
-					shapes_tint_target_requested.emit(ids, false)
-				_ShapeMenuId.EXCLUDE_FROM_LAYER_OUTLINE:
-					shapes_layer_outline_excluded_requested.emit(ids, true)
-				_ShapeMenuId.INCLUDE_IN_LAYER_OUTLINE:
-					shapes_layer_outline_excluded_requested.emit(ids, false)
-				_ShapeMenuId.PASTE_PAINTING:
-					shapes_paste_painting_requested.emit(ids)
-		_ShapePopupMode.SINGLE:
-			if id == _ShapeMenuId.MOVE_TO_LAYER:
-				return  # submenu parent item -- the real action arrives on _move_menu.id_pressed
-			var only_key: String = _selected_shape_keys.keys()[0]
-			var d: Dictionary = _selected_shape_keys[only_key]
-			var seed_id: int = int(d["seed_id"])
-			clear_selection()
-			match id:
-				_ShapeMenuId.DUPLICATE:
-					shape_duplicate_requested.emit(seed_id)
-				_ShapeMenuId.DELETE:
-					shape_delete_requested.emit(seed_id)
-				_ShapeMenuId.SELECT_VERTICES:
-					shape_select_kind_requested.emit(seed_id, SelectionModel.Kind.VERTEX)
-				_ShapeMenuId.SELECT_EDGES:
-					shape_select_kind_requested.emit(seed_id, SelectionModel.Kind.EDGE)
-				_ShapeMenuId.SELECT_FACES:
-					shape_select_kind_requested.emit(seed_id, SelectionModel.Kind.FACE)
-				_ShapeMenuId.SELECT_SHAPE:
-					shape_select_kind_requested.emit(seed_id, SELECT_ALL)
-				_ShapeMenuId.ADD_OUTLINE:
-					shape_outline_requested.emit(seed_id, true)
-				_ShapeMenuId.REMOVE_OUTLINE:
-					shape_outline_requested.emit(seed_id, false)
-				_ShapeMenuId.MAKE_HOLE:
-					shapes_make_hole_requested.emit([seed_id] as Array[int])
-				_ShapeMenuId.RELEASE_HOLES:
-					shapes_release_holes_requested.emit([seed_id] as Array[int])
-				_ShapeMenuId.MARK_TINT_TARGET:
-					shape_tint_target_requested.emit(seed_id, true)
-				_ShapeMenuId.UNMARK_TINT_TARGET:
-					shape_tint_target_requested.emit(seed_id, false)
-				_ShapeMenuId.OPEN_PATH:
-					if _open_path_edge_id != -1:
-						shape_open_path_requested.emit(seed_id, _open_path_edge_id)
-				_ShapeMenuId.SIDE_H_LEFT:
-					shape_side_requested.emit(seed_id, "h", "" if _doc.faces.get_side(seed_id) == "left" else "left")
-				_ShapeMenuId.SIDE_H_CENTER:
-					shape_side_requested.emit(seed_id, "h", "" if _doc.faces.get_side(seed_id) == "center" else "center")
-				_ShapeMenuId.SIDE_H_RIGHT:
-					shape_side_requested.emit(seed_id, "h", "" if _doc.faces.get_side(seed_id) == "right" else "right")
-				_ShapeMenuId.SIDE_V_TOP:
-					shape_side_requested.emit(seed_id, "v", "" if _doc.faces.get_side_v(seed_id) == "top" else "top")
-				_ShapeMenuId.SIDE_V_CENTER:
-					shape_side_requested.emit(seed_id, "v", "" if _doc.faces.get_side_v(seed_id) == "center" else "center")
-				_ShapeMenuId.SIDE_V_BOTTOM:
-					shape_side_requested.emit(seed_id, "v", "" if _doc.faces.get_side_v(seed_id) == "bottom" else "bottom")
-				_ShapeMenuId.SIDE_R_INNER:
-					shape_side_requested.emit(seed_id, "r", "" if _doc.faces.get_side_r(seed_id) == "inner" else "inner")
-				_ShapeMenuId.SIDE_R_OUTER:
-					shape_side_requested.emit(seed_id, "r", "" if _doc.faces.get_side_r(seed_id) == "outer" else "outer")
-				_ShapeMenuId.USE_PARENT_NAME:
-					shape_use_parent_name_requested.emit(seed_id, not _doc.faces.get_use_parent_name(seed_id))
-				_ShapeMenuId.COPY_PAINTING:
-					shape_copy_painting_requested.emit(seed_id)
-				_ShapeMenuId.PASTE_PAINTING:
-					shape_paste_painting_requested.emit(seed_id)
-				_ShapeMenuId.MAKE_SHAPE_COMPONENT:
-					shape_component_master_requested.emit(seed_id, true)
-				_ShapeMenuId.REMOVE_SHAPE_COMPONENT:
-					shape_component_master_requested.emit(seed_id, false)
-				_ShapeMenuId.ADD_SHAPE_INSTANCE:
-					add_shape_instance_requested.emit(seed_id)
-				_ShapeMenuId.SHAPE_SWAP_HORIZONTAL:
-					shape_instance_swap_horizontal_requested.emit(seed_id)
-				_ShapeMenuId.SHAPE_ALLOW_OVERRIDES:
-					shape_instance_unlocked_requested.emit(seed_id, true)
-				_ShapeMenuId.SHAPE_LOCK_COLORS:
-					shape_instance_unlocked_requested.emit(seed_id, false)
-				_ShapeMenuId.DETACH_SHAPE_INSTANCE:
-					detach_shape_instance_requested.emit(seed_id)
-				_ShapeMenuId.EXCLUDE_FROM_LAYER_OUTLINE:
-					shape_layer_outline_excluded_requested.emit(seed_id, true)
-				_ShapeMenuId.INCLUDE_IN_LAYER_OUTLINE:
-					shape_layer_outline_excluded_requested.emit(seed_id, false)
 
 
 func _on_shape_row_drop(dragged_layer_id: int, dragged_seed_id: int, target_layer_id: int, target_seed_id: int, before: bool) -> void:

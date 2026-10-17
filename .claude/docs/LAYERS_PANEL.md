@@ -3,7 +3,7 @@
 Layers-panel and Layer-mode behaviour with no feature doc of their own. Moved verbatim from CLAUDE.md's
 Standing decisions (2026-09-26); CLAUDE.md keeps short invariants pointing here. Full-path name
 uniqueness lives in `NAME_UNIQUENESS.md`. The grid (thumbnail) view and the resizable dock are at the
-end ("Grid view"). The row classes live in `ui/layers/` (`LayerRow`, `LayerShapeRow`, `LayerLineRow`, `LayersBoxOverlay`).
+end ("Grid view"). The row classes live in `ui/layers/` (`LayerRow`, `LayerShapeRow`, `LayerLineRow`, `LayersBoxOverlay`) beside `LayersShapeMenu` (the shape rows' context menu; it reads the panel's selection and emits the panel's signals).
 
 ## Directional duplicate naming
 
@@ -320,7 +320,7 @@ multi-select collapses it to that row (shapes, Lines) or leaves it alone (layers
 single-row menu. Each batch is ONE undo step through a plural handler that the single-row
 handler now delegates to (`LayerRowsController.connect_layers` wraps the singular signal in a lambda, `on_delete([id])`, ...), so single and
 batch cannot drift. The panel pre-filters each id list by the single-row menu's own offer rules
-(`_multi_shape_targets`, `_multi_layer_targets`); an item shows only while at least one selected item
+(`LayersShapeMenu.multi_targets`, `_multi_layer_targets`); an item shows only while at least one selected item
 qualifies, and touches only those.
 
 | Row | Batched | Single-row only, and why |

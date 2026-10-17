@@ -2304,30 +2304,30 @@ func test_shape_row_right_click_single_selection_shows_expected_menu() -> void:
 	# Exclude from Layer Outline/sep/Copy Painting/Paste Painting/sep/Left/Center/Right/sep/Top/Center/
 	# Bottom/sep/Inner/Outer/sep/Use Parent Name/sep/Make Component (eligible, see
 	# ShapeComponentOps.can_become_shape_component)
-	assert_eq(panel._shape_popup.item_count, 32)
-	assert_eq(panel._shape_popup.get_item_text(0), "Duplicate")
-	assert_eq(panel._shape_popup.get_item_text(1), "Delete")
-	assert_eq(panel._shape_popup.get_item_text(2), "Move to Layer")
-	assert_eq(panel._shape_popup.get_item_text(4), "Select Vertices")
-	assert_eq(panel._shape_popup.get_item_text(5), "Select Edges")
-	assert_eq(panel._shape_popup.get_item_text(6), "Select Faces")
-	assert_eq(panel._shape_popup.get_item_text(7), "Select Shape")
-	assert_eq(panel._shape_popup.get_item_text(9), "Add Outline")
-	assert_eq(panel._shape_popup.get_item_text(10), "Make Hole")  # greyed: nothing beneath the lone shape encloses it
-	assert_true(panel._shape_popup.is_item_disabled(10))
-	assert_eq(panel._shape_popup.get_item_text(11), "Open Path")
-	assert_eq(panel._shape_popup.get_item_text(12), "Mark as Tint Target")
-	assert_eq(panel._shape_popup.get_item_text(13), "Exclude from Layer Outline")
-	assert_eq(panel._shape_popup.get_item_text(15), "Copy Painting")
-	assert_eq(panel._shape_popup.get_item_text(16), "Paste Painting")
-	assert_eq(panel._shape_popup.get_item_text(18), "Left")
-	assert_eq(panel._shape_popup.get_item_text(19), "Center")
-	assert_eq(panel._shape_popup.get_item_text(20), "Right")
-	assert_eq(panel._shape_popup.get_item_text(22), "Top")
-	assert_eq(panel._shape_popup.get_item_text(23), "Center")
-	assert_eq(panel._shape_popup.get_item_text(24), "Bottom")
-	assert_eq(panel._shape_popup.get_item_text(26), "Inner")
-	assert_eq(panel._shape_popup.get_item_text(27), "Outer")
+	assert_eq(panel._shape_menu.popup.item_count, 32)
+	assert_eq(panel._shape_menu.popup.get_item_text(0), "Duplicate")
+	assert_eq(panel._shape_menu.popup.get_item_text(1), "Delete")
+	assert_eq(panel._shape_menu.popup.get_item_text(2), "Move to Layer")
+	assert_eq(panel._shape_menu.popup.get_item_text(4), "Select Vertices")
+	assert_eq(panel._shape_menu.popup.get_item_text(5), "Select Edges")
+	assert_eq(panel._shape_menu.popup.get_item_text(6), "Select Faces")
+	assert_eq(panel._shape_menu.popup.get_item_text(7), "Select Shape")
+	assert_eq(panel._shape_menu.popup.get_item_text(9), "Add Outline")
+	assert_eq(panel._shape_menu.popup.get_item_text(10), "Make Hole")  # greyed: nothing beneath the lone shape encloses it
+	assert_true(panel._shape_menu.popup.is_item_disabled(10))
+	assert_eq(panel._shape_menu.popup.get_item_text(11), "Open Path")
+	assert_eq(panel._shape_menu.popup.get_item_text(12), "Mark as Tint Target")
+	assert_eq(panel._shape_menu.popup.get_item_text(13), "Exclude from Layer Outline")
+	assert_eq(panel._shape_menu.popup.get_item_text(15), "Copy Painting")
+	assert_eq(panel._shape_menu.popup.get_item_text(16), "Paste Painting")
+	assert_eq(panel._shape_menu.popup.get_item_text(18), "Left")
+	assert_eq(panel._shape_menu.popup.get_item_text(19), "Center")
+	assert_eq(panel._shape_menu.popup.get_item_text(20), "Right")
+	assert_eq(panel._shape_menu.popup.get_item_text(22), "Top")
+	assert_eq(panel._shape_menu.popup.get_item_text(23), "Center")
+	assert_eq(panel._shape_menu.popup.get_item_text(24), "Bottom")
+	assert_eq(panel._shape_menu.popup.get_item_text(26), "Inner")
+	assert_eq(panel._shape_menu.popup.get_item_text(27), "Outer")
 
 
 func test_shape_row_context_menu_disables_paste_painting_until_something_copied() -> void:
@@ -2344,13 +2344,13 @@ func test_shape_row_context_menu_disables_paste_painting_until_something_copied(
 	var shape_row: LayerShapeRow = panel._list.get_child(1)
 	shape_row.size = Vector2(200.0, LayerShapeRow.ROW_H)
 	shape_row._gui_input(_right_click(Vector2(shape_row._name_x() + 5.0, 13.0)))
-	var paste_idx := panel._shape_popup.get_item_index(LayersPanel._ShapeMenuId.PASTE_PAINTING)
-	assert_true(panel._shape_popup.is_item_disabled(paste_idx))
+	var paste_idx := panel._shape_menu.popup.get_item_index(LayersShapeMenu.Id.PASTE_PAINTING)
+	assert_true(panel._shape_menu.popup.is_item_disabled(paste_idx))
 
 	panel.has_painting_clipboard = true
 	shape_row._gui_input(_right_click(Vector2(shape_row._name_x() + 5.0, 13.0)))
-	paste_idx = panel._shape_popup.get_item_index(LayersPanel._ShapeMenuId.PASTE_PAINTING)
-	assert_false(panel._shape_popup.is_item_disabled(paste_idx))
+	paste_idx = panel._shape_menu.popup.get_item_index(LayersShapeMenu.Id.PASTE_PAINTING)
+	assert_false(panel._shape_menu.popup.is_item_disabled(paste_idx))
 
 
 func test_shape_row_copy_and_paste_painting_actions_emit_requests() -> void:
@@ -2369,13 +2369,13 @@ func test_shape_row_copy_and_paste_painting_actions_emit_requests() -> void:
 	shape_row._gui_input(_right_click(Vector2(shape_row._name_x() + 5.0, 13.0)))
 	var copy_got: Array[int] = []
 	panel.shape_copy_painting_requested.connect(func(seed_id: int) -> void: copy_got.append(seed_id))
-	panel._on_shape_popup_action(LayersPanel._ShapeMenuId.COPY_PAINTING)
+	panel._shape_menu.on_action(LayersShapeMenu.Id.COPY_PAINTING)
 	assert_eq(copy_got, [fid])
 
 	shape_row._gui_input(_right_click(Vector2(shape_row._name_x() + 5.0, 13.0)))
 	var paste_got: Array[int] = []
 	panel.shape_paste_painting_requested.connect(func(seed_id: int) -> void: paste_got.append(seed_id))
-	panel._on_shape_popup_action(LayersPanel._ShapeMenuId.PASTE_PAINTING)
+	panel._shape_menu.on_action(LayersShapeMenu.Id.PASTE_PAINTING)
 	assert_eq(paste_got, [fid])
 
 
@@ -2395,7 +2395,7 @@ func test_shape_row_duplicate_action_emits_shape_duplicate_requested() -> void:
 	shape_row._gui_input(_right_click(Vector2(shape_row._name_x() + 5.0, 13.0)))
 	var got: Array[int] = []
 	panel.shape_duplicate_requested.connect(func(seed_id: int) -> void: got.append(seed_id))
-	panel._on_shape_popup_action(LayersPanel._ShapeMenuId.DUPLICATE)
+	panel._shape_menu.on_action(LayersShapeMenu.Id.DUPLICATE)
 	assert_eq(got, [fid])
 	assert_eq(panel._selected_shape_keys.size(), 0)  # cleared after duplicating
 
@@ -2416,7 +2416,7 @@ func test_shape_row_delete_action_emits_shape_delete_requested() -> void:
 	shape_row._gui_input(_right_click(Vector2(shape_row._name_x() + 5.0, 13.0)))
 	var got: Array[int] = []
 	panel.shape_delete_requested.connect(func(seed_id: int) -> void: got.append(seed_id))
-	panel._on_shape_popup_action(LayersPanel._ShapeMenuId.DELETE)
+	panel._shape_menu.on_action(LayersShapeMenu.Id.DELETE)
 	assert_eq(got, [fid])
 	assert_eq(panel._selected_shape_keys.size(), 0)  # cleared after deleting
 
@@ -2448,7 +2448,7 @@ func test_shape_row_select_shape_action_emits_select_all_sentinel() -> void:
 	shape_row._gui_input(_right_click(Vector2(shape_row._name_x() + 5.0, 13.0)))
 	var got: Array = []
 	panel.shape_select_kind_requested.connect(func(seed_id: int, select_kind: int) -> void: got.append([seed_id, select_kind]))
-	panel._on_shape_popup_action(LayersPanel._ShapeMenuId.SELECT_SHAPE)
+	panel._shape_menu.on_action(LayersShapeMenu.Id.SELECT_SHAPE)
 	assert_eq(got, [[fid, LayersPanel.SELECT_ALL]])
 
 
@@ -2468,7 +2468,7 @@ func test_shape_row_select_faces_action_emits_shape_select_kind_requested() -> v
 	shape_row._gui_input(_right_click(Vector2(shape_row._name_x() + 5.0, 13.0)))
 	var got: Array = []
 	panel.shape_select_kind_requested.connect(func(seed_id: int, select_kind: int) -> void: got.append([seed_id, select_kind]))
-	panel._on_shape_popup_action(LayersPanel._ShapeMenuId.SELECT_FACES)
+	panel._shape_menu.on_action(LayersShapeMenu.Id.SELECT_FACES)
 	assert_eq(got, [[fid, SelectionModel.Kind.FACE]])
 
 
@@ -2488,7 +2488,7 @@ func test_shape_row_mark_tint_target_action_emits_shape_tint_target_requested_tr
 	shape_row._gui_input(_right_click(Vector2(shape_row._name_x() + 5.0, 13.0)))
 	var got: Array = []
 	panel.shape_tint_target_requested.connect(func(seed_id: int, value: bool) -> void: got.append([seed_id, value]))
-	panel._on_shape_popup_action(LayersPanel._ShapeMenuId.MARK_TINT_TARGET)
+	panel._shape_menu.on_action(LayersShapeMenu.Id.MARK_TINT_TARGET)
 	assert_eq(got, [[fid, true]])
 
 
@@ -2507,10 +2507,10 @@ func test_shape_row_context_menu_offers_remove_tint_target_once_marked() -> void
 	var shape_row: LayerShapeRow = panel._list.get_child(1)
 	shape_row.size = Vector2(200.0, LayerShapeRow.ROW_H)
 	shape_row._gui_input(_right_click(Vector2(shape_row._name_x() + 5.0, 13.0)))
-	assert_eq(panel._shape_popup.get_item_text(12), "Remove Tint Target")
+	assert_eq(panel._shape_menu.popup.get_item_text(12), "Remove Tint Target")
 	var got: Array = []
 	panel.shape_tint_target_requested.connect(func(seed_id: int, value: bool) -> void: got.append([seed_id, value]))
-	panel._on_shape_popup_action(LayersPanel._ShapeMenuId.UNMARK_TINT_TARGET)
+	panel._shape_menu.on_action(LayersShapeMenu.Id.UNMARK_TINT_TARGET)
 	assert_eq(got, [[fid, false]])
 
 
@@ -2530,7 +2530,7 @@ func test_shape_row_side_left_action_emits_shape_side_requested_with_left() -> v
 	shape_row._gui_input(_right_click(Vector2(shape_row._name_x() + 5.0, 13.0)))
 	var got: Array = []
 	panel.shape_side_requested.connect(func(seed_id: int, axis: String, side: String) -> void: got.append([seed_id, axis, side]))
-	panel._on_shape_popup_action(LayersPanel._ShapeMenuId.SIDE_H_LEFT)
+	panel._shape_menu.on_action(LayersShapeMenu.Id.SIDE_H_LEFT)
 	assert_eq(got, [[fid, "h", "left"]])
 
 
@@ -2552,7 +2552,7 @@ func test_shape_row_side_right_action_toggles_off_when_already_right() -> void:
 	shape_row._gui_input(_right_click(Vector2(shape_row._name_x() + 5.0, 13.0)))
 	var got: Array = []
 	panel.shape_side_requested.connect(func(seed_id: int, axis: String, side: String) -> void: got.append([seed_id, axis, side]))
-	panel._on_shape_popup_action(LayersPanel._ShapeMenuId.SIDE_H_RIGHT)
+	panel._shape_menu.on_action(LayersShapeMenu.Id.SIDE_H_RIGHT)
 	assert_eq(got, [[fid, "h", ""]])
 
 
@@ -2573,7 +2573,7 @@ func test_shape_row_side_v_and_side_r_actions_emit_on_their_own_axis() -> void:
 	shape_row._gui_input(_right_click(Vector2(shape_row._name_x() + 5.0, 13.0)))
 	var got: Array = []
 	panel.shape_side_requested.connect(func(seed_id: int, axis: String, side: String) -> void: got.append([seed_id, axis, side]))
-	panel._on_shape_popup_action(LayersPanel._ShapeMenuId.SIDE_V_BOTTOM)
+	panel._shape_menu.on_action(LayersShapeMenu.Id.SIDE_V_BOTTOM)
 	assert_eq(got, [[fid, "v", "bottom"]])
 
 
@@ -2591,10 +2591,10 @@ func test_shape_row_use_parent_name_action_toggles_and_emits() -> void:
 	var shape_row: LayerShapeRow = panel._list.get_child(1)
 	shape_row.size = Vector2(200.0, LayerShapeRow.ROW_H)
 	shape_row._gui_input(_right_click(Vector2(shape_row._name_x() + 5.0, 13.0)))
-	assert_false(panel._shape_popup.is_item_checked(panel._shape_popup.get_item_index(LayersPanel._ShapeMenuId.USE_PARENT_NAME)))
+	assert_false(panel._shape_menu.popup.is_item_checked(panel._shape_menu.popup.get_item_index(LayersShapeMenu.Id.USE_PARENT_NAME)))
 	var got: Array = []
 	panel.shape_use_parent_name_requested.connect(func(seed_id: int, value: bool) -> void: got.append([seed_id, value]))
-	panel._on_shape_popup_action(LayersPanel._ShapeMenuId.USE_PARENT_NAME)
+	panel._shape_menu.on_action(LayersShapeMenu.Id.USE_PARENT_NAME)
 	assert_eq(got, [[fid, true]])
 
 
@@ -2615,9 +2615,9 @@ func test_shape_row_use_parent_name_item_disabled_when_layer_forces_it() -> void
 	var shape_row: LayerShapeRow = panel._list.get_child(1)
 	shape_row.size = Vector2(200.0, LayerShapeRow.ROW_H)
 	shape_row._gui_input(_right_click(Vector2(shape_row._name_x() + 5.0, 13.0)))
-	var item_idx := panel._shape_popup.get_item_index(LayersPanel._ShapeMenuId.USE_PARENT_NAME)
-	assert_true(panel._shape_popup.is_item_checked(item_idx))
-	assert_true(panel._shape_popup.is_item_disabled(item_idx))
+	var item_idx := panel._shape_menu.popup.get_item_index(LayersShapeMenu.Id.USE_PARENT_NAME)
+	assert_true(panel._shape_menu.popup.is_item_checked(item_idx))
+	assert_true(panel._shape_menu.popup.is_item_disabled(item_idx))
 
 
 ## --- Parent-name pattern: display, dimming, and validation-rejection flash ----------------------
@@ -2731,8 +2731,8 @@ func test_shape_row_context_menu_omits_tint_target_item_for_gradient_face() -> v
 	var shape_row: LayerShapeRow = panel._list.get_child(1)
 	shape_row.size = Vector2(200.0, LayerShapeRow.ROW_H)
 	shape_row._gui_input(_right_click(Vector2(shape_row._name_x() + 5.0, 13.0)))
-	for i in panel._shape_popup.item_count:
-		assert_ne(panel._shape_popup.get_item_text(i), "Mark as Tint Target")
+	for i in panel._shape_menu.popup.item_count:
+		assert_ne(panel._shape_menu.popup.get_item_text(i), "Mark as Tint Target")
 
 
 ## --- A shape's live outline: the badge and the Add / Remove Outline menu items (.claude/docs/SHAPE_OUTLINES.md) ---
@@ -2801,9 +2801,9 @@ func test_shape_row_context_menu_offers_remove_outline_once_the_shape_has_one() 
 	panel.refresh(s["doc"], s["id"])
 	await _expand_first_layer(panel)
 	_open_shape_menu(panel, s["fid"])
-	assert_eq(panel._shape_popup.item_count, 32)  # the same count as the outline-less menu: one item swapped
-	assert_eq(panel._shape_popup.get_item_text(9), "Remove Outline")
-	assert_eq(panel._shape_popup.get_item_index(LayersPanel._ShapeMenuId.ADD_OUTLINE), -1)
+	assert_eq(panel._shape_menu.popup.item_count, 32)  # the same count as the outline-less menu: one item swapped
+	assert_eq(panel._shape_menu.popup.get_item_text(9), "Remove Outline")
+	assert_eq(panel._shape_menu.popup.get_item_index(LayersShapeMenu.Id.ADD_OUTLINE), -1)
 
 
 ## Add Outline while a shape has no outline, Remove Outline once it has one; each names the SHAPE's seed.
@@ -2816,18 +2816,18 @@ func test_the_shape_menu_offers_add_then_remove_outline_and_emits_the_seed() -> 
 	panel.refresh(doc, id)
 	await _expand_first_layer(panel)
 	_open_shape_menu(panel, fid)
-	assert_ne(panel._shape_popup.get_item_index(LayersPanel._ShapeMenuId.ADD_OUTLINE), -1)
-	assert_eq(panel._shape_popup.get_item_index(LayersPanel._ShapeMenuId.REMOVE_OUTLINE), -1)
+	assert_ne(panel._shape_menu.popup.get_item_index(LayersShapeMenu.Id.ADD_OUTLINE), -1)
+	assert_eq(panel._shape_menu.popup.get_item_index(LayersShapeMenu.Id.REMOVE_OUTLINE), -1)
 	var got: Array = []
 	panel.shape_outline_requested.connect(func(seed_id: int, on: bool) -> void: got.append([seed_id, on]))
-	panel._on_shape_popup_action(LayersPanel._ShapeMenuId.ADD_OUTLINE)
+	panel._shape_menu.on_action(LayersShapeMenu.Id.ADD_OUTLINE)
 	doc.faces.set_outline(fid, 1.0, Color.BLACK, FaceData.OutlineAlign.OUTSIDE, FaceData.OutlineJoin.MITER)
 	panel.refresh(doc, id)
 	await _await_frames(1)
 	_open_shape_menu(panel, fid)
-	assert_eq(panel._shape_popup.get_item_index(LayersPanel._ShapeMenuId.ADD_OUTLINE), -1)
-	assert_ne(panel._shape_popup.get_item_index(LayersPanel._ShapeMenuId.REMOVE_OUTLINE), -1)
-	panel._on_shape_popup_action(LayersPanel._ShapeMenuId.REMOVE_OUTLINE)
+	assert_eq(panel._shape_menu.popup.get_item_index(LayersShapeMenu.Id.ADD_OUTLINE), -1)
+	assert_ne(panel._shape_menu.popup.get_item_index(LayersShapeMenu.Id.REMOVE_OUTLINE), -1)
+	panel._shape_menu.on_action(LayersShapeMenu.Id.REMOVE_OUTLINE)
 	assert_eq(got, [[fid, true], [fid, false]])
 
 
@@ -2841,8 +2841,8 @@ func test_shape_instance_menu_offers_no_outline_items() -> void:
 	panel.refresh(doc, s["id"])
 	await _expand_first_layer(panel)
 	_open_shape_menu(panel, s["fid"])
-	for id in [LayersPanel._ShapeMenuId.ADD_OUTLINE, LayersPanel._ShapeMenuId.REMOVE_OUTLINE]:
-		assert_eq(panel._shape_popup.get_item_index(id), -1)
+	for id in [LayersShapeMenu.Id.ADD_OUTLINE, LayersShapeMenu.Id.REMOVE_OUTLINE]:
+		assert_eq(panel._shape_menu.popup.get_item_index(id), -1)
 
 
 ## The multi-select menu offers each outline action while some selected shape qualifies, acting on those alone.
@@ -2857,8 +2857,8 @@ func test_shape_multi_targets_for_outline_actions() -> void:
 	await _await_frames(1)
 	for fid in ids:
 		panel._selected_shape_keys[panel._shape_key(s["id"], fid)] = {"layer_id": s["id"], "seed_id": fid}
-	assert_eq(panel._multi_shape_targets(LayersPanel._ShapeMenuId.ADD_OUTLINE), [ids[1]] as Array[int])
-	assert_eq(panel._multi_shape_targets(LayersPanel._ShapeMenuId.REMOVE_OUTLINE), [ids[0]] as Array[int])
+	assert_eq(panel._shape_menu.multi_targets(LayersShapeMenu.Id.ADD_OUTLINE), [ids[1]] as Array[int])
+	assert_eq(panel._shape_menu.multi_targets(LayersShapeMenu.Id.REMOVE_OUTLINE), [ids[0]] as Array[int])
 
 
 func test_shape_row_right_click_two_same_layer_shapes_emits_group_requested() -> void:
@@ -2880,10 +2880,10 @@ func test_shape_row_right_click_two_same_layer_shapes_emits_group_requested() ->
 	row2 = panel._list.get_child(2)
 	row2.size = Vector2(200.0, LayerShapeRow.ROW_H)
 	row2._gui_input(_right_click(Vector2(row2._name_x() + 5.0, 13.0)))
-	assert_eq(panel._shape_popup.get_item_text(0), "Group")  # same layer -- Group leads the multi menu
+	assert_eq(panel._shape_menu.popup.get_item_text(0), "Group")  # same layer -- Group leads the multi menu
 	var got: Array = []
 	panel.group_requested.connect(func(lid: int, member_ids: Array[int]) -> void: got.append([lid, member_ids]))
-	panel._on_shape_popup_action(LayersPanel._MultiMenuId.GROUP)
+	panel._shape_menu.on_action(LayersShapeMenu.MultiId.GROUP)
 	assert_eq(got.size(), 1)
 	assert_eq(got[0][0], id)
 	assert_size(got[0][1], 2)
@@ -2925,13 +2925,13 @@ func test_shape_row_move_to_layer_submenu_lists_layers_and_grays_out_the_source(
 	var shape_row: LayerShapeRow = _shape_rows_of(panel)[0]
 	shape_row.size = Vector2(200.0, LayerShapeRow.ROW_H)
 	shape_row._gui_input(_right_click(Vector2(shape_row._name_x() + 5.0, 13.0)))
-	var item_idx := panel._shape_popup.get_item_index(LayersPanel._ShapeMenuId.MOVE_TO_LAYER)
-	assert_false(panel._shape_popup.is_item_disabled(item_idx))  # two other layers to move onto
-	assert_eq(panel._move_menu.item_count, 5)  # "New Layer" + its separator + the three layers
-	assert_false(panel._move_menu.is_item_disabled(panel._move_menu.get_item_index(LayerTargets.NEW_LAYER)))
-	assert_true(panel._move_menu.is_item_disabled(panel._move_menu.get_item_index(src)))  # already there
-	assert_false(panel._move_menu.is_item_disabled(panel._move_menu.get_item_index(other)))
-	assert_false(panel._move_menu.is_item_disabled(panel._move_menu.get_item_index(sub)))
+	var item_idx := panel._shape_menu.popup.get_item_index(LayersShapeMenu.Id.MOVE_TO_LAYER)
+	assert_false(panel._shape_menu.popup.is_item_disabled(item_idx))  # two other layers to move onto
+	assert_eq(panel._shape_menu.move_menu.item_count, 5)  # "New Layer" + its separator + the three layers
+	assert_false(panel._shape_menu.move_menu.is_item_disabled(panel._shape_menu.move_menu.get_item_index(LayerTargets.NEW_LAYER)))
+	assert_true(panel._shape_menu.move_menu.is_item_disabled(panel._shape_menu.move_menu.get_item_index(src)))  # already there
+	assert_false(panel._shape_menu.move_menu.is_item_disabled(panel._shape_menu.move_menu.get_item_index(other)))
+	assert_false(panel._shape_menu.move_menu.is_item_disabled(panel._shape_menu.move_menu.get_item_index(sub)))
 
 
 ## "New Layer" is a destination even when the shape's own layer is the only one, so the parent item
@@ -2950,10 +2950,10 @@ func test_shape_row_move_to_layer_item_stays_enabled_when_document_has_one_layer
 	var shape_row: LayerShapeRow = panel._list.get_child(1)
 	shape_row.size = Vector2(200.0, LayerShapeRow.ROW_H)
 	shape_row._gui_input(_right_click(Vector2(shape_row._name_x() + 5.0, 13.0)))
-	var item_idx := panel._shape_popup.get_item_index(LayersPanel._ShapeMenuId.MOVE_TO_LAYER)
-	assert_false(panel._shape_popup.is_item_disabled(item_idx))
-	assert_false(panel._move_menu.is_item_disabled(panel._move_menu.get_item_index(LayerTargets.NEW_LAYER)))
-	assert_true(panel._move_menu.is_item_disabled(panel._move_menu.get_item_index(only)))  # already there
+	var item_idx := panel._shape_menu.popup.get_item_index(LayersShapeMenu.Id.MOVE_TO_LAYER)
+	assert_false(panel._shape_menu.popup.is_item_disabled(item_idx))
+	assert_false(panel._shape_menu.move_menu.is_item_disabled(panel._shape_menu.move_menu.get_item_index(LayerTargets.NEW_LAYER)))
+	assert_true(panel._shape_menu.move_menu.is_item_disabled(panel._shape_menu.move_menu.get_item_index(only)))  # already there
 
 
 func test_move_menu_pick_emits_every_selected_shape_in_one_batch() -> void:
@@ -2971,7 +2971,7 @@ func test_move_menu_pick_emits_every_selected_shape_in_one_batch() -> void:
 	assert_eq(panel._selected_shape_keys.size(), 2)
 	var got: Array = []
 	panel.shapes_move_to_layer_requested.connect(func(seed_ids: Array[int], lid: int) -> void: got.append([seed_ids, lid]))
-	panel._on_move_menu_action(target)
+	panel._shape_menu.on_move_action(target)
 	assert_eq(got.size(), 1)
 	assert_size(got[0][0], 2)
 	assert_eq(got[0][1], target)
@@ -2993,7 +2993,7 @@ func test_move_menu_new_layer_pick_emits_every_selected_shape_with_the_sentinel(
 	assert_eq(panel._selected_shape_keys.size(), 2)
 	var got: Array = []
 	panel.shapes_move_to_layer_requested.connect(func(seed_ids: Array[int], lid: int) -> void: got.append([seed_ids, lid]))
-	panel._on_move_menu_action(LayerTargets.NEW_LAYER)
+	panel._shape_menu.on_move_action(LayerTargets.NEW_LAYER)
 	assert_eq(got.size(), 1)
 	assert_size(got[0][0], 2)
 	assert_eq(got[0][1], LayerTargets.NEW_LAYER)
@@ -3062,10 +3062,10 @@ func test_right_click_on_a_canvas_multi_selected_row_keeps_the_whole_selection()
 	r.size = Vector2(200.0, LayerShapeRow.ROW_H)
 	r._gui_input(_right_click(Vector2(r._name_x() + 5.0, 13.0)))
 	assert_eq(panel._selected_shape_keys.size(), 2)
-	assert_eq(panel._shape_popup.get_item_text(0), "Group")  # the MULTI menu, not the single-shape one
+	assert_eq(panel._shape_menu.popup.get_item_text(0), "Group")  # the MULTI menu, not the single-shape one
 	var got: Array = []
 	panel.shapes_move_to_layer_requested.connect(func(seed_ids: Array[int], lid: int) -> void: got.append([seed_ids, lid]))
-	panel._on_move_menu_action(target)
+	panel._shape_menu.on_move_action(target)
 	assert_eq(got.size(), 1)
 	assert_size(got[0][0], 2)
 
@@ -3100,7 +3100,7 @@ func test_move_menu_pick_skips_shapes_already_on_the_target() -> void:
 	await _await_frames(1)
 	var got: Array = []
 	panel.shapes_move_to_layer_requested.connect(func(seed_ids: Array[int], lid: int) -> void: got.append([seed_ids, lid]))
-	panel._on_move_menu_action(src)  # the layer it's already on -- nothing to move
+	panel._shape_menu.on_move_action(src)  # the layer it's already on -- nothing to move
 	assert_empty(got)                # so the shell never pushes a dead undo step
 	assert_eq(panel._selected_shape_keys.size(), 0)
 
@@ -3132,12 +3132,12 @@ func test_cross_layer_multi_select_right_click_offers_move_but_not_group() -> vo
 	a_shape.size = Vector2(200.0, LayerShapeRow.ROW_H)
 	a_shape._gui_input(_right_click(Vector2(a_shape._name_x() + 5.0, 13.0)))
 	# Group needs one common source layer; Move to Layer does not -- so only the latter is offered.
-	var texts := _popup_texts(panel._shape_popup)
+	var texts := _popup_texts(panel._shape_menu.popup)
 	assert_false(texts.has("Group"))
 	assert_true(texts.has("Move to Layer"))
 	# Both source layers stay enabled: moving onto either one consolidates the rest there.
-	assert_false(panel._move_menu.is_item_disabled(panel._move_menu.get_item_index(a)))
-	assert_false(panel._move_menu.is_item_disabled(panel._move_menu.get_item_index(b)))
+	assert_false(panel._shape_menu.move_menu.is_item_disabled(panel._shape_menu.move_menu.get_item_index(a)))
+	assert_false(panel._shape_menu.move_menu.is_item_disabled(panel._shape_menu.move_menu.get_item_index(b)))
 
 
 ## --- Cross-session persistence (set_asset_key/rekey_asset/_persist_state) ---------------------
@@ -3556,7 +3556,7 @@ func test_shape_context_menu_open_path_disabled_without_a_selected_edge() -> voi
 	var shape_row: LayerShapeRow = panel._list.get_child(1)
 	shape_row.size = Vector2(200.0, LayerShapeRow.ROW_H)
 	shape_row._gui_input(_right_click(Vector2(shape_row._name_x() + 5.0, 13.0)))
-	assert_true(panel._shape_popup.is_item_disabled(panel._shape_popup.get_item_index(LayersPanel._ShapeMenuId.OPEN_PATH)))
+	assert_true(panel._shape_menu.popup.is_item_disabled(panel._shape_menu.popup.get_item_index(LayersShapeMenu.Id.OPEN_PATH)))
 
 
 func test_shape_context_menu_open_path_enabled_and_emits_with_one_selected_boundary_edge() -> void:
@@ -3573,10 +3573,10 @@ func test_shape_context_menu_open_path_enabled_and_emits_with_one_selected_bound
 	var shape_row: LayerShapeRow = panel._list.get_child(1)
 	shape_row.size = Vector2(200.0, LayerShapeRow.ROW_H)
 	shape_row._gui_input(_right_click(Vector2(shape_row._name_x() + 5.0, 13.0)))
-	assert_false(panel._shape_popup.is_item_disabled(panel._shape_popup.get_item_index(LayersPanel._ShapeMenuId.OPEN_PATH)))
+	assert_false(panel._shape_menu.popup.is_item_disabled(panel._shape_menu.popup.get_item_index(LayersShapeMenu.Id.OPEN_PATH)))
 	var got: Array = []
 	panel.shape_open_path_requested.connect(func(seed_id: int, edge_id: int) -> void: got.append([seed_id, edge_id]))
-	panel._on_shape_popup_action(LayersPanel._ShapeMenuId.OPEN_PATH)
+	panel._shape_menu.on_action(LayersShapeMenu.Id.OPEN_PATH)
 	assert_eq(got, [[fid, eid]])
 
 
@@ -3715,7 +3715,7 @@ func test_an_ordinary_shape_row_keeps_its_normal_menu() -> void:
 	var art_row := _shape_row_for(panel, s["art"])
 	art_row.size = Vector2(200.0, LayerShapeRow.ROW_H)
 	art_row._gui_input(_right_click(Vector2(art_row._name_x() + 5.0, 13.0)))
-	var texts := _popup_texts(panel._shape_popup)
+	var texts := _popup_texts(panel._shape_menu.popup)
 	assert_true(texts.has("Add Outline"))
 	assert_true(texts.has("Exclude from Layer Outline"))
 	for t in ["Update Layer Outline", "Simplify", "Remove Layer Outline", "Outline Color…"]:
@@ -4431,7 +4431,7 @@ func test_shape_multi_menu_offers_only_the_batchable_actions() -> void:
 	_two_shapes_expanded(panel)
 	await _await_frames(1)
 	await _right_click_two_shapes(panel)
-	var texts := _popup_texts(panel._shape_popup)
+	var texts := _popup_texts(panel._shape_menu.popup)
 	for t in ["Group", "Duplicate", "Delete", "Move to Layer", "Select Vertices", "Select Shape",
 			"Add Outline", "Mark as Tint Target", "Paste Painting"]:
 		assert_true(texts.has(t), t)
@@ -4451,7 +4451,7 @@ func test_shape_multi_menu_delete_emits_every_selected_shape() -> void:
 	await _right_click_two_shapes(panel)
 	var got: Array = []
 	panel.shapes_delete_requested.connect(func(ids: Array[int]) -> void: got.append(ids))
-	panel._on_shape_popup_action(LayersPanel._ShapeMenuId.DELETE)
+	panel._shape_menu.on_action(LayersShapeMenu.Id.DELETE)
 	assert_eq(got.size(), 1)
 	var ids: Array[int] = got[0]
 	assert_eq(ids.size(), 2)
@@ -4472,8 +4472,8 @@ func test_shape_multi_targets_follow_the_single_row_offer_rules() -> void:
 	await _await_frames(1)
 	for fid in ids:
 		panel._selected_shape_keys[panel._shape_key(s["id"], fid)] = {"layer_id": s["id"], "seed_id": fid}
-	assert_eq(panel._multi_shape_targets(LayersPanel._ShapeMenuId.MARK_TINT_TARGET), [ids[0]] as Array[int])
-	assert_eq(panel._multi_shape_targets(LayersPanel._ShapeMenuId.UNMARK_TINT_TARGET), [ids[1]] as Array[int])
+	assert_eq(panel._shape_menu.multi_targets(LayersShapeMenu.Id.MARK_TINT_TARGET), [ids[0]] as Array[int])
+	assert_eq(panel._shape_menu.multi_targets(LayersShapeMenu.Id.UNMARK_TINT_TARGET), [ids[1]] as Array[int])
 
 
 ## Two ctrl-selected layers; returns {"doc", "bottom", "top"} with the menu open on the bottom row.
@@ -4674,20 +4674,20 @@ func test_a_plain_shape_offers_exclude_and_then_include() -> void:
 	var art_row := _shape_row_for(panel, s["art"])
 	art_row.size = Vector2(200.0, LayerShapeRow.ROW_H)
 	art_row._gui_input(_right_click(Vector2(art_row._name_x() + 5.0, 13.0)))
-	assert_true(_popup_texts(panel._shape_popup).has("Exclude from Layer Outline"))
-	assert_false(_popup_texts(panel._shape_popup).has("Include in Layer Outline"))
+	assert_true(_popup_texts(panel._shape_menu.popup).has("Exclude from Layer Outline"))
+	assert_false(_popup_texts(panel._shape_menu.popup).has("Include in Layer Outline"))
 	var got: Array = []
 	panel.shape_layer_outline_excluded_requested.connect(func(id: int, value: bool) -> void: got.append([id, value]))
-	panel._on_shape_popup_action(LayersPanel._ShapeMenuId.EXCLUDE_FROM_LAYER_OUTLINE)
+	panel._shape_menu.on_action(LayersShapeMenu.Id.EXCLUDE_FROM_LAYER_OUTLINE)
 	doc.faces.set_layer_outline_excluded(s["art"], true)
 	panel.refresh(doc, s["id"])
 	await _await_frames(1)
 	art_row = _shape_row_for(panel, s["art"])
 	art_row.size = Vector2(200.0, LayerShapeRow.ROW_H)
 	art_row._gui_input(_right_click(Vector2(art_row._name_x() + 5.0, 13.0)))
-	assert_true(_popup_texts(panel._shape_popup).has("Include in Layer Outline"))
-	assert_false(_popup_texts(panel._shape_popup).has("Exclude from Layer Outline"))
-	panel._on_shape_popup_action(LayersPanel._ShapeMenuId.INCLUDE_IN_LAYER_OUTLINE)
+	assert_true(_popup_texts(panel._shape_menu.popup).has("Include in Layer Outline"))
+	assert_false(_popup_texts(panel._shape_menu.popup).has("Exclude from Layer Outline"))
+	panel._shape_menu.on_action(LayersShapeMenu.Id.INCLUDE_IN_LAYER_OUTLINE)
 	assert_eq(got, [[s["art"], true], [s["art"], false]])
 
 
@@ -4716,12 +4716,12 @@ func test_the_shape_multi_menu_offers_exclude_and_include_for_the_shapes_they_ap
 	panel.refresh(doc, s["id"])
 	await _await_frames(1)
 	await _right_click_two_shapes(panel)
-	var texts := _popup_texts(panel._shape_popup)
+	var texts := _popup_texts(panel._shape_menu.popup)
 	assert_true(texts.has("Exclude from Layer Outline"))  # the second is still in
 	assert_true(texts.has("Include in Layer Outline"))  # the first is out
 	var got: Array = []
 	panel.shapes_layer_outline_excluded_requested.connect(func(seeds: Array[int], value: bool) -> void: got.append([seeds, value]))
-	panel._on_shape_popup_action(LayersPanel._ShapeMenuId.EXCLUDE_FROM_LAYER_OUTLINE)
+	panel._shape_menu.on_action(LayersShapeMenu.Id.EXCLUDE_FROM_LAYER_OUTLINE)
 	assert_eq(got, [[[ids[1]] as Array[int], true]])  # only the one it applies to
 
 
@@ -5184,11 +5184,11 @@ func test_the_shape_menu_offers_make_hole_with_the_reason_when_it_is_refused() -
 	panel.refresh(s["doc"], s["id"])
 	await _expand_first_layer(panel)
 	_open_shape_menu(panel, s["big"])
-	var idx := panel._shape_popup.get_item_index(LayersPanel._ShapeMenuId.MAKE_HOLE)
+	var idx := panel._shape_menu.popup.get_item_index(LayersShapeMenu.Id.MAKE_HOLE)
 	assert_ne(idx, -1)
-	assert_true(panel._shape_popup.is_item_disabled(idx))
-	assert_contains(panel._shape_popup.get_item_tooltip(idx), "no shape beneath")
-	assert_eq(panel._shape_popup.get_item_index(LayersPanel._ShapeMenuId.RELEASE_HOLES), -1)
+	assert_true(panel._shape_menu.popup.is_item_disabled(idx))
+	assert_contains(panel._shape_menu.popup.get_item_tooltip(idx), "no shape beneath")
+	assert_eq(panel._shape_menu.popup.get_item_index(LayersShapeMenu.Id.RELEASE_HOLES), -1)
 
 
 func test_the_shape_menu_emits_make_hole_for_a_shape_that_has_an_encloser() -> void:
@@ -5200,9 +5200,9 @@ func test_the_shape_menu_emits_make_hole_for_a_shape_that_has_an_encloser() -> v
 	var got: Array = []
 	panel.shapes_make_hole_requested.connect(func(ids: Array[int]) -> void: got.append(ids))
 	_open_shape_menu(panel, s["small"])
-	var idx := panel._shape_popup.get_item_index(LayersPanel._ShapeMenuId.MAKE_HOLE)
-	assert_false(panel._shape_popup.is_item_disabled(idx))
-	panel._on_shape_popup_action(LayersPanel._ShapeMenuId.MAKE_HOLE)
+	var idx := panel._shape_menu.popup.get_item_index(LayersShapeMenu.Id.MAKE_HOLE)
+	assert_false(panel._shape_menu.popup.is_item_disabled(idx))
+	panel._shape_menu.on_action(LayersShapeMenu.Id.MAKE_HOLE)
 	assert_eq(got, [[s["small"]]])
 
 
@@ -5217,6 +5217,6 @@ func test_the_shape_menu_offers_release_holes_only_on_a_holed_shape() -> void:
 	var got: Array = []
 	panel.shapes_release_holes_requested.connect(func(ids: Array[int]) -> void: got.append(ids))
 	_open_shape_menu(panel, d["face"])
-	assert_ne(panel._shape_popup.get_item_index(LayersPanel._ShapeMenuId.RELEASE_HOLES), -1)
-	panel._on_shape_popup_action(LayersPanel._ShapeMenuId.RELEASE_HOLES)
+	assert_ne(panel._shape_menu.popup.get_item_index(LayersShapeMenu.Id.RELEASE_HOLES), -1)
+	panel._shape_menu.on_action(LayersShapeMenu.Id.RELEASE_HOLES)
 	assert_eq(got, [[d["face"]]])

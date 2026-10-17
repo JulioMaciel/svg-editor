@@ -365,7 +365,7 @@ func on_line_close(line_id: int) -> void:
 
 
 ## Open Path, the Close Path inverse: selects the resulting Line. `edge_id` is the panel's resolved candidate
-## (`LayersPanel._open_path_edge_id`), re-checked here for the same staleness.
+## (`LayersPanel._shape_menu.open_path_edge_id`), re-checked here for the same staleness.
 func on_shape_open_path(seed_id: int, edge_id: int) -> void:
 	if not TopologyOps.open_face_candidate(_ctx.doc, seed_id, edge_id):
 		return
