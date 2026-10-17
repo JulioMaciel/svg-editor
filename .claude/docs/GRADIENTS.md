@@ -272,7 +272,7 @@ gradient looked wrong entirely. Three genuinely independent bugs, found in this 
    blended against the other's *clamped* value — not the same function as the true "ramp then flat"
    shape, so the rendered seam is geometrically wrong (not just blurry) exactly along that triangle.
    Since the curved boundary's own sample density is adaptive on **screen** chord length
-   (`_edge_world_points`'s `screen_len`-based step count — more samples at higher zoom), the straddling
+   (`CanvasPolyCache.edge_world_points`'s `screen_len`-based step count — more samples at higher zoom), the straddling
    triangles shrink at high zoom and grow at low zoom — the observed "pattern changes when you zoom"
    is a direct symptom of this, not a separate bug. Fixed geometrically (matching this codebase's
    established "no shader for a problem geometry can solve" preference): `FaceGradient.clip_linear_regions(pts)` (Sutherland-Hodgman, world space)

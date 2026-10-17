@@ -60,7 +60,7 @@ called it once per shape row (~1.6 s per refresh at 1447 shapes, now ~1.9ms) —
 stays for single-face callers. (4) **The draw path culls
 against the viewport** (`CanvasView._cull_rect`, `_loop_intersects`, `_edge_intersects`, plus the
 plain visible-rect test opening `_draw_vertices`): a face is rejected on its loop's corner positions
-alone, before `_face_signature` walks its edges (~20x pricier) and before anything is tessellated or
+alone, before `CanvasPolyCache.face_signature` walks its edges (~20x pricier) and before anything is tessellated or
 submitted. The cull rect is the visible rect grown by a FULL viewport on every side, which is what
 makes it safe on a curved face — a bow is anchored to its chord's endpoints, so only a control offset
 wider than the whole screen could pull geometry in from outside it. (5) **Every grid overlay needs a
@@ -96,7 +96,7 @@ twice). A refresh() pass memoizes `layer_shapes` per layer (`_refresh_layer_shap
 
 ## Face polygon cache and the fill chain
 
-**Face polygons are tessellated and triangulated once, then cached (`CanvasView._face_poly_cache`).**
+**Face polygons are tessellated and triangulated once, then cached (`CanvasPolyCache.faces`).**
 The model-side fixes above left the DRAW side as the real curve-handle-drag bottleneck: ~18ms/frame
 on the same 251-vertex asset zoomed in, now ~0.9ms. Two independent causes, both fixed. (1)
 **`draw_colored_polygon` re-triangulates on the CPU on EVERY call** — `RenderingServer
@@ -109,7 +109,7 @@ again**; it stays only for previews and tiling ghosts, which are small and rebui
 anyway. (2) **Curve sample counts are flatness-driven, not chord-length-driven** (`ViewCurveSampler.steps`):
 the error of an n-segment approximation of a bezier is bounded by `max|B''| / (8n²)` with `max|B''|`
 constant per curve, so a barely-bowed edge needs a handful of segments however long or zoomed-in it
-is — the old `screen_len / 6` rule spent the full 64 on it. The cache is keyed by `_face_signature`,
+is — the old `screen_len / 6` rule spent the full 64 on it. The cache is keyed by `CanvasPolyCache.face_signature`,
 an exact (unhashed) `PackedFloat32Array` of everything the tessellation reads (the quantized zoom +
 `FaceSignature.write`, the one path fingerprint the Line cache (`write_line`) and the Layers grid's
 thumbnail cache share -- a new path-sampling input goes there, once), so a curve-handle drag
@@ -194,11 +194,11 @@ previews, guides -- the handles layer is skipped) never touch the art. A setter 
 reads MUST use the full `queue_redraw()`. Consequences: (1) selection outlines and the hover tint now
 draw over every shape, not at the face's own z-slot; (2) the art pass never reads hover or selection;
 (3) everything the overlays reuse is cached against `_art_serial` (bumped by every full redraw and,
-synchronously, by `doc.changed`): `_face_entry_trusted`, the selection highlight paths
+synchronously, by `doc.changed`): `CanvasPolyCache.face_entry_trusted`, the selection highlight paths
 (`_ensure_selection_highlight`, edges chained along each face loop, keyed by serial + `_sel_rev`),
 per-edge samples, and per-vertex handle gates (`_vertex_gate`, also keyed by `_focus_rev`); (4) the
 curve sample unit is sticky on the way out (`SAMPLE_UNIT_SLACK`) and the INNER_EDGE / textured
-gradient bakes get a zoom-free polygon (`_bake_polygon`, fixed `BAKE_SAMPLE_UNIT`) -- their cache
+gradient bakes get a zoom-free polygon (`CanvasPolyCache.bake_polygon`, fixed `BAKE_SAMPLE_UNIT`) -- their cache
 keys used to be round-tripped through screen space, so every notch re-baked them (human: 54 ms/notch).
 UV helpers and `_draw_linear_gradient_fill` take WORLD points. The `view_*` test seams still return
 screen space by projecting the world caches on demand.

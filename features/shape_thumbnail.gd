@@ -126,7 +126,7 @@ static func _append_color(sig: PackedFloat32Array, c: Color) -> void:
 ## the document may have changed) fingerprints each unit it looks up. A TRUSTED pass (a panel-local
 ## rebuild -- a click, a chevron, a view switch -- which cannot change the document) returns every
 ## entry already validated since the last validating pass as fresh, skipping the fingerprint;
-## anything older is still validated. Same two-level idea as `CanvasView._face_entry_trusted`.
+## anything older is still validated. Same two-level idea as `CanvasPolyCache.face_entry_trusted`.
 class Cache extends RefCounted:
 	var _entries: Dictionary[int, Dictionary] = {}  # seed id -> {"members", "sig", "epoch", "thumb"}
 	var _line_entries: Dictionary[int, Dictionary] = {}  # line id -> {"sig", "epoch", "thumb"}

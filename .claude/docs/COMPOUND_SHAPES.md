@@ -108,7 +108,7 @@ IDENTICAL outline (width, colour, align, join, layer) are outlined as ONE shape:
   grow(w/2) ∖ shrink(w/2). `RegionBool.shrink` needs a real boolean (grown holes can overlap), unlike
   `RegionBool.grow`. One ring is `resolve` byte for byte, so a lone face is unchanged.
 - **Every consumer reads the same plan**: `CanvasView._draw_faces_and_edges` (the band cached in the
-  anchor's `_outline_poly_cache` slot, keyed by every member's `_face_signature`; an anchor culled
+  anchor's `CanvasPolyCache.outlines` slot, keyed by every member's `CanvasPolyCache.face_signature`; an anchor culled
   off-screen still draws it, since it may outline on-screen siblings), `AtlasBoundarySampler.build`
   (appended after the anchor's fill entry) and FitCanvas's ghost. The other members draw nothing.
 

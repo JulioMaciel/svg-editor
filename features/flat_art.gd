@@ -138,7 +138,7 @@ func bounds() -> Rect2:
 	return Rect2(lo, hi - lo)
 
 
-## `f`'s boundary as the canvas draws it (`CanvasView._face_world_points`): curve-sampled while
+## `f`'s boundary as the canvas draws it (`CanvasPolyCache.face_world_points`): curve-sampled while
 ## `doc.curved_faces` is on, its straight loop corners otherwise.
 static func face_ring(doc: AssetDocument, f: FaceData) -> PackedVector2Array:
 	if doc.curved_faces:
@@ -164,7 +164,7 @@ static func face_holes(doc: AssetDocument, f: FaceData) -> Array[PackedVector2Ar
 	return out
 
 
-## `face_ring`'s open-chain twin for a Line (`CanvasView._line_world_points`).
+## `face_ring`'s open-chain twin for a Line (`CanvasPolyCache.line_world_points`).
 static func line_points(doc: AssetDocument, l: LineData) -> PackedVector2Array:
 	if doc.curved_faces:
 		return FaceBoundarySampler.line_polyline(doc, l)

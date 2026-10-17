@@ -65,7 +65,7 @@ Hole's encloser may already be holed. Hull stays outer-only (a hull fills holes 
 - **Fill**: `FillTriangulator.holed(outer, holes)` -- bridge (`SvgFlatten.bridged_polygon`) + ear clip, then
   `carved_pieces`; NEVER `planarized` (a self-union collapses the bridge channels and refills the holes). Its
   `rings` are the outer plus every hole, so hover / selection outlines never trace the bridge slit.
-  `CanvasView._face_entry` and `FlatArt.push_fill` (thumbnails, the Fit ghost) both go through it.
+  `CanvasPolyCache.face_entry` and `FlatArt.push_fill` (thumbnails, the Fit ghost) both go through it.
 - **Linear gradient** on a holed face clips each cached triangle (`_draw_linear_gradient_fill(…, tris)`) -- clipping
   the bridged ring itself would degenerate along the channel. Textured / inner-edge / vertex-colour fills bake a
   raster over the OUTER polygon and are drawn through the holed triangles, so the hole stays cut out (the

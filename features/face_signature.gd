@@ -4,7 +4,7 @@ extends RefCounted
 ## its point positions and, while `curved` (AssetDocument.curved_faces), which edge spans each segment
 ## with that edge's curve kind and blended control offsets. A face is a CLOSED path (its loop wraps
 ## around), a Line an OPEN one (no segment after its last point). The ONE definition every geometry
-## cache keys on -- the canvas's per-face tessellation (`CanvasView._face_signature`) and per-Line band
+## cache keys on -- the canvas's per-face tessellation (`CanvasPolyCache.face_signature`) and per-Line band
 ## (`_line_signature`), each prefixing its quantized zoom, and the Layers grid's thumbnails
 ## (`ShapeThumbnail`), which append paint -- so a new input to path sampling is added here once and no
 ## cache can go stale alone.

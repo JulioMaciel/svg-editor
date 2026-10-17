@@ -39,6 +39,8 @@ const TILING_GHOST_ALPHA := 0.28  # opacity of the 8 wrapped tile copies in seam
 const DECIMAL_GRID_MIN_PX := 4.0  # on-screen spacing below which the 0.1-cell sub-grid is not drawn -- see decimal_grid_drawn
 
 var _doc: AssetDocument
+## The per-id polygon / outline / bake / edge-sample caches (`CanvasPolyCache`), sampled at `_quantized_unit`.
+var _polys: CanvasPolyCache
 var _selection: SelectionModel
 var _edit_focus_vertices: Dictionary = {}  # vertex id -> true; union of the Layers panel's currently-selected layers/shapes/groups (empty = no restriction, everything in scope)
 var _texture_library: TextureLibrary  # marker-color -> recipe lookup; null = no textured faces
@@ -57,40 +59,7 @@ var _textured_gradient_baker := TexturedGradientBaker.new()  # gradient-tint-ove
 var _inner_edge_gradient_baker := InnerEdgeGradientBaker.new()  # INNER_EDGE raster bake, see features/inner_edge_gradient_baker.gd
 var _vertex_color_baker := VertexColorBaker.new()  # mesh-vertex-color fill raster bake, see features/vertex_color_baker.gd
 var _textured_vertex_color_baker := TexturedVertexColorBaker.new()  # vertex-color-tint-over-texture composite, see features/textured_vertex_color_baker.gd
-## Per-face boundary polygon cache, `face id -> {sig, world, idx, rings, serial}`. A redraw runs on
-## every mouse-motion event of every drag (see CLAUDE.md "The per-frame draw path must stay
-## linear"), and building a curve-sampled face polygon is expensive twice over: sampling every
-## bowed side, and the CPU ear-clipping triangulation `draw_colored_polygon` does internally on
-## EVERY call (quadratic in the point count). Neither depends on pan, and the sample count is
-## quantized (`_quantized_unit`) so ordinary zoom notches don't change it either — and since the art
-## is drawn in WORLD space (see `_art_layer`), a curve-handle drag only rebuilds the ONE face whose
-## `_face_signature` actually changed and nothing is ever re-projected. `serial` is the
-## `_art_serial` the entry was last validated under (see `_face_entry_trusted`). Cleared on every
-## document switch (face ids restart per AssetDocument) and pruned when a face is deleted.
-var _face_poly_cache: Dictionary[int, Dictionary] = {}
-## A face's resolved outline band(s) (FaceOutline.resolve), `face id -> {sig, world, idx}` where
-## world/idx are ARRAYS (one entry per band -- a pinched loop or an INSIDE
-## outline on a thin shape can legitimately produce several). Deliberately a THIRD cache, not a slot
-## in `_face_poly_cache`: that one's points are traced by hover/selection/boundary-edge drawing,
-## which must keep tracing the face's own plain loop, and an outline entry has a different shape
-## entirely (N bands vs one loop). Each
-## `world[i]` is already bridged (SvgFlatten.bridged_polygon) so a band's own hole (an annulus,
-## e.g. a CENTER outline) draws as a real cutout. See .claude/docs/SHAPE_OUTLINES.md and
-## `_outline_signature` for what is and is NOT in the cache key -- notably not outline_color, so a
-## colour-only edit re-uses the geometry at zero cost. Same lifecycle as `_face_poly_cache`: cleared
-## on document switch, pruned when a face is deleted.
-var _outline_poly_cache: Dictionary[int, Dictionary] = {}
-## A Line's resolved outline band(s) (FaceOutline.resolve_open), `line id -> {sig, world, idx}` --
-## `_outline_poly_cache`'s shape verbatim, one band array per entry. Keyed by LINE
-## id, a separate id space from face id, so this cannot share `_outline_poly_cache` (see
-## .claude/docs/LINES.md). A Line has no separate "plain points" cache the way a face's fill does
-## (`_face_poly_cache`): its hover/selection outline traces the CHAIN skeleton, computed fresh from
-## `_line_world_points` -- bounded to the currently hovered/selected lines only (not every visible
-## line every frame, unlike a face's fill points, which every visible face needs regardless of
-## selection state), so caching it would buy nothing. Same lifecycle as `_outline_poly_cache`: cleared
-## on document switch, pruned when a line is deleted.
-var _line_poly_cache: Dictionary[int, Dictionary] = {}
-## The SVG twin of `_face_poly_cache`, keyed by SvgNode id instead of face id, with the identical
+## The SVG twin of `CanvasPolyCache.faces`, keyed by SvgNode id instead of face id, with the identical
 ## geometry-signature invalidation. Separate rather than shared because node
 ## ids and face ids come from different stores and would collide. Same lifecycle: cleared on every
 ## document switch, pruned when a node is deleted.
@@ -407,11 +376,6 @@ var _pick_latch_until_msec := 0
 var _target_faces: Array[int] = []
 var _target_seams: Dictionary[int, bool] = {}
 var _target_seams_key: Array = []
-## Per-face bake polygon (see `_bake_polygon`), `face id -> {sig, pts}`.
-var _bake_poly_cache: Dictionary[int, Dictionary] = {}
-const BAKE_SAMPLE_UNIT := 64.0
-var _edge_pts_cache: Dictionary[int, PackedVector2Array] = {}
-var _edge_pts_serial := -1
 ## Vertex-handle gate cache (see `_vertex_gate`) and the edit-focus revision it is keyed on.
 var _vtx_gate: Dictionary[int, bool] = {}
 var _vtx_locked: Dictionary = {}
@@ -432,6 +396,7 @@ class _Layer extends Node2D:
 
 
 func _init() -> void:
+	_polys = CanvasPolyCache.new(_quantized_unit)
 	_backdrop_layer = _Layer.new(_draw_backdrop_pass)
 	_art_layer = _Layer.new(_draw_art_pass)
 	_outline_layer = _Layer.new(_draw_outline_pass)
@@ -823,10 +788,7 @@ func set_document(doc: AssetDocument) -> void:
 	set_face_pick_mode(false)  # a pick is scoped to the document it was armed against, face ids restart
 	_pick_swallow_release = false
 	_target_faces = []
-	_face_poly_cache.clear()  # face ids restart from 1 in every AssetDocument — a stale entry would draw the wrong shape
-	_bake_poly_cache.clear()
-	_outline_poly_cache.clear()  # same reason
-	_line_poly_cache.clear()  # line ids restart from 1 too -- same reason
+	_polys.set_document(doc)  # ids restart from 1 in every AssetDocument -- a stale entry would draw the wrong shape
 	_svg_poly_cache.clear()  # same reason: SvgNode ids restart per document too
 	_svg_filter_dim.clear()  # SvgNode ids restart per document too, same reason as the caches above
 	_svg_color_highlight = PackedInt32Array()  # same reason -- ids restart per document too
@@ -1216,33 +1178,33 @@ func view_cell_to_screen(cell: Vector2i) -> Vector2:
 
 ## Test seam: the screen-space boundary points `_draw_faces` would use for `f` right now (straight
 ## corners, or curve-sampled per `_doc.curved_faces`). Passing the face's own id exercises the real
-## draw path's `_face_poly_cache` (that's what `tools/bench_draw.gd` times); the default -1 samples
+## draw path's `CanvasPolyCache.faces` (that's what `tools/bench_draw.gd` times); the default -1 samples
 ## fresh, which is what an assertion about the geometry itself wants.
 func view_face_points(f: FaceData, fid: int = -1) -> PackedVector2Array:
 	return _face_points(f, fid)
 
 
 ## Test seam: the screen-space outline band(s) `_draw_face_outline` would fill for `f` right now,
-## going through the real `_outline_poly_cache` (so a test can assert on invalidation, exactly like
+## going through the real `CanvasPolyCache.outlines` (so a test can assert on invalidation, exactly like
 ## `view_face_points` for the fill). One entry per resolved band; empty if `f` has no outline. `group`
 ## is a compound's members outlined together with `f` as anchor (`CompoundOutline`).
 func view_outline_points(f: FaceData, fid: int, group: Array = []) -> Array:
 	if not f.has_outline():
 		return []
-	return _project_list(_outline_entry(f, fid, group)["world"])
+	return _project_list(_polys.outline_entry(f, fid, group)["world"])
 
 
-## Test seam: `view_outline_points`'s Line twin, going through the real `_line_poly_cache`.
+## Test seam: `view_outline_points`'s Line twin, going through the real `CanvasPolyCache.lines`.
 func view_line_points(l: LineData, lid: int) -> Array:
 	if not l.has_outline():
 		return []
-	return _project_list(_line_entry(l, lid)["world"])
+	return _project_list(_polys.line_entry(l, lid)["world"])
 
 
 ## Test seam: the screen-space CHAIN skeleton (not the band) `lid`'s hover/selection outline would
 ## trace right now -- see `_draw_faces_and_edges`'s own "loop, not outline" comment.
 func view_line_skeleton_points(l: LineData) -> PackedVector2Array:
-	return _project_world(_line_world_points(l))
+	return _project_world(_polys.line_world_points(l))
 
 
 ## Test seam: the screen-space polygons `_draw_svg_tree` would fill for SVG node `id` right now,
@@ -2441,9 +2403,9 @@ func _draw_ghost_copy(offset: Vector2i) -> void:
 			var f := _doc.faces.get_face(fid)
 			var pts := PackedVector2Array()
 			if f.has_holes():
-				for p: Vector2 in _face_entry_trusted(f, fid)["world"]:
+				for p: Vector2 in _polys.face_entry_trusted(f, fid, _art_serial)["world"]:
 					pts.append(p + offset_v)
-				_draw_indexed_polygon(_face_indices(fid, pts), pts, _ghost(f.fill))
+				_draw_indexed_polygon(_polys.face_indices(fid, pts), pts, _ghost(f.fill))
 				continue
 			for vid in f.loop:
 				pts.append(_doc.vertices.get_pos(vid) + offset_v)  # world space: this is the art pass
@@ -2515,7 +2477,7 @@ func _draw_faces_and_edges() -> void:
 				if outline_anchor == fid:
 					_draw_face_outline(f, fid, face_dim, outline_members[fid])
 				continue
-			var entry := _face_entry(f, fid)
+			var entry := _polys.face_entry(f, fid, _art_serial)
 			var pts: PackedVector2Array = entry["world"]
 			if pts.size() < 3:
 				continue
@@ -2548,7 +2510,7 @@ func _draw_faces_and_edges() -> void:
 			if l.has_outline():
 				_draw_line_outline(l, lid, layer_opacity * (_focus_dim_alpha if _focus_dim_on else 1.0))
 			if wire and _wire_in_focus(l.chain):
-				wire_paths.append(_line_world_points(l))
+				wire_paths.append(_polys.line_world_points(l))
 				wire_colors.append(wire_color)
 	# The wireframe sits over every layer's art, like the selection outlines drawn over it. A negative
 	# width is a 1-px line at any zoom, though this layer is scaled to world space.
@@ -2557,9 +2519,9 @@ func _draw_faces_and_edges() -> void:
 			_ci.draw_polyline(wire_paths[i], wire_colors[i], -1.0)
 	_wire_path_count = wire_paths.size()
 	_wire_seam_count = seam_count
-	_prune_face_poly_cache()
-	_prune_outline_poly_cache()
-	_prune_line_poly_cache()
+	_polys.prune_faces()
+	_polys.prune_outlines()
+	_polys.prune_lines()
 
 
 ## Whether a face's loop or a Line's chain draws its wireframe hairline: always without a Layers-panel edit
@@ -2630,7 +2592,7 @@ func _seam_wire_paths(own_seams: PackedInt32Array, drawn: Dictionary[Vector4, bo
 		if drawn.has(key):
 			continue
 		drawn[key] = true
-		out.append(_edge_world_points_cached(eid, e))
+		out.append(_polys.edge_points_cached(eid, e, _art_serial))
 	return out
 
 
@@ -2720,7 +2682,7 @@ func _overlay_face_entry(fid: int, cull: Rect2 = Rect2()) -> Dictionary:
 		return {}
 	if cull.has_area() and not _loop_intersects(f.loop, cull):
 		return {}
-	var entry := _face_entry_trusted(f, fid)
+	var entry := _polys.face_entry_trusted(f, fid, _art_serial)
 	if (entry["world"] as PackedVector2Array).size() < 3:
 		return {}
 	return entry
@@ -2780,7 +2742,7 @@ func _ensure_selection_highlight() -> void:
 					chain = _flush_highlight_chain(chain, chain_color)
 					continue  # a face-bounded edge is visible with its (visible) face, bar its own flags
 				var color := _edge_highlight_draw_color(e)
-				var seg := _edge_world_points_cached(eid, e)
+				var seg := _polys.edge_points_cached(eid, e, _art_serial)
 				if e.a != va:
 					seg = seg.duplicate()  # never reverse the cached samples in place
 					seg.reverse()
@@ -2795,19 +2757,8 @@ func _ensure_selection_highlight() -> void:
 		if covered.has(eid) or not TopologyOps.edge_visible(_doc, eid):
 			continue
 		var e := _doc.edges.get_edge(eid)
-		_add_highlight_path(_edge_world_points_cached(eid, e), _edge_highlight_draw_color(e), 3.0)
+		_add_highlight_path(_polys.edge_points_cached(eid, e, _art_serial), _edge_highlight_draw_color(e), 3.0)
 
-
-## `_edge_world_points(e)` for edge `eid`, sampled once per `_art_serial` -- a selection change
-## rebuilds the highlight paths, but the edges themselves have not moved, so the second shape added
-## to a selection does not re-sample the first one's edges. Callers must not mutate the result.
-func _edge_world_points_cached(eid: int, e: EdgeData) -> PackedVector2Array:
-	if _edge_pts_serial != _art_serial:
-		_edge_pts_cache.clear()
-		_edge_pts_serial = _art_serial
-	if not _edge_pts_cache.has(eid):
-		_edge_pts_cache[eid] = _edge_world_points(e)
-	return _edge_pts_cache[eid]
 
 
 ## A selected edge's highlight colour as drawn: `edge_highlight_color` times its layer's opacity.
@@ -2929,7 +2880,7 @@ func _face_outline_paths(fid: int, entry: Dictionary, seams: Dictionary[int, boo
 			if cut_at == -1 and seams.has(eid):
 				cut_at = i
 	if cut_at == -1:
-		for ring: PackedVector2Array in _entry_outline_rings(entry):
+		for ring: PackedVector2Array in CanvasPolyCache.entry_outline_rings(entry):
 			if ring.size() >= 2:
 				var closed := ring.duplicate()
 				closed.append(ring[0])
@@ -2950,7 +2901,7 @@ func _face_outline_paths(fid: int, entry: Dictionary, seams: Dictionary[int, boo
 			seg = PackedVector2Array([_doc.vertices.get_pos(va), _doc.vertices.get_pos(int(loop[(i + 1) % n]))])
 		else:
 			var e := _doc.edges.get_edge(eid)
-			seg = _edge_world_points_cached(eid, e)
+			seg = _polys.edge_points_cached(eid, e, _art_serial)
 			if e.a != va:
 				seg = seg.duplicate()  # never reverse the cached samples in place
 				seg.reverse()
@@ -3001,7 +2952,7 @@ func _draw_line_overlays(cull: Rect2) -> void:
 		var l := _doc.lines.get_line(lid)
 		if l == null or l.hidden or not _doc.layers.is_visible(l.layer) or not _loop_intersects(l.chain, cull):
 			continue
-		var skel := _project_world(_line_world_points(l))
+		var skel := _project_world(_polys.line_world_points(l))
 		if lid == hovered_lid:
 			_ci.draw_polyline(skel, ThemeProvider.COLOR_FACE_HOVER_OUTLINE, 3.0)
 		if selected.has(lid):
@@ -3033,7 +2984,7 @@ func _draw_world_outline(rings: Array, color: Color, width: float, closed: bool 
 		_ci.draw_polyline(loop, color, width)
 
 
-## `draw_colored_polygon`'s cached equivalent, and the reason `_face_poly_cache` stores a
+## `draw_colored_polygon`'s cached equivalent, and the reason `CanvasPolyCache.faces` stores a
 ## triangulation at all: `draw_colored_polygon` re-triangulates its polygon on the CPU on EVERY
 ## call (RenderingServer.canvas_item_add_polygon -> Geometry2D.triangulate_polygon, ear clipping,
 ## quadratic in the point count), which on a curve-sampled face is the single most expensive thing
@@ -3043,7 +2994,7 @@ func _draw_world_outline(rings: Array, color: Color, width: float, closed: bool 
 ## `colors` array is the engine's own "one flat color for every vertex" form.
 func _draw_face_polygon(fid: int, pts: PackedVector2Array, color: Color,
 		uvs: PackedVector2Array = PackedVector2Array(), tex: Texture2D = null) -> void:
-	_draw_indexed_polygon(_face_indices(fid, pts), pts, color, uvs, tex)
+	_draw_indexed_polygon(_polys.face_indices(fid, pts), pts, color, uvs, tex)
 
 
 ## The shared submit step behind every cached polygon fill, grid faces and SVG nodes alike: hand
@@ -3076,7 +3027,7 @@ func _draw_face_fill(f: FaceData, pts: PackedVector2Array, fid: int, dim: float 
 		var linked: TextureRecipe = _texture_library.get_recipe(f.pattern_recipe)
 		if linked != null:
 			if f.gradient != null:
-				var poly := _bake_polygon(f, fid)
+				var poly := _polys.bake_polygon(f, fid)
 				var bbox := PolyMath.bounds(poly)
 				var ctex := _textured_gradient_baker.get_texture(fid, linked, f.gradient, bbox, poly, float(_doc.px_per_cell))
 				if ctex != null:
@@ -3099,7 +3050,7 @@ func _draw_face_fill(f: FaceData, pts: PackedVector2Array, fid: int, dim: float 
 		if f.gradient.kind == FaceGradient.Kind.LINEAR:
 			_draw_linear_gradient_fill(pts, f.gradient, dim, _holed_tris(f, fid, pts))
 		elif f.gradient.kind == FaceGradient.Kind.INNER_EDGE:
-			var ipoly := _bake_polygon(f, fid)
+			var ipoly := _polys.bake_polygon(f, fid)
 			var ibbox := PolyMath.bounds(ipoly)
 			var itex := _inner_edge_gradient_baker.get_texture(fid, f.gradient, ibbox, ipoly, float(_doc.px_per_cell))
 			if itex != null:
@@ -3131,7 +3082,7 @@ func _draw_face_tint_fallback(f: FaceData, pts: PackedVector2Array, fid: int, di
 		if f.gradient.kind == FaceGradient.Kind.LINEAR:
 			_draw_linear_gradient_fill(pts, f.gradient, dim, _holed_tris(f, fid, pts))
 		elif f.gradient.kind == FaceGradient.Kind.INNER_EDGE:
-			var ipoly := _bake_polygon(f, fid)
+			var ipoly := _polys.bake_polygon(f, fid)
 			var ibbox := PolyMath.bounds(ipoly)
 			var itex := _inner_edge_gradient_baker.get_texture(fid, f.gradient, ibbox, ipoly, float(_doc.px_per_cell))
 			if itex != null:
@@ -3180,21 +3131,6 @@ func _draw_vertex_color_fill(pts: PackedVector2Array, f: FaceData, fid: int, dim
 	_draw_face_polygon(fid, pts, Color(1.0, 1.0, 1.0, dim), FaceFillMesh.bbox_uvs(pts, bbox), tex)
 
 
-## Face `f`'s boundary as the raster bakes see it (INNER_EDGE gradient, textured gradient): the
-## curves sampled at a FIXED `BAKE_SAMPLE_UNIT` rather than the zoom-driven `_quantized_unit`. Both
-## bakers key their cache on this polygon, so the drawn one -- re-sampled whenever zoom crosses a
-## doubling -- re-baked every such face from scratch at each crossing (~80 ms on `human`). Cached per
-## face like `_face_entry`, on the zoom-free signature.
-func _bake_polygon(f: FaceData, fid: int) -> PackedVector2Array:
-	var sig := _face_signature(f)
-	if _doc.curved_faces:
-		sig[0] = BAKE_SAMPLE_UNIT
-	var entry: Dictionary = _bake_poly_cache.get(fid, {})
-	if entry.is_empty() or entry["sig"] != sig:
-		entry = {"sig": sig, "pts": _face_world_points(f, BAKE_SAMPLE_UNIT)}
-		_bake_poly_cache[fid] = entry
-	return entry["pts"]
-
 
 ## LINEAR gradient fill, geometrically clipped at the axis's t=0/t=1 lines (FaceGradient
 ## .clip_linear_regions) instead of one textured draw over the whole polygon -- see that method's
@@ -3229,7 +3165,7 @@ func _draw_linear_gradient_fill(pts: PackedVector2Array, fg: FaceGradient, dim: 
 
 ## The cached triangles a holed face's linear gradient is clipped through; empty (clip the ring itself) otherwise.
 func _holed_tris(f: FaceData, fid: int, pts: PackedVector2Array) -> PackedInt32Array:
-	return _face_indices(fid, pts) if f.has_holes() else PackedInt32Array()
+	return _polys.face_indices(fid, pts) if f.has_holes() else PackedInt32Array()
 
 
 
@@ -3843,72 +3779,21 @@ func _draw_select_box() -> void:
 	_ci.draw_rect(r, ThemeProvider.COLOR_SELECT_BOX_BORDER, false, 1.0)
 
 
-## Face `f`'s cached boundary polygon, `{sig, world, idx, rings, serial}`, rebuilt only when its
-## `_face_signature` changed: WORLD-space points (its corners straight, or — when
-## `_doc.curved_faces` is on — its boundary walked edge-by-edge so a curved side bulges the fill to
-## match its outline), their triangulation, and the outline rings (see `_entry_outline_rings`).
-##
-## A dense curve sample (thousands of points on a heavily-refit boundary, e.g. Subtract Z's chained-
-## boolean output -- .claude/docs/SUBTRACT.md) can come back genuinely self-intersecting at sample
-## resolution even though the authored curve isn't; `Geometry2D.triangulate_polygon` then returns
-## EMPTY, and `_draw_indexed_polygon`'s `idx.is_empty()` guard makes that face's FILL silently
-## invisible while its edges/outline (which never go through this triangulation) keep drawing fine
-## -- a shape that looks like it "lost its color" while its boundary still traces correctly. Real
-## bug, 2026-09-19, hit by Subtract Z on the hood layer of a real converted asset (one region alone
-## ~60k cells², the main body). On a direct-triangulation failure `FillTriangulator.ring` returns the
-## PLANARIZED boundary instead: `merge_polygons(ring, ring)` resolves the self-crossing under the same
-## nonzero rule SVG fill already implies, deterministically, and each resulting piece is guaranteed
-## simple so it triangulates on its own. Pieces are concatenated into one flat point array with each
-## piece's own triangle indices offset to match, so the rest of the draw path never needs to know a
-## fallback happened.
-func _face_entry(f: FaceData, fid: int) -> Dictionary:
-	var sig := _face_signature(f)
-	var entry: Dictionary = _face_poly_cache.get(fid, {})
-	if entry.is_empty() or entry["sig"] != sig:
-		# `rings` (outline rings) comes back empty when `world` itself is the one ring.
-		var filled := FillTriangulator.holed(_face_world_points(f), _hole_world_points(f))
-		entry = {"sig": sig, "world": filled["world"], "idx": filled["idx"], "rings": filled["rings"]}
-		_face_poly_cache[fid] = entry
-	entry["serial"] = _art_serial
-	return entry
 
-
-## `_face_entry`, minus the signature walk when the entry was already validated since the last full
-## invalidation (`_art_serial`) -- nothing that changes face geometry can happen without one, since
-## every document mutation redraws the whole canvas. The art pass validates every face it draws, so
-## an overlay redraw (hover, selection, a zoom notch) reads its outlines for free.
-func _face_entry_trusted(f: FaceData, fid: int) -> Dictionary:
-	var entry: Dictionary = _face_poly_cache.get(fid, {})
-	if not entry.is_empty() and int(entry.get("serial", -1)) == _art_serial:
-		return entry
-	return _face_entry(f, fid)
-
-
-## The closed outlines to trace for a face entry (selection / hover): `[world]` -- one ring, the whole
-## polygon -- for every face that triangulated directly, which is nearly all of them. A face that fell
-## back to `FillTriangulator.planarized` has one ring per piece (plus one per hole) instead: its `world`
-## is the pieces' points concatenated for the FILL's sake, so tracing it as one polyline draws a long
-## straight line from each piece's last point to the next piece's first, and back to the very first
-## one (real bug, 2026-09-20, `hair/path_007` of a converted asset -- a 2-crossing self-overlap; the
-## stray lines also MOVED with zoom, since curve sample counts reshuffle which piece Clipper emits
-## first).
-func _entry_outline_rings(entry: Dictionary) -> Array:
-	var rings: Array = entry["rings"]
-	return [entry["world"]] if rings.is_empty() else rings
 
 
 ## Test seam: face `f`'s boundary in SCREEN space under the current view. Pass the face's own id to
-## go through `_face_poly_cache` (what `tools/bench_draw.gd` times); -1 samples it fresh.
+## go through `CanvasPolyCache.faces` (what `tools/bench_draw.gd` times); -1 samples it fresh.
 func _face_points(f: FaceData, fid: int = -1) -> PackedVector2Array:
 	if fid == -1:
-		return _project_world(_face_world_points(f))
-	return _project_world(_face_entry(f, fid)["world"])
+		return _project_world(_polys.face_world_points(f))
+	return _project_world(_polys.face_entry(f, fid, _art_serial)["world"])
 
 
 ## Test seam: `_entry_outline_rings` for face `fid`, projected to screen -- call after
 ## `_face_points(f, fid)`, which fills the cache entry this reads.
 func _face_outline_rings(fid: int, pts: PackedVector2Array) -> Array[PackedVector2Array]:
-	var entry: Dictionary = _face_poly_cache.get(fid, {})
+	var entry: Dictionary = _polys.faces.get(fid, {})
 	if entry.is_empty() or (entry["rings"] as Array).is_empty():
 		return [pts]
 	var out: Array[PackedVector2Array] = []
@@ -3916,15 +3801,6 @@ func _face_outline_rings(fid: int, pts: PackedVector2Array) -> Array[PackedVecto
 		out.append(_project_world(ring))
 	return out
 
-
-## The triangulation for the polygon `_face_entry(f, fid)` last cached — see `_draw_face_polygon`
-## for why this is cached rather than left to `draw_colored_polygon`. Falls back to triangulating
-## `pts` outright for a face that never went through the cache.
-func _face_indices(fid: int, pts: PackedVector2Array) -> PackedInt32Array:
-	var entry: Dictionary = _face_poly_cache.get(fid, {})
-	if entry.is_empty():
-		return Geometry2D.triangulate_polygon(pts) if pts.size() >= 3 else PackedInt32Array()
-	return entry["idx"]
 
 
 ## Fill draw for `f`'s own painted outline (FaceData.has_outline() already checked by the caller) --
@@ -3934,7 +3810,7 @@ func _face_indices(fid: int, pts: PackedVector2Array) -> PackedInt32Array:
 ## outlined together with `f` as their anchor (`CompoundOutline`) -- empty for a face that outlines
 ## alone. World space (the art pass). See .claude/docs/SHAPE_OUTLINES.md.
 func _draw_face_outline(f: FaceData, fid: int, dim: float, group: Array = []) -> void:
-	var entry := _outline_entry(f, fid, group)
+	var entry := _polys.outline_entry(f, fid, group)
 	var idx_list: Array = entry["idx"]
 	if idx_list.is_empty():
 		return
@@ -3943,18 +3819,6 @@ func _draw_face_outline(f: FaceData, fid: int, dim: float, group: Array = []) ->
 	for i in idx_list.size():
 		_draw_indexed_polygon(idx_list[i], world_list[i], c)
 
-
-## `f`'s cached drawable outline band(s), rebuilt only when the geometry/width/align/join actually
-## changed -- the same invalidation `_face_entry`/`_svg_entry` use, and for the same reason: dragging
-## one face's width must not touch any other face's cache. A compound group's band lives in its
-## ANCHOR's slot, keyed by every member's own signature.
-func _outline_entry(f: FaceData, fid: int, group: Array = []) -> Dictionary:
-	var sig := _outline_signature(f, group)
-	var entry: Dictionary = _outline_poly_cache.get(fid, {})
-	if entry.is_empty() or entry["sig"] != sig:
-		entry = _build_outline_entry(f, group, sig)
-		_outline_poly_cache[fid] = entry
-	return entry
 
 
 ## Every polygon in `world_list` projected to screen -- the test seams' view of a world-space cache.
@@ -3965,72 +3829,7 @@ func _project_list(world_list: Array) -> Array:
 	return out
 
 
-## Resolves `f`'s boundary ring -- or, for a compound group, every member's -- to real outline
-## geometry (FaceOutline.resolve_regions) and bridges each band's own holes into one simple triangulatable
-## polygon (SvgFlatten.bridged_polygon), the same keyhole technique `_build_svg_entry` already uses for
-## drawing -- the bake subtracts a band's hole analytically instead (AtlasBoundarySampler._append_outline),
-## so the bridge seam here is draw-only and never reaches the export. A band whose bridged polygon fails
-## to triangulate (self-crossing) is split via SvgFlatten.planarize first, the same one-shot recovery
-## `_build_svg_entry` falls back to, rather than silently drawing nothing for it.
-func _build_outline_entry(f: FaceData, group: Array, sig: PackedFloat32Array) -> Dictionary:
-	var regions: Array[Dictionary] = []
-	if group.is_empty():
-		regions.append(RegionBool.make(_face_world_points(f), _hole_world_points(f)))
-	else:
-		for gid in group:
-			var gf := _doc.faces.get_face(int(gid))
-			if gf != null:
-				regions.append(RegionBool.make(_face_world_points(gf), _hole_world_points(gf)))
-	var res := FaceOutline.resolve_regions(regions, f.outline_width, f.outline_align, f.outline_join)
-	var outers: Array = res["outers"]
-	var hole_lists: Array = res["holes"]
-	var world: Array = []
-	var idx: Array = []
-	for i in outers.size():
-		var bridged: PackedVector2Array = SvgFlatten.bridged_polygon(outers[i], hole_lists[i])
-		var tri := Geometry2D.triangulate_polygon(bridged) if bridged.size() >= 3 else PackedInt32Array()
-		if tri.is_empty() and bridged.size() >= 3:
-			for piece in SvgFlatten.planarize(bridged):
-				world.append(piece)
-				idx.append(Geometry2D.triangulate_polygon(piece) if piece.size() >= 3 else PackedInt32Array())
-		else:
-			world.append(bridged)
-			idx.append(tri)
-	return {"sig": sig, "world": world, "idx": idx}
 
-
-## Exact (not hashed) fingerprint of everything `_build_outline_entry` reads for `f`: `_face_signature`
-## (corner positions, per-side edge id, curve kind, blended control offsets, quantized zoom) plus
-## the three outline fields that change the resolved BAND SHAPE -- and, for a compound group, every
-## member's id and signature too (after a -1 marker no face signature can start with), so moving any
-## piece rebuilds the group's band. `outline_color` is deliberately
-## EXCLUDED -- it's applied at draw time in `_draw_face_outline`, not baked into the cached geometry,
-## so a colour-only edit (e.g. a live colour-picker drag) re-uses the cached bands at zero Clipper/
-## triangulation cost, the same split `_draw_face_fill` already makes between cached points and a
-## per-call Color.
-func _outline_signature(f: FaceData, group: Array = []) -> PackedFloat32Array:
-	var sig := _face_signature(f)
-	sig.append(f.outline_width)
-	sig.append(float(f.outline_align))
-	sig.append(float(f.outline_join))
-	if not group.is_empty():
-		sig.append(-1.0)
-		for gid in group:
-			var gf := _doc.faces.get_face(int(gid))
-			sig.append(float(gid))
-			if gf != null:
-				sig.append_array(_face_signature(gf))
-	return sig
-
-
-## Drops cache entries for faces the document no longer has -- the `_outline_poly_cache` twin of
-## `_prune_face_poly_cache`, same cheap-skip-while-counts-agree contract.
-func _prune_outline_poly_cache() -> void:
-	if _outline_poly_cache.size() <= _doc.faces.size():
-		return
-	for fid: int in _outline_poly_cache.keys():
-		if not _doc.faces.has(fid):
-			_outline_poly_cache.erase(fid)
 
 
 ## Fill draw for `l`'s own painted outline -- `_draw_face_outline`'s Line twin. A Line has no separate
@@ -4038,7 +3837,7 @@ func _prune_outline_poly_cache() -> void:
 ## FaceOutline.resolve_open AtlasBoundarySampler bakes a Line's band with, so preview and bake can
 ## never disagree. See .claude/docs/LINES.md.
 func _draw_line_outline(l: LineData, lid: int, dim: float) -> void:
-	var entry := _line_entry(l, lid)
+	var entry := _polys.line_entry(l, lid)
 	var idx_list: Array = entry["idx"]
 	if idx_list.is_empty():
 		return
@@ -4048,63 +3847,8 @@ func _draw_line_outline(l: LineData, lid: int, dim: float) -> void:
 		_draw_indexed_polygon(idx_list[i], world_list[i], c)
 
 
-## `l`'s cached drawable outline band(s) -- `_outline_entry`'s Line twin, the identical invalidation
-## (rebuild only on a real geometry/width/join/cap change).
-func _line_entry(l: LineData, lid: int) -> Dictionary:
-	var sig := _line_signature(l)
-	var entry: Dictionary = _line_poly_cache.get(lid, {})
-	if entry.is_empty() or entry["sig"] != sig:
-		entry = _build_line_entry(l, sig)
-		_line_poly_cache[lid] = entry
-	return entry
 
 
-## Resolves `l`'s chain to real outline geometry (FaceOutline.resolve_open) and bridges each band's
-## own holes -- `_build_outline_entry`'s Line twin, the identical keyhole/planarize-fallback recipe.
-func _build_line_entry(l: LineData, sig: PackedFloat32Array) -> Dictionary:
-	var pts := _line_world_points(l)
-	var res := FaceOutline.resolve_open(pts, l.outline_width, l.outline_join, l.outline_cap)
-	var outers: Array = res["outers"]
-	var hole_lists: Array = res["holes"]
-	var world: Array = []
-	var idx: Array = []
-	for i in outers.size():
-		var bridged: PackedVector2Array = SvgFlatten.bridged_polygon(outers[i], hole_lists[i])
-		var tri := Geometry2D.triangulate_polygon(bridged) if bridged.size() >= 3 else PackedInt32Array()
-		if tri.is_empty() and bridged.size() >= 3:
-			for piece in SvgFlatten.planarize(bridged):
-				world.append(piece)
-				idx.append(Geometry2D.triangulate_polygon(piece) if piece.size() >= 3 else PackedInt32Array())
-		else:
-			world.append(bridged)
-			idx.append(tri)
-	return {"sig": sig, "world": world, "idx": idx}
-
-
-## Exact fingerprint of everything `_build_line_entry` reads for `l`: the quantized zoom, the shared
-## open-path geometry fingerprint (`FaceSignature.write_line` -- the same fields `_face_signature`
-## gathers, walked without wraparound) plus the three fields that change the resolved BAND SHAPE.
-## `outline_color` is deliberately excluded -- applied at draw time, same reasoning `_outline_signature`
-## documents.
-func _line_signature(l: LineData) -> PackedFloat32Array:
-	var curved := _doc.curved_faces
-	var sig := PackedFloat32Array()
-	sig.resize(1 + FaceSignature.path_slots(l.chain.size()))
-	sig[0] = _quantized_unit() if curved else 0.0
-	sig.resize(FaceSignature.write_line(_doc, l, curved, sig, 1))
-	sig.append(l.outline_width)
-	sig.append(float(l.outline_join))
-	sig.append(float(l.outline_cap))
-	return sig
-
-
-## Drops cache entries for lines the document no longer has -- `_prune_outline_poly_cache`'s Line twin.
-func _prune_line_poly_cache() -> void:
-	if _line_poly_cache.size() <= _doc.lines.count():
-		return
-	for lid: int in _line_poly_cache.keys():
-		if not _doc.lines.has(lid):
-			_line_poly_cache.erase(lid)
 
 
 ## The art pass for an SVG-model document, the counterpart of `_draw_faces_and_edges`. Walks the
@@ -4401,7 +4145,7 @@ func _svg_signature(node: SvgNode, xf: Transform2D, clip: Array[PackedVector2Arr
 
 
 ## Drops `_svg_poly_cache` entries for nodes `tree` no longer has -- the SVG twin of
-## `_prune_face_poly_cache`, and skipped entirely while the counts still agree.
+## `CanvasPolyCache.prune_faces`, and skipped entirely while the counts still agree.
 func _prune_svg_cache(tree: SvgTree) -> void:
 	if tree == null or _svg_poly_cache.size() <= tree.size():
 		return
@@ -4410,48 +4154,9 @@ func _prune_svg_cache(tree: SvgTree) -> void:
 			_svg_poly_cache.erase(id)
 
 
-## Drops cache entries for faces the document no longer has. Cheap to skip entirely while the
-## counts still agree, which is every frame that isn't right after a delete/undo.
-func _prune_face_poly_cache() -> void:
-	if _bake_poly_cache.size() > _doc.faces.size():
-		for fid: int in _bake_poly_cache.keys():
-			if not _doc.faces.has(fid):
-				_bake_poly_cache.erase(fid)
-	if _face_poly_cache.size() <= _doc.faces.size():
-		return
-	for fid: int in _face_poly_cache.keys():
-		if not _doc.faces.has(fid):
-			_face_poly_cache.erase(fid)
 
 
-## Exact (not hashed — no collision risk) fingerprint of everything `_face_world_points` reads for
-## `f`: the shared geometry fingerprint (`FaceSignature`, also the Layers grid thumbnails' key) plus
-## the quantized zoom the sample counts come from. Cheap enough to recompute every frame for every
-## face — one pass over the loop with no bezier evaluation and no per-point array building, which is
-## exactly the work it lets us skip on a hit.
-func _face_signature(f: FaceData) -> PackedFloat32Array:
-	var curved := _doc.curved_faces
-	var sig := PackedFloat32Array()
-	sig.resize(1 + FaceSignature.slots(f))
-	sig[0] = _quantized_unit() if curved else 0.0
-	sig.resize(FaceSignature.write(_doc, f, curved, sig, 1))
-	return sig
 
-
-## World-space (grid cells) twin of `_face_points` — the form the cache stores, since it survives
-## pan and (up to a `_quantized_unit` step) zoom untouched.
-func _face_world_points(f: FaceData, unit: float = -1.0) -> PackedVector2Array:
-	return ViewCurveSampler.ring_points(_doc, f.loop, _sample_unit_for(unit))
-
-
-## `_face_world_points` for every hole ring of `f` (HOLES.md), in `f.holes` order -- empty for a hole-free face.
-func _hole_world_points(f: FaceData, unit: float = -1.0) -> Array[PackedVector2Array]:
-	return ViewCurveSampler.hole_points(_doc, f, _sample_unit_for(unit))
-
-
-## `_face_world_points`'s open-chain twin, for a Line (.claude/docs/LINES.md).
-func _line_world_points(l: LineData) -> PackedVector2Array:
-	return ViewCurveSampler.line_points(_doc, l, _sample_unit_for(-1.0))
 
 
 ## Applies the current pan/zoom to a world-space polyline in one pass.
@@ -4464,17 +4169,6 @@ func _project_world(world: PackedVector2Array) -> PackedVector2Array:
 	return out
 
 
-## World/grid-cell-space points approximating edge `e`'s path — see `ViewCurveSampler.edge_points`.
-func _edge_world_points(e: EdgeData, unit: float = -1.0) -> PackedVector2Array:
-	return ViewCurveSampler.edge_points(_doc, e, unit if unit > 0.0 else _quantized_unit())
-
-
-## The unit a face / hole / Line ring is sampled at: `unit` when given, else the sticky quantized one -- only
-## a curved-faces document samples at all, so a straight one never initialises the sticky unit from here.
-func _sample_unit_for(unit: float) -> float:
-	if unit > 0.0:
-		return unit
-	return _quantized_unit() if _doc.curved_faces else 0.0
 
 
 ## The screen px per grid cell curve sample counts are computed for -- a power of two at or above the
@@ -4497,4 +4191,4 @@ func _pow2_unit() -> float:
 
 ## Screen-space polyline approximating curved edge `e` — see `_edge_world_points`.
 func _curve_screen_points(e: EdgeData) -> PackedVector2Array:
-	return _project_world(_edge_world_points(e))
+	return _project_world(_polys.edge_world_points(e))

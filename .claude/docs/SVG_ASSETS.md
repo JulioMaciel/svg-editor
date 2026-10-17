@@ -220,7 +220,7 @@ holes would tile as a solid blob against a holed original.
 ## Canvas — `_draw_svg_tree`
 
 The counterpart of `_draw_faces_and_edges`, branched in `_draw()`. `_svg_poly_cache` mirrors
-`_face_poly_cache` exactly, including its two-level invalidation: an exact (unhashed) signature over
+`CanvasPolyCache.faces` exactly, including its two-level invalidation: an exact (unhashed) signature over
 everything the tessellation reads — composed transform, every anchor and handle, the paint that gets
 resolved into the cache, the quantized zoom — then a separate view key. Editing one node rebuilds
 one entry; a wheel notch re-projects and rebuilds nothing. **Both standing decisions about the draw

@@ -1275,7 +1275,7 @@ func test_curved_faces_on_reverses_sample_when_edge_runs_opposite_to_loop() -> v
 ## `SvgFlatten.planarize` already existed and was already wired into the SVG kind's own node
 ## rendering for the identical failure (see the SVG-side
 ## `test_a_self_crossing_fill_splits_into_pieces_that_all_triangulate`) but the grid kind's own
-## `_face_points`/`_face_poly_cache` never got the same fallback -- this pins that it now does.
+## `_face_points`/`CanvasPolyCache.faces` never got the same fallback -- this pins that it now does.
 func test_a_self_crossing_grid_face_fill_falls_back_to_planarized_pieces_that_all_triangulate() -> void:
 	var c := CanvasView.new()
 	_mount(c)
@@ -1290,7 +1290,7 @@ func test_a_self_crossing_grid_face_fill_falls_back_to_planarized_pieces_that_al
 	var fid := doc.faces.add(PackedInt32Array([v1, v2, v3, v4]), layer, Color.RED)
 	var pts := c.view_face_points(doc.faces.get_face(fid), fid)
 	assert_not_empty(pts)
-	var idx: PackedInt32Array = c._face_poly_cache[fid]["idx"]
+	var idx: PackedInt32Array = c._polys.faces[fid]["idx"]
 	assert_not_empty(idx)  # used to be empty -- the whole fill silently drew nothing
 
 
@@ -1415,10 +1415,10 @@ func test_face_polygon_cache_drops_entries_for_deleted_faces() -> void:
 	var doc: AssetDocument = made[1]
 	var fid: int = made[2]
 	c.view_face_points(doc.faces.get_face(fid), fid)
-	assert_true(c._face_poly_cache.has(fid))
+	assert_true(c._polys.faces.has(fid))
 	doc.faces.remove(fid)
-	c._prune_face_poly_cache()
-	assert_false(c._face_poly_cache.has(fid))
+	c._polys.prune_faces()
+	assert_false(c._polys.faces.has(fid))
 
 
 func test_face_polygon_cache_clears_on_document_switch() -> void:
@@ -1426,12 +1426,12 @@ func test_face_polygon_cache_clears_on_document_switch() -> void:
 	var c: CanvasView = made[0]
 	var doc: AssetDocument = made[1]
 	c.view_face_points(doc.faces.get_face(made[2]), made[2])
-	assert_not_empty(c._face_poly_cache)
+	assert_not_empty(c._polys.faces)
 	c.set_document(AssetDocument.new())  # face ids restart at 1 -- a stale entry would draw the wrong shape
-	assert_empty(c._face_poly_cache)
+	assert_empty(c._polys.faces)
 
 
-## --- outline draw cache (`_outline_poly_cache`, see .claude/docs/SHAPE_OUTLINES.md) -----------------------
+## --- outline draw cache (`CanvasPolyCache.outlines`, see .claude/docs/SHAPE_OUTLINES.md) -----------------------
 
 func _outlined_face() -> Array:
 	var c := CanvasView.new()
@@ -1461,7 +1461,7 @@ func test_unoutlined_face_yields_no_bands() -> void:
 	assert_empty(c.view_outline_points(doc.faces.get_face(fid), fid))
 
 
-## The design point `_outline_signature` documents: outline_color is deliberately excluded from the
+## The design point `CanvasPolyCache.outline_signature` documents: outline_color is deliberately excluded from the
 ## cache key, so a colour-only edit must not perturb the cached signature (and therefore triggers
 ## no rebuild) -- proven directly against the real cache, not just "the drawn result looks right".
 func test_outline_cache_signature_unaffected_by_color_change() -> void:
@@ -1471,10 +1471,10 @@ func test_outline_cache_signature_unaffected_by_color_change() -> void:
 	var fid: int = made[2]
 	var f := doc.faces.get_face(fid)
 	c.view_outline_points(f, fid)
-	var sig1: PackedFloat32Array = c._outline_poly_cache[fid]["sig"]
+	var sig1: PackedFloat32Array = c._polys.outlines[fid]["sig"]
 	doc.faces.set_outline_color(fid, Color.GREEN)
 	c.view_outline_points(f, fid)
-	var sig2: PackedFloat32Array = c._outline_poly_cache[fid]["sig"]
+	var sig2: PackedFloat32Array = c._polys.outlines[fid]["sig"]
 	assert_eq(sig1, sig2)
 
 
@@ -1488,15 +1488,15 @@ func test_outline_cache_rebuilds_on_width_change() -> void:
 	var f := doc.faces.get_face(fid)
 	var before := c.view_outline_points(f, fid)
 	doc.faces.set_outline_width(fid, 3.0)
-	var sig_before: PackedFloat32Array = c._outline_poly_cache[fid]["sig"]
+	var sig_before: PackedFloat32Array = c._polys.outlines[fid]["sig"]
 	var after := c.view_outline_points(f, fid)
-	assert_ne(c._outline_poly_cache[fid]["sig"], sig_before)
+	assert_ne(c._polys.outlines[fid]["sig"], sig_before)
 	assert_ne(after, before)
 
 
-## An outline's width/align/join must never invalidate the FILL's own `_face_poly_cache` -- that cache
-## traces the face's plain loop, unaffected by anything outline-related (see `_outline_signature`'s
-## own doc comment: it starts FROM `_face_signature`, never the reverse).
+## An outline's width/align/join must never invalidate the FILL's own `CanvasPolyCache.faces` -- that cache
+## traces the face's plain loop, unaffected by anything outline-related (see `CanvasPolyCache.outline_signature`'s
+## own doc comment: it starts FROM `CanvasPolyCache.face_signature`, never the reverse).
 func test_face_poly_cache_unaffected_by_outline_width_change() -> void:
 	var made: Array = _outlined_face()
 	var c: CanvasView = made[0]
@@ -1515,10 +1515,10 @@ func test_outline_poly_cache_drops_entries_for_deleted_faces() -> void:
 	var doc: AssetDocument = made[1]
 	var fid: int = made[2]
 	c.view_outline_points(doc.faces.get_face(fid), fid)
-	assert_true(c._outline_poly_cache.has(fid))
+	assert_true(c._polys.outlines.has(fid))
 	doc.faces.remove(fid)
-	c._prune_outline_poly_cache()
-	assert_false(c._outline_poly_cache.has(fid))
+	c._polys.prune_outlines()
+	assert_false(c._polys.outlines.has(fid))
 
 
 func test_outline_poly_cache_clears_on_document_switch() -> void:
@@ -1527,9 +1527,9 @@ func test_outline_poly_cache_clears_on_document_switch() -> void:
 	var doc: AssetDocument = made[1]
 	var fid: int = made[2]
 	c.view_outline_points(doc.faces.get_face(fid), fid)
-	assert_not_empty(c._outline_poly_cache)
+	assert_not_empty(c._polys.outlines)
 	c.set_document(AssetDocument.new())
-	assert_empty(c._outline_poly_cache)
+	assert_empty(c._polys.outlines)
 
 
 ## --- edge_highlight_color (the CUBIC-vs-QUAD selection color split) ------------------------------
@@ -1960,10 +1960,10 @@ func test_line_cache_signature_unaffected_by_color_change() -> void:
 	var lid: int = made[2]
 	var l := doc.lines.get_line(lid)
 	c.view_line_points(l, lid)
-	var sig1: PackedFloat32Array = c._line_poly_cache[lid]["sig"]
+	var sig1: PackedFloat32Array = c._polys.lines[lid]["sig"]
 	doc.lines.set_outline_color(lid, Color.GREEN)
 	c.view_line_points(l, lid)
-	var sig2: PackedFloat32Array = c._line_poly_cache[lid]["sig"]
+	var sig2: PackedFloat32Array = c._polys.lines[lid]["sig"]
 	assert_eq(sig1, sig2)
 
 
@@ -1975,9 +1975,9 @@ func test_line_cache_rebuilds_on_width_change() -> void:
 	var l := doc.lines.get_line(lid)
 	var before := c.view_line_points(l, lid)
 	doc.lines.set_outline_width(lid, 3.0)
-	var sig_before: PackedFloat32Array = c._line_poly_cache[lid]["sig"]
+	var sig_before: PackedFloat32Array = c._polys.lines[lid]["sig"]
 	var after := c.view_line_points(l, lid)
-	assert_ne(c._line_poly_cache[lid]["sig"], sig_before)
+	assert_ne(c._polys.lines[lid]["sig"], sig_before)
 	assert_ne(after, before)
 
 
@@ -1987,10 +1987,10 @@ func test_line_poly_cache_drops_entries_for_deleted_lines() -> void:
 	var doc: AssetDocument = made[1]
 	var lid: int = made[2]
 	c.view_line_points(doc.lines.get_line(lid), lid)
-	assert_true(c._line_poly_cache.has(lid))
+	assert_true(c._polys.lines.has(lid))
 	doc.lines.remove(lid)
-	c._prune_line_poly_cache()
-	assert_false(c._line_poly_cache.has(lid))
+	c._polys.prune_lines()
+	assert_false(c._polys.lines.has(lid))
 
 
 func test_line_poly_cache_clears_on_document_switch() -> void:
@@ -1999,9 +1999,9 @@ func test_line_poly_cache_clears_on_document_switch() -> void:
 	var doc: AssetDocument = made[1]
 	var lid: int = made[2]
 	c.view_line_points(doc.lines.get_line(lid), lid)
-	assert_not_empty(c._line_poly_cache)
+	assert_not_empty(c._polys.lines)
 	c.set_document(AssetDocument.new())
-	assert_empty(c._line_poly_cache)
+	assert_empty(c._polys.lines)
 
 
 func test_line_skeleton_points_trace_the_chain_not_the_band() -> void:
@@ -2340,10 +2340,10 @@ func test_the_bake_polygon_ignores_the_zoom_sample_unit() -> void:
 	var fid: int = made[2]
 	var f := doc.faces.get_face(fid)
 	var drawn_near := c.view_face_points(f, fid).size()
-	var bake_near := c._bake_polygon(f, fid)
+	var bake_near := c._polys.bake_polygon(f, fid)
 	c.set_zoom(8.0)
 	assert_ne(c.view_face_points(f, fid).size(), drawn_near, "the drawn polygon did resample")
-	assert_eq(c._bake_polygon(f, fid), bake_near)
+	assert_eq(c._polys.bake_polygon(f, fid), bake_near)
 
 
 ## A fully selected shape's highlight is its outline plus ONE joined edge chain, not a path per edge,
@@ -2464,10 +2464,10 @@ func test_a_document_change_distrusts_every_cached_polygon() -> void:
 	c.set_document(doc)
 	var fid := TopologyOps.add_default_shape(doc, Vector2i(4, 4), 2, doc.layers.order()[0], Color.RED)
 	var f := doc.faces.get_face(fid)
-	var before: PackedVector2Array = c._face_entry(f, fid)["world"]
+	var before: PackedVector2Array = c._polys.face_entry(f, fid, c._art_serial)["world"]
 	doc.vertices.set_pos(int(f.loop[0]), Vector2(-5, -5))
 	doc.emit_changed()
-	var after: PackedVector2Array = c._face_entry_trusted(f, fid)["world"]
+	var after: PackedVector2Array = c._polys.face_entry_trusted(f, fid, c._art_serial)["world"]
 	assert_ne(after, before)
 
 
@@ -2703,14 +2703,14 @@ func test_a_holed_face_entry_is_triangulated_net_of_its_hole_with_both_rings() -
 	_mount(c)
 	c.set_document(doc)
 	var f := doc.faces.get_face(int(d["face"]))
-	var entry := c._face_entry(f, int(d["face"]))
+	var entry := c._polys.face_entry(f, int(d["face"]), c._art_serial)
 	var world: PackedVector2Array = entry["world"]
 	var idx: PackedInt32Array = entry["idx"]
 	var area := 0.0
 	for k in range(0, idx.size(), 3):
 		area += absf((world[idx[k + 1]] - world[idx[k]]).cross(world[idx[k + 2]] - world[idx[k]])) * 0.5
 	assert_lt(absf(area - 84.0), 1e-3)
-	assert_size(c._entry_outline_rings(entry), 2)
+	assert_size(CanvasPolyCache.entry_outline_rings(entry), 2)
 
 
 # --- Focus Bench channels (FOCUS_BENCH.md) -------------------------------------------------------------------

@@ -158,8 +158,8 @@ if f.has_outline():
 
 Outline-over-fill is Figma's default and matches `SvgFlatten.node_geometry`'s own append order.
 
-**A separate cache, `_outline_poly_cache`** — deliberately not a slot in `_face_poly_cache`, because
-`_face_points`/`_face_poly_cache` is traced by hover,
+**A separate cache, `CanvasPolyCache.outlines`** — deliberately not a slot in `CanvasPolyCache.faces`, because
+`_face_points`/`CanvasPolyCache.faces` is traced by hover,
 the selection outline, and boundary-edge drawing, all of which must keep tracing the face's own plain
 loop; and an outline entry has a fundamentally different shape (N bands, each with its own points/index
 array) that doesn't fit the `{sig, world, idx, screen, view}` single-polygon record. Each `world[i]` is
@@ -168,10 +168,10 @@ holes analytically instead, see below) and never reaches the export. `_build_out
 to `SvgFlatten.planarize` for a band whose bridged polygon fails to triangulate (self-crossing), the
 same one-shot recovery `_build_svg_entry` already uses for an SVG node.
 
-**`_outline_signature(f)` = `_face_signature(f)` plus exactly three floats**: `outline_width`,
+**`CanvasPolyCache.outline_signature(f)` = `CanvasPolyCache.face_signature(f)` plus exactly three floats**: `outline_width`,
 `float(outline_align)`, `float(outline_join)`. **`outline_color` is deliberately excluded** — it's applied
 at submit time in `_draw_face_outline`, not baked into the cached geometry, so a live colour-picker drag
-re-uses the cached bands at zero Clipper/triangulation cost. `_face_signature` itself is never touched
+re-uses the cached bands at zero Clipper/triangulation cost. `CanvasPolyCache.face_signature` itself is never touched
 — adding outline fields there would re-triangulate the FILL on every tick of a width drag, for nothing.
 
 A holed face's outline resolves from its rings as a region (`RegionBool.make(_face_world_points(f),
@@ -185,7 +185,7 @@ fill-only *because* a boundary edge can be shared between two adjacent faces; an
 shared, so it sits on the fill side of that line. An outline needs no preview-alpha cascade either, since it is
 never a separate face.
 
-Housekeeping mirrors `_face_poly_cache` exactly: `_prune_outline_poly_cache()`
+Housekeeping mirrors `CanvasPolyCache.faces` exactly: `CanvasPolyCache.prune_outlines()`
 alongside the other two prunes, `.clear()` alongside the other two on document switch, and a
 `view_outline_points(f, fid)` test seam going through the real cache.
 
@@ -386,8 +386,8 @@ several), each with its own holes. Three consequences that are easy to break: a 
 so its inner ring MUST travel as `PolygonSdf`'s per-shape `holes` entry or the bake fills the shape
 solid with outline colour — and `AtlasBoundarySampler`'s `any_holes` flag must be set from an outline
 too, or the whole `holes` list is collapsed away at return; the canvas caches resolved bands in a
-THIRD cache (`_outline_poly_cache`, keyed by `_face_signature` plus width/align/join but deliberately
-NOT colour, so a colour drag re-uses the geometry) rather than in `_face_poly_cache`, whose points the
+THIRD cache (`CanvasPolyCache.outlines`, keyed by `CanvasPolyCache.face_signature` plus width/align/join but deliberately
+NOT colour, so a colour drag re-uses the geometry) rather than in `CanvasPolyCache.faces`, whose points the
 selection outline and hover highlight still trace; and an OUTSIDE or CENTER outline reaches past every
 vertex, so `ExportBounds._padding_cells` now adds the document's widest outward reach on top of
 `SLACK_CELLS` — the header comment claiming no padding was needed was rewritten. The toolbar button
@@ -406,6 +406,6 @@ LAYERS_PANEL.md "Grid view"): each group's band is `FaceOutline.resolve_many` ov
 member's ring (their union, fused by `FUSE_EPS` so a float-noise seam still closes, then Minkowski
 INSIDE/CENTER/OUTSIDE per region), drawn/baked ONCE at the group's ANCHOR — its frontmost member, so
 the band paints over every member's fill — and the other members draw no outline. `CanvasView`
-(cached in the anchor's `_outline_poly_cache` slot, keyed by every member's signature; a culled anchor
+(cached in the anchor's `CanvasPolyCache.outlines` slot, keyed by every member's signature; a culled anchor
 still draws it), `AtlasBoundarySampler` and FitCanvas's ghost all read the same plan. A member with a
 different outline outlines itself. Full detail in `.claude/docs/SHAPE_OUTLINES.md`.

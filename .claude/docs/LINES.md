@@ -96,20 +96,20 @@ merges them into the frame (2026-09-26). Drives `ExportBounds`' own line-reach p
 
 ## Canvas draw — `ui/canvas_view.gd`
 
-**A fourth cache, `_line_poly_cache`**, `_outline_poly_cache`'s shape verbatim (keyed by LINE id, a
+**A fourth cache, `CanvasPolyCache.lines`**, `CanvasPolyCache.outlines`'s shape verbatim (keyed by LINE id, a
 separate id space from face id, so it cannot share that cache): `{sig, world, idx, screen, view}`
 with `world`/`idx`/`screen` arrays of bands. `_line_signature(l)` gathers chain vertex positions plus
-each chain edge's curve data (`FaceSignature.write_line` -- the one path fingerprint `_face_signature`
+each chain edge's curve data (`FaceSignature.write_line` -- the one path fingerprint `CanvasPolyCache.face_signature`
 also uses, walked without wraparound)
 plus `outline_width`/`join`/`cap` — **`outline_color` deliberately excluded**, applied at submit time,
-so a colour-only drag re-uses cached bands at zero Clipper cost, `_outline_signature`'s own rule.
+so a colour-only drag re-uses cached bands at zero Clipper cost, `CanvasPolyCache.outline_signature`'s own rule.
 
-**No separate "plain points" cache** the way a face's fill has (`_face_poly_cache`). A face's plain
+**No separate "plain points" cache** the way a face's fill has (`CanvasPolyCache.faces`). A face's plain
 loop is traced by hover/selection/boundary-edge drawing for EVERY visible face every frame regardless
 of selection state, which is why it's cached. A Line's hover/selection outline traces its CHAIN
 skeleton (not its band — the same "loop, not outline" rule a face's own outline follows), but only
 for the currently hovered/selected line(s) — a small, bounded set, not every visible line every
-frame — so `_line_world_points(l)`/`ViewCurveSampler.line_points` (the `_face_world_points`/
+frame — so `CanvasPolyCache.line_world_points(l)`/`ViewCurveSampler.line_points` (the `CanvasPolyCache.face_world_points`/
 `ViewCurveSampler.ring_points` open-chain twins) are computed fresh each time with no measurable cost.
 
 **Draw order: every Line of a layer draws ABOVE every face of that layer.** `FaceStore._order` and
