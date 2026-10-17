@@ -74,7 +74,7 @@ func close() -> void:
 	if panel == null:
 		return
 	if panel.visible:
-		_ctx.canvas.clear_shape_ghost()
+		_ctx.canvas.ghosts.clear()
 		_ctx.canvas.set_selection_outline_hidden(false)
 	panel.visible = false
 	_toolbar.set_simplify_pressed(false)
@@ -112,7 +112,7 @@ func refresh_preview() -> void:
 	var anchor_total := ShapeSimplify.eligible_anchor_total(_ctx.doc, picked)
 	if anchor_total > live_budget:
 		plan = {}
-		_ctx.canvas.clear_shape_ghost()
+		_ctx.canvas.ghosts.clear()
 		panel.set_preview_skipped(anchor_total)
 		return
 	plan = ShapeSimplify.plan(_ctx.doc, picked, panel.strength(), _cache)
@@ -125,9 +125,9 @@ func refresh_preview() -> void:
 func _arm_ghost() -> void:
 	var rings: Array[PackedVector2Array] = plan.get("rings", [] as Array[PackedVector2Array])
 	if rings.is_empty():
-		_ctx.canvas.clear_shape_ghost()
+		_ctx.canvas.ghosts.clear()
 		return
-	_ctx.canvas.set_shape_ghost_in_place(rings, plan["colors"], plan["indices"],
+	_ctx.canvas.ghosts.set_in_place(rings, plan["colors"], plan["indices"],
 		plan["ring_fids"], plan["hidden"], plan["outlines"],
 		plan["dots_smooth"], plan["dots_corner"])
 

@@ -2022,13 +2022,13 @@ func test_shape_ghost_arms_and_records_hidden_fids() -> void:
 	var c := CanvasView.new()
 	_mount(c)
 	c.set_document(AssetDocument.new())
-	assert_false(c.has_shape_ghost())
+	assert_false(c.ghosts.is_armed())
 	var ring: PackedVector2Array = [Vector2(0, 0), Vector2(1, 0), Vector2(1, 1), Vector2(0, 1)]
-	c.set_shape_ghost([ring], PackedColorArray([Color.RED]), PackedInt32Array([5, 6]))
-	assert_true(c.has_shape_ghost())
-	assert_true(c._ghost_hidden.has(5))
-	assert_true(c._ghost_hidden.has(6))
-	assert_false(c._ghost_hidden.has(7))
+	c.ghosts.set_shape([ring], PackedColorArray([Color.RED]), PackedInt32Array([5, 6]))
+	assert_true(c.ghosts.is_armed())
+	assert_true(c.ghosts.hidden.has(5))
+	assert_true(c.ghosts.hidden.has(6))
+	assert_false(c.ghosts.hidden.has(7))
 
 
 func test_clear_shape_ghost_resets_state() -> void:
@@ -2036,18 +2036,18 @@ func test_clear_shape_ghost_resets_state() -> void:
 	_mount(c)
 	c.set_document(AssetDocument.new())
 	var ring: PackedVector2Array = [Vector2(0, 0), Vector2(1, 0), Vector2(1, 1), Vector2(0, 1)]
-	c.set_shape_ghost([ring], PackedColorArray([Color.RED]), PackedInt32Array([5]))
-	c.clear_shape_ghost()
-	assert_false(c.has_shape_ghost())
-	assert_false(c._ghost_hidden.has(5))
+	c.ghosts.set_shape([ring], PackedColorArray([Color.RED]), PackedInt32Array([5]))
+	c.ghosts.clear()
+	assert_false(c.ghosts.is_armed())
+	assert_false(c.ghosts.hidden.has(5))
 
 
 func test_clear_shape_ghost_is_a_no_op_when_unarmed() -> void:
 	var c := CanvasView.new()
 	_mount(c)
 	c.set_document(AssetDocument.new())
-	c.clear_shape_ghost()  # must not throw
-	assert_false(c.has_shape_ghost())
+	c.ghosts.clear()  # must not throw
+	assert_false(c.ghosts.is_armed())
 
 
 func test_document_switch_clears_the_shape_ghost() -> void:
@@ -2055,11 +2055,11 @@ func test_document_switch_clears_the_shape_ghost() -> void:
 	_mount(c)
 	c.set_document(AssetDocument.new())
 	var ring: PackedVector2Array = [Vector2(0, 0), Vector2(1, 0), Vector2(1, 1), Vector2(0, 1)]
-	c.set_shape_ghost([ring], PackedColorArray([Color.RED]), PackedInt32Array([5]))
-	assert_true(c.has_shape_ghost())
+	c.ghosts.set_shape([ring], PackedColorArray([Color.RED]), PackedInt32Array([5]))
+	assert_true(c.ghosts.is_armed())
 	c.set_document(AssetDocument.new())  # face ids restart at 1 -- a stale preview would be wrong
-	assert_false(c.has_shape_ghost())
-	assert_false(c._ghost_hidden.has(5))
+	assert_false(c.ghosts.is_armed())
+	assert_false(c.ghosts.hidden.has(5))
 
 
 # --- the Layer Outline preview (.claude/docs/LAYER_OUTLINES.md "The settings panel") ------------
@@ -2079,14 +2079,14 @@ func test_a_layer_outline_ghost_draws_at_the_back_of_its_layer_and_hides_the_cur
 	_mount(c)
 	c.set_document(AssetDocument.new())
 	var a := _outline_ghost_args()
-	c.set_layer_outline_ghost(3, a["rings"], a["colors"], a["indices"], PackedInt32Array([7, 8]))
-	assert_true(c.has_shape_ghost())
-	assert_eq(c._ghost_layer_back.get(3), PackedInt32Array([0, 1]))  # back to front, as given
-	assert_false(c._ghost_layer_back.has(4))  # only that layer
-	assert_true(c._ghost_hidden.has(7))
-	assert_true(c._ghost_hidden.has(8))
-	assert_true(c._ghost_in_place)
-	assert_false(c._ghost_exclusive)
+	c.ghosts.set_layer_outline(3, a["rings"], a["colors"], a["indices"], PackedInt32Array([7, 8]))
+	assert_true(c.ghosts.is_armed())
+	assert_eq(c.ghosts.layer_back.get(3), PackedInt32Array([0, 1]))  # back to front, as given
+	assert_false(c.ghosts.layer_back.has(4))  # only that layer
+	assert_true(c.ghosts.hidden.has(7))
+	assert_true(c.ghosts.hidden.has(8))
+	assert_true(c.ghosts.in_place)
+	assert_false(c.ghosts.exclusive)
 
 
 func test_arming_the_layer_outline_ghost_again_replaces_the_layer_and_the_hidden_set() -> void:
@@ -2094,12 +2094,12 @@ func test_arming_the_layer_outline_ghost_again_replaces_the_layer_and_the_hidden
 	_mount(c)
 	c.set_document(AssetDocument.new())
 	var a := _outline_ghost_args()
-	c.set_layer_outline_ghost(3, a["rings"], a["colors"], a["indices"], PackedInt32Array([7]))
-	c.set_layer_outline_ghost(5, a["rings"], a["colors"], a["indices"], PackedInt32Array([9]))
-	assert_false(c._ghost_layer_back.has(3))
-	assert_true(c._ghost_layer_back.has(5))
-	assert_false(c._ghost_hidden.has(7))
-	assert_true(c._ghost_hidden.has(9))
+	c.ghosts.set_layer_outline(3, a["rings"], a["colors"], a["indices"], PackedInt32Array([7]))
+	c.ghosts.set_layer_outline(5, a["rings"], a["colors"], a["indices"], PackedInt32Array([9]))
+	assert_false(c.ghosts.layer_back.has(3))
+	assert_true(c.ghosts.layer_back.has(5))
+	assert_false(c.ghosts.hidden.has(7))
+	assert_true(c.ghosts.hidden.has(9))
 
 
 func test_every_other_ghost_setter_and_a_clear_end_the_layer_outline_ghost() -> void:
@@ -2107,20 +2107,20 @@ func test_every_other_ghost_setter_and_a_clear_end_the_layer_outline_ghost() -> 
 	_mount(c)
 	c.set_document(AssetDocument.new())
 	var a := _outline_ghost_args()
-	c.set_layer_outline_ghost(3, a["rings"], a["colors"], a["indices"], PackedInt32Array())
-	c.set_shape_ghost(a["rings"], a["colors"], PackedInt32Array())
-	assert_true(c._ghost_layer_back.is_empty())
-	c.set_layer_outline_ghost(3, a["rings"], a["colors"], a["indices"], PackedInt32Array())
-	c.set_shape_ghost_in_place(a["rings"], a["colors"], a["indices"], PackedInt32Array(), PackedInt32Array(),
+	c.ghosts.set_layer_outline(3, a["rings"], a["colors"], a["indices"], PackedInt32Array())
+	c.ghosts.set_shape(a["rings"], a["colors"], PackedInt32Array())
+	assert_true(c.ghosts.layer_back.is_empty())
+	c.ghosts.set_layer_outline(3, a["rings"], a["colors"], a["indices"], PackedInt32Array())
+	c.ghosts.set_in_place(a["rings"], a["colors"], a["indices"], PackedInt32Array(), PackedInt32Array(),
 		[] as Array[PackedVector2Array], PackedVector2Array(), PackedVector2Array())
-	assert_true(c._ghost_layer_back.is_empty())
-	c.set_layer_outline_ghost(3, a["rings"], a["colors"], a["indices"], PackedInt32Array())
-	c.set_asset_ghost(a["rings"], a["colors"], a["indices"], Rect2i(-1, -1, 6, 6))
-	assert_true(c._ghost_layer_back.is_empty())
-	c.set_layer_outline_ghost(3, a["rings"], a["colors"], a["indices"], PackedInt32Array())
-	c.clear_shape_ghost()
-	assert_true(c._ghost_layer_back.is_empty())
-	assert_false(c.has_shape_ghost())
+	assert_true(c.ghosts.layer_back.is_empty())
+	c.ghosts.set_layer_outline(3, a["rings"], a["colors"], a["indices"], PackedInt32Array())
+	c.ghosts.set_asset(a["rings"], a["colors"], a["indices"], Rect2i(-1, -1, 6, 6))
+	assert_true(c.ghosts.layer_back.is_empty())
+	c.ghosts.set_layer_outline(3, a["rings"], a["colors"], a["indices"], PackedInt32Array())
+	c.ghosts.clear()
+	assert_true(c.ghosts.layer_back.is_empty())
+	assert_false(c.ghosts.is_armed())
 
 
 func test_a_document_switch_clears_the_layer_outline_ghost() -> void:
@@ -2128,11 +2128,11 @@ func test_a_document_switch_clears_the_layer_outline_ghost() -> void:
 	_mount(c)
 	c.set_document(AssetDocument.new())
 	var a := _outline_ghost_args()
-	c.set_layer_outline_ghost(3, a["rings"], a["colors"], a["indices"], PackedInt32Array([7]))
+	c.ghosts.set_layer_outline(3, a["rings"], a["colors"], a["indices"], PackedInt32Array([7]))
 	c.set_document(AssetDocument.new())  # layer and face ids restart: a stale preview would be wrong
-	assert_false(c.has_shape_ghost())
-	assert_true(c._ghost_layer_back.is_empty())
-	assert_false(c._ghost_hidden.has(7))
+	assert_false(c.ghosts.is_armed())
+	assert_true(c.ghosts.layer_back.is_empty())
+	assert_false(c.ghosts.hidden.has(7))
 
 
 # --- the whole-asset ghost (Fit Canvas, .claude/docs/FIT_CANVAS.md) --------------------------
@@ -2152,11 +2152,11 @@ func test_asset_ghost_arms_exclusively_and_records_its_frame() -> void:
 	_mount(c)
 	c.set_document(AssetDocument.new())
 	var a := _asset_ghost_args()
-	c.set_asset_ghost(a["rings"], a["colors"], a["indices"], a["frame"])
-	assert_true(c.has_shape_ghost())
-	assert_true(c._ghost_exclusive)
-	assert_eq(c._ghost_frame, Rect2i(-1, -1, 6, 6))
-	assert_size(c._ghost_indices, 1)
+	c.ghosts.set_asset(a["rings"], a["colors"], a["indices"], a["frame"])
+	assert_true(c.ghosts.is_armed())
+	assert_true(c.ghosts.exclusive)
+	assert_eq(c.ghosts.target_frame, Rect2i(-1, -1, 6, 6))
+	assert_size(c.ghosts.ring_tris, 1)
 
 
 func test_clear_shape_ghost_also_ends_an_asset_ghost() -> void:
@@ -2164,12 +2164,12 @@ func test_clear_shape_ghost_also_ends_an_asset_ghost() -> void:
 	_mount(c)
 	c.set_document(AssetDocument.new())
 	var a := _asset_ghost_args()
-	c.set_asset_ghost(a["rings"], a["colors"], a["indices"], a["frame"])
-	c.clear_shape_ghost()
-	assert_false(c.has_shape_ghost())
-	assert_false(c._ghost_exclusive)
-	assert_empty(c._ghost_indices)
-	assert_eq(c._ghost_frame, Rect2i())
+	c.ghosts.set_asset(a["rings"], a["colors"], a["indices"], a["frame"])
+	c.ghosts.clear()
+	assert_false(c.ghosts.is_armed())
+	assert_false(c.ghosts.exclusive)
+	assert_empty(c.ghosts.ring_tris)
+	assert_eq(c.ghosts.target_frame, Rect2i())
 
 
 ## One shared channel: arming a per-shape ghost must end a whole-asset one, or the original art
@@ -2179,10 +2179,10 @@ func test_arming_a_shape_ghost_ends_exclusivity() -> void:
 	_mount(c)
 	c.set_document(AssetDocument.new())
 	var a := _asset_ghost_args()
-	c.set_asset_ghost(a["rings"], a["colors"], a["indices"], a["frame"])
-	c.set_shape_ghost(a["rings"], a["colors"], PackedInt32Array([1]))
-	assert_true(c.has_shape_ghost())
-	assert_false(c._ghost_exclusive)
+	c.ghosts.set_asset(a["rings"], a["colors"], a["indices"], a["frame"])
+	c.ghosts.set_shape(a["rings"], a["colors"], PackedInt32Array([1]))
+	assert_true(c.ghosts.is_armed())
+	assert_false(c.ghosts.exclusive)
 
 
 func test_document_switch_clears_an_asset_ghost() -> void:
@@ -2190,10 +2190,10 @@ func test_document_switch_clears_an_asset_ghost() -> void:
 	_mount(c)
 	c.set_document(AssetDocument.new())
 	var a := _asset_ghost_args()
-	c.set_asset_ghost(a["rings"], a["colors"], a["indices"], a["frame"])
+	c.ghosts.set_asset(a["rings"], a["colors"], a["indices"], a["frame"])
 	c.set_document(AssetDocument.new())
-	assert_false(c.has_shape_ghost())
-	assert_false(c._ghost_exclusive)
+	assert_false(c.ghosts.is_armed())
+	assert_false(c.ghosts.exclusive)
 
 
 # --- Simplify preview: in-place ghost + hidden selection affordances ---------------------------
@@ -2227,18 +2227,18 @@ func test_in_place_shape_ghost_arms_maps_rings_by_fid_and_clears() -> void:
 	_mount(c)
 	c.set_document(AssetDocument.new())
 	var ring: PackedVector2Array = [Vector2(0, 0), Vector2(1, 0), Vector2(1, 1), Vector2(0, 1)]
-	c.set_shape_ghost_in_place([ring], PackedColorArray([Color.RED]),
+	c.ghosts.set_in_place([ring], PackedColorArray([Color.RED]),
 		[Geometry2D.triangulate_polygon(ring)] as Array[PackedInt32Array], PackedInt32Array([5]),
 		PackedInt32Array([5]), [ring] as Array[PackedVector2Array], PackedVector2Array([Vector2(0, 0)]),
 		PackedVector2Array([Vector2(1, 1)]))
-	assert_true(c.has_shape_ghost())
-	assert_true(c._ghost_in_place)
-	assert_eq(c._ghost_by_fid.get(5, -1), 0)
-	assert_true(c._ghost_hidden.has(5))
-	c.clear_shape_ghost()
-	assert_false(c.has_shape_ghost())
-	assert_false(c._ghost_in_place)
-	assert_true(c._ghost_by_fid.is_empty())
+	assert_true(c.ghosts.is_armed())
+	assert_true(c.ghosts.in_place)
+	assert_eq(c.ghosts.by_fid.get(5, -1), 0)
+	assert_true(c.ghosts.hidden.has(5))
+	c.ghosts.clear()
+	assert_false(c.ghosts.is_armed())
+	assert_false(c.ghosts.in_place)
+	assert_true(c.ghosts.by_fid.is_empty())
 
 
 ## Subtract's own ghost stays the translucent overlay: arming it must end any in-place mode.
@@ -2247,12 +2247,12 @@ func test_plain_shape_ghost_ends_in_place_mode() -> void:
 	_mount(c)
 	c.set_document(AssetDocument.new())
 	var ring: PackedVector2Array = [Vector2(0, 0), Vector2(1, 0), Vector2(1, 1), Vector2(0, 1)]
-	c.set_shape_ghost_in_place([ring], PackedColorArray([Color.RED]),
+	c.ghosts.set_in_place([ring], PackedColorArray([Color.RED]),
 		[PackedInt32Array()] as Array[PackedInt32Array], PackedInt32Array([5]), PackedInt32Array([5]),
 		[] as Array[PackedVector2Array], PackedVector2Array(), PackedVector2Array())
-	c.set_shape_ghost([ring], PackedColorArray([Color.RED]), PackedInt32Array([6]))
-	assert_false(c._ghost_in_place)
-	assert_true(c._ghost_by_fid.is_empty())
+	c.ghosts.set_shape([ring], PackedColorArray([Color.RED]), PackedInt32Array([6]))
+	assert_false(c.ghosts.in_place)
+	assert_true(c.ghosts.by_fid.is_empty())
 
 
 ## A compound group's outline goes through the same cache, keyed at the anchor: one band round the
@@ -2655,13 +2655,13 @@ func test_a_selection_ghost_is_armed_behind_its_anchor_and_hides_nothing() -> vo
 	_mount(c)
 	c.set_document(AssetDocument.new())
 	var a := _outline_ghost_args()
-	c.set_outline_selection_ghost(7, 3, a["rings"], a["colors"], a["indices"])
-	assert_true(c.has_shape_ghost())
-	assert_eq(c._ghost_behind_fid, 7)
-	assert_eq(c._ghost_behind_rings, PackedInt32Array([0, 1]), "back to front, as given")
-	assert_true(c._ghost_layer_back.is_empty(), "behind a face, not at the back of the layer")
-	assert_true(c._ghost_hidden.is_empty())
-	assert_true(c._ghost_in_place)
+	c.ghosts.set_outline_selection(7, 3, a["rings"], a["colors"], a["indices"])
+	assert_true(c.ghosts.is_armed())
+	assert_eq(c.ghosts.behind_fid, 7)
+	assert_eq(c.ghosts.behind_rings, PackedInt32Array([0, 1]), "back to front, as given")
+	assert_true(c.ghosts.layer_back.is_empty(), "behind a face, not at the back of the layer")
+	assert_true(c.ghosts.hidden.is_empty())
+	assert_true(c.ghosts.in_place)
 
 
 func test_a_selection_ghost_without_an_anchor_is_the_back_of_the_layer() -> void:
@@ -2669,9 +2669,9 @@ func test_a_selection_ghost_without_an_anchor_is_the_back_of_the_layer() -> void
 	_mount(c)
 	c.set_document(AssetDocument.new())
 	var a := _outline_ghost_args()
-	c.set_outline_selection_ghost(-1, 3, a["rings"], a["colors"], a["indices"])
-	assert_eq(c._ghost_behind_fid, -1)
-	assert_eq(c._ghost_layer_back.get(3), PackedInt32Array([0, 1]))
+	c.ghosts.set_outline_selection(-1, 3, a["rings"], a["colors"], a["indices"])
+	assert_eq(c.ghosts.behind_fid, -1)
+	assert_eq(c.ghosts.layer_back.get(3), PackedInt32Array([0, 1]))
 
 
 func test_every_other_ghost_setter_and_a_clear_end_the_behind_slot_too() -> void:
@@ -2679,19 +2679,19 @@ func test_every_other_ghost_setter_and_a_clear_end_the_behind_slot_too() -> void
 	_mount(c)
 	c.set_document(AssetDocument.new())
 	var a := _outline_ghost_args()
-	c.set_outline_selection_ghost(7, 3, a["rings"], a["colors"], a["indices"])
-	c.set_layer_outline_ghost(3, a["rings"], a["colors"], a["indices"], PackedInt32Array())
-	assert_eq(c._ghost_behind_fid, -1, "a layer outline ghost replaces it")
-	c.set_outline_selection_ghost(7, 3, a["rings"], a["colors"], a["indices"])
-	c.set_shape_ghost(a["rings"], a["colors"], PackedInt32Array())
-	assert_eq(c._ghost_behind_fid, -1)
-	c.set_outline_selection_ghost(7, 3, a["rings"], a["colors"], a["indices"])
-	c.set_asset_ghost(a["rings"], a["colors"], a["indices"], Rect2i(-1, -1, 6, 6))
-	assert_eq(c._ghost_behind_fid, -1)
-	c.set_outline_selection_ghost(7, 3, a["rings"], a["colors"], a["indices"])
-	c.clear_shape_ghost()
-	assert_eq(c._ghost_behind_fid, -1)
-	assert_true(c._ghost_behind_rings.is_empty())
+	c.ghosts.set_outline_selection(7, 3, a["rings"], a["colors"], a["indices"])
+	c.ghosts.set_layer_outline(3, a["rings"], a["colors"], a["indices"], PackedInt32Array())
+	assert_eq(c.ghosts.behind_fid, -1, "a layer outline ghost replaces it")
+	c.ghosts.set_outline_selection(7, 3, a["rings"], a["colors"], a["indices"])
+	c.ghosts.set_shape(a["rings"], a["colors"], PackedInt32Array())
+	assert_eq(c.ghosts.behind_fid, -1)
+	c.ghosts.set_outline_selection(7, 3, a["rings"], a["colors"], a["indices"])
+	c.ghosts.set_asset(a["rings"], a["colors"], a["indices"], Rect2i(-1, -1, 6, 6))
+	assert_eq(c.ghosts.behind_fid, -1)
+	c.ghosts.set_outline_selection(7, 3, a["rings"], a["colors"], a["indices"])
+	c.ghosts.clear()
+	assert_eq(c.ghosts.behind_fid, -1)
+	assert_true(c.ghosts.behind_rings.is_empty())
 
 
 ## A holed grid face fills as ONE bridged triangulation with the hole cut out, and its outline rings are the

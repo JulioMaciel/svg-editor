@@ -271,7 +271,7 @@ func test_simplify_previews_a_ghost_and_accept_removes_the_anchor() -> void:
 	(shell._focus.bench.tabs[FocusOps.Tab.SIMPLIFY] as FocusSimplifyTab).set_tol_px(1.0)
 	shell._focus._replan()
 	assert_true(bool(shell._focus.last_plan().get("changed", false)), "the collinear anchor is removable")
-	assert_true(shell._focus.bench.after.has_shape_ghost())
+	assert_true(shell._focus.bench.after.ghosts.is_armed())
 	assert_eq(shell._doc.faces.get_face(id).loop.size(), 5, "the preview never touches the live document")
 	shell._history.clear()
 	shell._focus.accept(FocusOps.Tab.SIMPLIFY, FocusOps.Action.NONE)

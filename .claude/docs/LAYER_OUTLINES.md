@@ -390,12 +390,12 @@ there or go in an existing column.
 - **The preview is a ghost, never a document edit.** `LayerOutline.plan(doc, layer, draft)` is pure, so each tick
   re-plans the draft and `OutlineGhost.build(doc, layer, plan)` turns it into canvas arrays — the plan's own
   regions (`RingRefit.sample_ring`, the subpaths `apply` will mint) filled through `FillTriangulator`,
-  outermost ring first. `CanvasView.set_layer_outline_ghost(layer, rings, colors, indices, hidden_fids)` draws
-  them at the BACK of that layer's face loop (`_ghost_layer_back`: the exact z-slot `apply` sends the real
+  outermost ring first. `CanvasView.ghosts.set_layer_outline(layer, rings, colors, indices, hidden_fids)` draws
+  them at the BACK of that layer's face loop (`ghosts.layer_back`: the exact z-slot `apply` sends the real
   outline to, so the art paints over the rim as it will) and hides the layer's current outline faces
-  (`_ghost_hidden`) for as long as it is armed. A ring whose current shapes are hidden gets no ghost (Apply
+  (`ghosts.hidden`) for as long as it is armed. A ring whose current shapes are hidden gets no ghost (Apply
   keeps it hidden); a refused plan builds nothing and hides nothing. Every other ghost setter,
-  `clear_shape_ghost` and a document switch reset it.
+  `ghosts.clear` and a document switch reset it.
 - **A plan can take minutes on a huge imported layer** (the bench table: `testing/Imported`), so a preview only
   runs UNASKED while the art is small and the last plan was fast: `OutlineSession.auto_ok` judges the art
   BEFORE planning with `OutlineContent.stats` (regions ≤ `AUTO_PREVIEW_REGIONS` 64, sampled points ≤

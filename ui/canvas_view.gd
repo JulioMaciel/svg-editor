@@ -84,62 +84,8 @@ var _focus_dim_on: bool = false
 var _warn_faces: Array[int] = []
 ## When true a resize never re-fits a bounded doc (Focus Bench frames its own view and syncs two panes).
 var keep_view_on_resize: bool = false
-## The live whole-shape-rewrite ghost, shared by ShapeSubtract (.claude/docs/SUBTRACT.md) and
-## ShapeSimplify (.claude/docs/SIMPLIFY.md): the planned result regions, drawn as ghosts while
-## either panel is open, and the real target faces they replace. ONE channel rather than one per
-## feature, because the op pages that arm it are mutually exclusive by construction -- only
-## one ghost can ever be armed. App-only view
-## state, the exact GRID_FILTER_DIM precedent above: no document field, no undo entry, excluded
-## from export, cleared on every document switch. A SEPARATE channel from _face_filter_dim -- the
-## same reasoning that keeps _face_filter_dim out of _face_preview_alpha: the two panels are
-## mutually exclusive, but reusing one channel would let either clobber the other's state.
-##
-## `_ghost_hidden` is a hard SKIP, not a dim: the ghost paints its replacement over the same
-## pixels, so dimming the original would show both at once.
-var _ghost_armed := false
-var _ghost_rings: Array[PackedVector2Array] = []
-var _ghost_colors := PackedColorArray()
-var _ghost_hidden: Dictionary[int, bool] = {}
-## ShapeSimplify's own IN-PLACE variant (.claude/docs/SIMPLIFY.md): the ghost draws each replaced
-## face's ring at that face's own paint-order slot inside `_draw_faces_and_edges` (`_ghost_by_fid`
-## maps a hidden fid to its ring index into `_ghost_rings`/`_ghost_indices`/`_ghost_colors`, all
-## reused from the shared channel above), rather than as a separate translucent overlay pass --
-## true z-order for free, and opaque like the real fill it stands in for. `_ghost_outlines` (each
-## ring's UNbridged outer + holes) and the survivor dot arrays are the thin preview line + marker
-## dots `_draw_shape_ghost` draws on top in this mode; Subtract's own translucent-overlay look is
-## unchanged (it never sets this flag).
-var _ghost_in_place := false
-var _ghost_by_fid: Dictionary[int, int] = {}
-## The Layer Outline panel's live preview (.claude/docs/LAYER_OUTLINES.md "The settings panel"): layer id ->
-## indices into `_ghost_rings`/`_ghost_indices`/`_ghost_colors`, back to front, drawn at the BACK of that
-## layer's face loop in `_draw_faces_and_edges` -- the exact z-slot `LayerOutline.apply` sends the real outline
-## shapes to, so the art paints over the rim like the real thing. The layer's current outline faces are
-## `_ghost_hidden` while it is armed. Reset by every other ghost setter.
-var _ghost_layer_back: Dictionary[int, PackedInt32Array] = {}
-## A selection's silhouette preview (`set_outline_selection_ghost`): the face the outline goes directly BEHIND, and the
-## indices into `_ghost_rings` drawn there -- the slot `OutlineSilhouette.apply` mints the real shapes at. -1 = none.
-var _ghost_behind_fid := -1
-var _ghost_behind_rings := PackedInt32Array()
-var _ghost_outlines: Array[PackedVector2Array] = []
-## True when `_ghost_outlines` are OPEN polylines (Subtract Z draws only the edges a trim creates, not
-## whole rings), drawn without closing back to their first point.
-var _ghost_outlines_open := false
-var _ghost_dots_smooth := PackedVector2Array()
-var _ghost_dots_corner := PackedVector2Array()
-## The whole-ASSET variant of the ghost (Fit Canvas, .claude/docs/FIT_CANVAS.md). `_ghost_exclusive`
-## makes the rings the ONLY art the canvas draws -- the ghost is the finished asset at its new size,
-## so the original geometry (fills, edges, handles, reference image) must not show under or over it.
-## `_ghost_indices` are the rings' triangle lists, computed ONCE by the planner: a whole-document
-## ghost is not "small" the way a Subtract/Simplify one is, so it must not pay ear clipping per redraw
-## (CLAUDE.md "Face polygons are tessellated and triangulated once"). `_ghost_frame` is the target
-## export frame in cells, outlined so the new canvas is visible around the art.
-var _ghost_exclusive := false
-var _ghost_indices: Array[PackedInt32Array] = []
-var _ghost_frame := Rect2i()
-## Mirror Shape's axis (.claude/docs/MIRROR.md), a dashed world-space segment drawn over an in-place
-## ghost; equal ends mean none. Rides on the ghost channel: `clear_shape_ghost` drops it too.
-var _ghost_axis_a := Vector2.ZERO
-var _ghost_axis_b := Vector2.ZERO
+## The live whole-shape-rewrite ghost (Subtract / Simplify / Layer Outline / Fit): state + setters; the draw passes read it.
+var ghosts: CanvasGhosts = CanvasGhosts.new()
 ## Similar Colors panel highlight: ids from checked (or hovered) suggestion groups, outlined over
 ## the art -- see _draw_svg_color_highlight. App-only view state, no document field, no undo entry,
 ## cleared on every document switch.
@@ -173,7 +119,7 @@ var _show_vertices := true
 ## of `_draw_faces_and_edges`' face/Line outline, `_draw_one_edge`'s highlight, and the selected
 ## edges' pinned curve handles (`curve_handle_scope_ids`). App-only view
 ## state, cleared by the caller (editor_shell) on every panel close/Apply/Cancel/Esc/document switch
-## the same way `_ghost_armed` itself is, not reset in `set_document` here.
+## the same way `ghosts.armed` itself is, not reset in `set_document` here.
 var _selection_outline_hidden := false
 var _tiling_preview := false  # draw 8 faint wrapped copies of the art around the tile (seam check)
 
@@ -356,6 +302,8 @@ class _Layer extends Node2D:
 func _init() -> void:
 	_polys = CanvasPolyCache.new(_quantized_unit)
 	previews.changed.connect(_queue_hover_redraw)
+	ghosts.art_changed.connect(queue_redraw)
+	ghosts.overlay_changed.connect(_queue_overlay_redraw)
 	_backdrop_layer = _Layer.new(_draw_backdrop_pass)
 	_art_layer = _Layer.new(_draw_art_pass)
 	_outline_layer = _Layer.new(_draw_outline_pass)
@@ -519,176 +467,6 @@ func clear_face_filter_dim() -> void:
 	queue_redraw()
 
 
-## Arms the shape-replacement ghost, shared by every grid op that previews a whole-shape rewrite
-## before committing it (ShapeSubtract, ShapeSimplify). `rings` is one ALREADY-BRIDGED world-space
-## polygon per planned region, index-parallel
-## (a plain ring, or an outline-style keyhole of its outer + holes),
-## with `colors`. `outlines`, when given, are the TRUE rings (outers and holes, unbridged) the thin line
-## traces instead of each keyholed ring -- which would draw its bridge slit. `hidden_fids` are the real
-## target faces whose whole per-face draw is skipped for the duration. Needs its own queue_redraw() -- the canvas otherwise repaints only off
-## `_doc.changed` (see set_document), which a preview never emits.
-func set_shape_ghost(rings: Array[PackedVector2Array], colors: PackedColorArray, hidden_fids: PackedInt32Array,
-		outlines: Array[PackedVector2Array] = []) -> void:
-	_ghost_armed = true
-	_ghost_exclusive = false  # one shared channel -- a per-shape ghost ends any whole-asset one
-	_ghost_in_place = false
-	_ghost_rings = rings
-	_ghost_colors = colors
-	_ghost_hidden.clear()
-	for fid in hidden_fids:
-		_ghost_hidden[fid] = true
-	_ghost_by_fid.clear()
-	_clear_ghost_slots()
-	_ghost_outlines = outlines
-	_ghost_outlines_open = false
-	_ghost_dots_smooth = PackedVector2Array()
-	_ghost_dots_corner = PackedVector2Array()
-	queue_redraw()
-
-
-## ShapeSimplify's own IN-PLACE variant of `set_shape_ghost` (see `_ghost_in_place`'s own doc
-## comment): each ring draws at its real face's own paint-order slot inside `_draw_faces_and_edges`
-## instead of as a separate translucent pass, so a back shape's ghost can never paint over a front
-## shape's real fill. `rings`/`colors`/`indices` are index-parallel to `ring_fids` (each ring's own
-## fid, `indices` its pre-triangulated fill), `hidden_fids` the real faces to hard-skip (a ring's own
-## fid), `outlines` the unbridged rings the thin
-## preview line traces, and `dots_smooth`/`dots_corner` every survivor's world position for the
-## preview's own marker dots. `outlines_open` draws `outlines` as open polylines rather than
-## closed rings.
-func set_shape_ghost_in_place(rings: Array[PackedVector2Array], colors: PackedColorArray,
-		indices: Array[PackedInt32Array], ring_fids: PackedInt32Array, hidden_fids: PackedInt32Array,
-		outlines: Array[PackedVector2Array], dots_smooth: PackedVector2Array,
-		dots_corner: PackedVector2Array, outlines_open: bool = false) -> void:
-	_ghost_armed = true
-	_ghost_exclusive = false
-	_ghost_in_place = true
-	_ghost_rings = rings
-	_ghost_colors = colors
-	_ghost_indices = indices
-	_ghost_by_fid.clear()
-	_clear_ghost_slots()
-	for i in ring_fids.size():
-		_ghost_by_fid[int(ring_fids[i])] = i
-	_ghost_hidden.clear()
-	for fid in hidden_fids:
-		_ghost_hidden[fid] = true
-	_ghost_outlines = outlines
-	_ghost_outlines_open = outlines_open
-	_ghost_dots_smooth = dots_smooth
-	_ghost_dots_corner = dots_corner
-	_ghost_axis_a = Vector2.ZERO
-	_ghost_axis_b = Vector2.ZERO
-	queue_redraw()
-
-
-## Drops the layer-back and the behind-a-face ghost slots (every ghost setter resets both).
-func _clear_ghost_slots() -> void:
-	_ghost_layer_back.clear()
-	_ghost_behind_fid = -1
-	_ghost_behind_rings = PackedInt32Array()
-
-
-## The Layer Outline preview (see `_ghost_layer_back`): `rings`/`colors`/`indices` are index-parallel and
-## already back to front (outermost ring first, `OutlineGhost.build`'s order), world-space outlines with
-## their own pre-triangulated fills; `hidden_fids` are the layer's current outline faces, skipped while the
-## ghost stands in for them. An in-place ghost, so `_draw_shape_ghost` only adds its (empty) outlines.
-func set_layer_outline_ghost(layer_id: int, rings: Array[PackedVector2Array], colors: PackedColorArray,
-		indices: Array[PackedInt32Array], hidden_fids: PackedInt32Array) -> void:
-	_ghost_armed = true
-	_ghost_exclusive = false
-	_ghost_in_place = true
-	_ghost_rings = rings
-	_ghost_colors = colors
-	_ghost_indices = indices
-	_ghost_by_fid.clear()
-	_ghost_hidden.clear()
-	for fid in hidden_fids:
-		_ghost_hidden[fid] = true
-	_ghost_outlines = []
-	_ghost_outlines_open = false
-	_ghost_dots_smooth = PackedVector2Array()
-	_ghost_dots_corner = PackedVector2Array()
-	_ghost_axis_a = Vector2.ZERO
-	_ghost_axis_b = Vector2.ZERO
-	var back := PackedInt32Array()
-	for i in rings.size():
-		back.append(i)
-	_clear_ghost_slots()
-	_ghost_layer_back = {layer_id: back}
-	queue_redraw()
-
-
-## A selection's silhouette preview: `rings`/`colors`/`indices` as `set_layer_outline_ghost` takes them (back to front, the
-## outermost ring first), drawn directly BEHIND the face `anchor_fid` -- exactly where `OutlineSilhouette.apply` places the
-## real shapes -- or, with no anchor (-1: a Lines-only selection), at the back of `host_layer`. Nothing is hidden: a
-## selection's silhouette replaces no existing shape.
-func set_outline_selection_ghost(anchor_fid: int, host_layer: int, rings: Array[PackedVector2Array],
-		colors: PackedColorArray, indices: Array[PackedInt32Array]) -> void:
-	set_layer_outline_ghost(host_layer, rings, colors, indices, PackedInt32Array())
-	if anchor_fid == -1:
-		return
-	_ghost_behind_rings = _ghost_layer_back.get(host_layer, PackedInt32Array())
-	_ghost_behind_fid = anchor_fid
-	_ghost_layer_back.clear()
-
-
-## Adds Mirror Shape's axis (world space, `a` to `b`) to the armed in-place ghost -- set it AFTER
-## `set_shape_ghost_in_place`, which resets it.
-func set_ghost_axis(a: Vector2, b: Vector2) -> void:
-	_ghost_axis_a = a
-	_ghost_axis_b = b
-	_queue_overlay_redraw()
-
-
-## Test seam: the armed ghost axis as [a, b].
-func ghost_axis() -> PackedVector2Array:
-	return PackedVector2Array([_ghost_axis_a, _ghost_axis_b])
-
-
-## Arms the whole-asset ghost (see `_ghost_exclusive`): `rings` are flat world-space polygons in TRUE
-## paint order with their own alpha baked into `colors`, `indices` their precomputed triangle lists,
-## `frame` the target export frame in cells. Shares the one ghost channel, so `clear_shape_ghost`
-## disarms it and `has_shape_ghost` sees it.
-func set_asset_ghost(rings: Array[PackedVector2Array], colors: PackedColorArray,
-		indices: Array[PackedInt32Array], frame: Rect2i) -> void:
-	_ghost_armed = true
-	_ghost_exclusive = true
-	_ghost_in_place = false
-	_ghost_rings = rings
-	_ghost_colors = colors
-	_ghost_indices = indices
-	_ghost_frame = frame
-	_ghost_hidden.clear()
-	_clear_ghost_slots()
-	queue_redraw()
-
-
-func clear_shape_ghost() -> void:
-	if not _ghost_armed:
-		return
-	_ghost_armed = false
-	_ghost_exclusive = false
-	_ghost_in_place = false
-	_ghost_rings = []
-	_ghost_colors = PackedColorArray()
-	_ghost_indices = []
-	_ghost_frame = Rect2i()
-	_ghost_hidden.clear()
-	_ghost_by_fid.clear()
-	_clear_ghost_slots()
-	_ghost_outlines = []
-	_ghost_outlines_open = false
-	_ghost_dots_smooth = PackedVector2Array()
-	_ghost_dots_corner = PackedVector2Array()
-	_ghost_axis_a = Vector2.ZERO
-	_ghost_axis_b = Vector2.ZERO
-	queue_redraw()
-
-
-## Test seam, previews.has_dup_scale()'s own convention.
-func has_shape_ghost() -> bool:
-	return _ghost_armed
-
 
 ## Arms the Similar Colors panel's outline highlight (see _draw_svg_color_highlight) -- an
 ## empty array clears it. Replaces whatever was set before.
@@ -754,22 +532,7 @@ func set_document(doc: AssetDocument) -> void:
 	_focus_keep.clear()  # same reason
 	_focus_dim_on = false
 	_warn_faces = []
-	_ghost_armed = false  # a ghost plan is scoped to the document it was armed against
-	_ghost_exclusive = false
-	_ghost_in_place = false
-	_ghost_rings = []
-	_ghost_colors = PackedColorArray()
-	_ghost_indices = []
-	_ghost_frame = Rect2i()
-	_ghost_hidden.clear()
-	_ghost_by_fid.clear()
-	_clear_ghost_slots()
-	_ghost_outlines = []
-	_ghost_outlines_open = false
-	_ghost_dots_smooth = PackedVector2Array()
-	_ghost_dots_corner = PackedVector2Array()
-	_ghost_axis_a = Vector2.ZERO
-	_ghost_axis_b = Vector2.ZERO
+	ghosts.reset()  # a ghost plan is scoped to the document it was armed against
 	_orphan_vertices.clear()  # vertex/edge ids restart per document too -- the shell re-pushes the new doc's scan
 	_orphan_edges.clear()
 	_art_serial += 1  # every cached polygon and highlight path belongs to the old document
@@ -1951,7 +1714,7 @@ func _draw_backdrop_pass(layer: CanvasItem) -> void:
 	if _doc != null:
 		_draw_grid()
 		_draw_decimal_grid()
-		if not _ghost_exclusive:
+		if not ghosts.exclusive:
 			_draw_reference_image()
 	_ci = self
 
@@ -1963,7 +1726,7 @@ func _draw_art_pass(layer: CanvasItem) -> void:
 	_ci = layer
 	_art_cull = _art_record_rect()
 	if _doc != null:
-		if _ghost_exclusive:
+		if ghosts.exclusive:
 			# Fit Canvas's preview IS the asset: nothing else may draw under or over it.
 			_draw_asset_ghost()
 		else:
@@ -1983,7 +1746,7 @@ func _draw_art_pass(layer: CanvasItem) -> void:
 ## model, plus the SVG kind's node-tool anchors and panel highlights.
 func _draw_outline_pass(layer: CanvasItem) -> void:
 	_ci = layer
-	if _doc != null and not _ghost_exclusive:
+	if _doc != null and not ghosts.exclusive:
 		if _doc.is_svg():
 			_draw_svg_overlays()
 		else:
@@ -1996,7 +1759,7 @@ func _draw_outline_pass(layer: CanvasItem) -> void:
 ## Handles pass (screen space): every vertex handle, hover styling aside -- see `_handles_layer`.
 func _draw_handles_pass(layer: CanvasItem) -> void:
 	_ci = layer
-	if _doc != null and not _ghost_exclusive:
+	if _doc != null and not ghosts.exclusive:
 		_draw_vertices()
 	_ci = self
 
@@ -2006,7 +1769,7 @@ func _draw_handles_pass(layer: CanvasItem) -> void:
 func _draw_overlay_pass(layer: CanvasItem) -> void:
 	_ci = layer
 	if _doc != null:
-		if _ghost_exclusive:
+		if ghosts.exclusive:
 			_draw_asset_ghost_frame()
 		else:
 			_draw_overlay_items()
@@ -2223,24 +1986,24 @@ func _draw_faces_and_edges() -> void:
 		var wire_color := Color(ThemeProvider.COLOR_EDGE_WIRE, ThemeProvider.COLOR_EDGE_WIRE.a * layer_opacity)
 		var seam_color := Color(ThemeProvider.COLOR_EDGE_WIRE_SEAM,
 			ThemeProvider.COLOR_EDGE_WIRE_SEAM.a * layer_opacity)
-		# The Layer Outline preview sits behind every face of its layer (see `_ghost_layer_back`).
-		if _ghost_layer_back.has(layer_id):
-			for ring_i in _ghost_layer_back[layer_id]:
+		# The Layer Outline preview sits behind every face of its layer (see `ghosts.layer_back`).
+		if ghosts.layer_back.has(layer_id):
+			for ring_i in ghosts.layer_back[layer_id]:
 				_draw_ghost_ring(ring_i, layer_opacity)
 		for fid in _doc.faces.ids_in_layer(layer_id):
 			var f := _doc.faces.get_face(fid)
-			if fid == _ghost_behind_fid:
-				for ring_i in _ghost_behind_rings:  # a selection's silhouette: directly behind its backmost shape
+			if fid == ghosts.behind_fid:
+				for ring_i in ghosts.behind_rings:  # a selection's silhouette: directly behind its backmost shape
 					_draw_ghost_ring(ring_i, layer_opacity)
 			if f.hidden:
 				continue
-			if _ghost_hidden.has(fid):
+			if ghosts.hidden.has(fid):
 				# An armed ghost draws this face's replacement instead -- see set_shape_ghost. The
 				# IN-PLACE variant (ShapeSimplify) draws its ring right here, at this face's own
 				# paint-order slot, so it can never sit over or under a DIFFERENT face the way a
 				# separate translucent overlay pass would; f.hidden/layer-visibility were already
 				# checked above, which is what keeps a hidden shape from getting a ghost at all.
-				if _ghost_in_place and _ghost_by_fid.has(fid):
+				if ghosts.in_place and ghosts.by_fid.has(fid):
 					_draw_ghost_ring_in_place(fid, layer_opacity)
 				continue
 			# Shape-level preview alpha dims the fill only -- a "see through the fill" viewing aid.
@@ -2457,7 +2220,7 @@ func _target_seam_edges() -> Dictionary[int, bool]:
 ## gates the art pass applies before drawing it. An empty `cull` skips the off-screen test.
 func _overlay_face_entry(fid: int, cull: Rect2 = Rect2()) -> Dictionary:
 	var f := _doc.faces.get_face(fid)
-	if f == null or f.hidden or _ghost_hidden.has(fid) or not _doc.layers.is_visible(f.layer):
+	if f == null or f.hidden or ghosts.hidden.has(fid) or not _doc.layers.is_visible(f.layer):
 		return {}
 	if cull.has_area() and not _loop_intersects(f.loop, cull):
 		return {}
@@ -3298,23 +3061,23 @@ func _draw_dup_scale_preview() -> void:
 		_ci.draw_polyline(screen_line, line_color, 1.5)
 
 
-## The IN-PLACE ghost's own fill (see `_ghost_in_place`'s doc comment): submits ring `ring_i`'s
+## The IN-PLACE ghost's own fill (see `ghosts.in_place`'s doc comment): submits ring `ring_i`'s
 ## pre-triangulated fill at THIS face's own paint-order slot in `_draw_faces_and_edges`, opaque
 ## (times layer opacity) like the real fill it stands in for -- never `draw_colored_polygon`, which
 ## would re-triangulate every ring on every redraw (CLAUDE.md "Face polygons are tessellated and
 ## triangulated once").
 func _draw_ghost_ring_in_place(fid: int, layer_opacity: float) -> void:
-	_draw_ghost_ring(_ghost_by_fid[fid], layer_opacity)
+	_draw_ghost_ring(ghosts.by_fid[fid], layer_opacity)
 
 
 ## Ring `ring_i` of the armed ghost, drawn from its pre-triangulated fill -- the in-place ghost's face
 ## stand-in and the Layer Outline preview's back-of-layer rings both.
 func _draw_ghost_ring(ring_i: int, layer_opacity: float) -> void:
-	var ring: PackedVector2Array = _ghost_rings[ring_i] if ring_i < _ghost_rings.size() else PackedVector2Array()
+	var ring: PackedVector2Array = ghosts.ring_pts[ring_i] if ring_i < ghosts.ring_pts.size() else PackedVector2Array()
 	if ring.size() < 3:
 		return
-	var idx := _ghost_indices[ring_i] if ring_i < _ghost_indices.size() else PackedInt32Array()
-	var color: Color = _ghost_colors[ring_i] if ring_i < _ghost_colors.size() else ThemeProvider.COLOR_SHAPE_PREVIEW_FILL
+	var idx := ghosts.ring_tris[ring_i] if ring_i < ghosts.ring_tris.size() else PackedInt32Array()
+	var color: Color = ghosts.ring_colors[ring_i] if ring_i < ghosts.ring_colors.size() else ThemeProvider.COLOR_SHAPE_PREVIEW_FILL
 	color.a *= layer_opacity
 	_draw_indexed_polygon(idx, ring, color)  # world space: this is the art pass
 
@@ -3325,61 +3088,61 @@ func _draw_ghost_ring(ring_i: int, layer_opacity: float) -> void:
 ## ghost rebuilt from scratch on every panel tick, and these rings have no face ids yet, so caching by
 ## id is impossible. ShapeSimplify's own IN-PLACE mode already drew its opaque fill inline in
 ## `_draw_faces_and_edges` (`_draw_ghost_ring_in_place`) -- this only adds its thin preview outline
-## (traced from the UNbridged `_ghost_outlines`, not the bridged fill rings, so a bridge's keyhole
+## (traced from the UNbridged `ghosts.outline_rings`, not the bridged fill rings, so a bridge's keyhole
 ## channel is never drawn as a seam) plus a dot per survivor: a circle for a smooth one, a small
 ## square for a corner, so the reduced result's own vertex count and placement read at a glance
 ## without the amber selection outline (suppressed separately, see `_selection_outline_hidden`)
 ## fighting for attention on the very shape being previewed.
 func _draw_shape_ghost() -> void:
-	if not _ghost_armed:
+	if not ghosts.armed:
 		return
 	var unit := _cam.base_cell_px * _cam.zoom
 	if unit <= 0.0:
 		return
-	if _ghost_in_place:
+	if ghosts.in_place:
 		_begin_world()
-		_draw_world_outline(_ghost_outlines, ThemeProvider.COLOR_SHAPE_PREVIEW_LINE, 1.5 / unit,
-			not _ghost_outlines_open)
+		_draw_world_outline(ghosts.outline_rings, ThemeProvider.COLOR_SHAPE_PREVIEW_LINE, 1.5 / unit,
+			not ghosts.open_outlines)
 		_end_world()
-		for p in _ghost_dots_smooth:
+		for p in ghosts.smooth_dots:
 			_ci.draw_circle(_world_screen(p), 3.0, ThemeProvider.COLOR_SHAPE_PREVIEW_LINE)
-		for p in _ghost_dots_corner:
+		for p in ghosts.corner_dots:
 			var s := _world_screen(p)
 			_ci.draw_rect(Rect2(s - Vector2(3.0, 3.0), Vector2(6.0, 6.0)), ThemeProvider.COLOR_SHAPE_PREVIEW_LINE)
-		if _ghost_axis_a != _ghost_axis_b:
-			_ci.draw_dashed_line(_world_screen(_ghost_axis_a), _world_screen(_ghost_axis_b),
+		if ghosts.axis_a != ghosts.axis_b:
+			_ci.draw_dashed_line(_world_screen(ghosts.axis_a), _world_screen(ghosts.axis_b),
 				ThemeProvider.COLOR_SHAPE_PREVIEW_LINE, 1.5, 6.0)
 		return
 	_begin_world()
-	for i in _ghost_rings.size():
-		var ring := _ghost_rings[i]
+	for i in ghosts.ring_pts.size():
+		var ring := ghosts.ring_pts[i]
 		if ring.size() < 3:
 			continue
-		var fill_color: Color = _ghost_colors[i] if i < _ghost_colors.size() else ThemeProvider.COLOR_SHAPE_PREVIEW_FILL
+		var fill_color: Color = ghosts.ring_colors[i] if i < ghosts.ring_colors.size() else ThemeProvider.COLOR_SHAPE_PREVIEW_FILL
 		fill_color.a = 0.55
 		_ci.draw_colored_polygon(ring, fill_color)
-		if _ghost_outlines.is_empty():
+		if ghosts.outline_rings.is_empty():
 			_draw_world_outline([ring], ThemeProvider.COLOR_SHAPE_PREVIEW_LINE, 1.5 / unit)
-	if not _ghost_outlines.is_empty():
-		_draw_world_outline(_ghost_outlines, ThemeProvider.COLOR_SHAPE_PREVIEW_LINE, 1.5 / unit)
+	if not ghosts.outline_rings.is_empty():
+		_draw_world_outline(ghosts.outline_rings, ThemeProvider.COLOR_SHAPE_PREVIEW_LINE, 1.5 / unit)
 	_end_world()
 
 
-## The whole-asset ghost (see `_ghost_exclusive`): every ring submitted in WORLD space (the art pass)
+## The whole-asset ghost (see `ghosts.exclusive`): every ring submitted in WORLD space (the art pass)
 ## through the shared indexed path with the planner's own triangle lists, so pan and zoom cost
 ## nothing. Its target export frame is the overlay's (`_draw_asset_ghost_frame`).
 func _draw_asset_ghost() -> void:
-	for i in _ghost_rings.size():
-		var idx := _ghost_indices[i] if i < _ghost_indices.size() else PackedInt32Array()
-		var color: Color = _ghost_colors[i] if i < _ghost_colors.size() else ThemeProvider.COLOR_SHAPE_PREVIEW_FILL
-		_draw_indexed_polygon(idx, _ghost_rings[i], color)
+	for i in ghosts.ring_pts.size():
+		var idx := ghosts.ring_tris[i] if i < ghosts.ring_tris.size() else PackedInt32Array()
+		var color: Color = ghosts.ring_colors[i] if i < ghosts.ring_colors.size() else ThemeProvider.COLOR_SHAPE_PREVIEW_FILL
+		_draw_indexed_polygon(idx, ghosts.ring_pts[i], color)
 
 
 ## The whole-asset ghost's target export frame, outlined over it (overlay pass, screen space).
 func _draw_asset_ghost_frame() -> void:
-	if _ghost_frame.size.x > 0 and _ghost_frame.size.y > 0:
-		var a := _world_screen(Vector2(_ghost_frame.position))
-		var b := _world_screen(Vector2(_ghost_frame.position + _ghost_frame.size))
+	if ghosts.target_frame.size.x > 0 and ghosts.target_frame.size.y > 0:
+		var a := _world_screen(Vector2(ghosts.target_frame.position))
+		var b := _world_screen(Vector2(ghosts.target_frame.position + ghosts.target_frame.size))
 		_ci.draw_rect(Rect2(a, b - a), ThemeProvider.COLOR_SHAPE_PREVIEW_LINE, false, 1.5)
 
 

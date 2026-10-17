@@ -208,9 +208,9 @@ stay one curve.
 
 The per-shape ghost (Subtract/Simplify) draws flat rings at 0.55 alpha over the original and hides only
 the target faces. A whole-asset preview must replace everything, so the SAME channel gained an
-**exclusive** mode: `_ghost_exclusive` makes `_draw()` return right after the grid — no faces, edges,
+**exclusive** mode: `ghosts.exclusive` makes `_draw()` return right after the grid — no faces, edges,
 vertex handles, orphan marks or reference image under or over it — and draws the rings at their own
-alpha plus the target `_ghost_frame` outline. `_ghost_indices` are the rings' triangle lists computed
+alpha plus the target `ghosts.target_frame` outline. `ghosts.ring_tris` are the rings' triangle lists computed
 ONCE by the planner through the canvas's OWN fill chain (`FlatArt.push_fill` -> `FillTriangulator
 .ring`, the very call `CanvasView._face_points` makes) -- a shorter
 private chain here once dropped `maga5.5_grid`'s 77-hole black outline from EVERY fit preview while the
@@ -218,7 +218,7 @@ canvas filled it fine (2026-09-24), so a preview now cannot fill less than Apply
 a whole-document ghost is not "small" the way a Subtract one is, so it must not pay ear clipping per
 redraw. Paint order is true paint order (layers bottom to top; a face's fill, then its outline band; the
 layer's Lines above its faces). One shared channel:
-`set_shape_ghost` and `clear_shape_ghost` both end exclusivity.
+`ghosts.set_shape` and `ghosts.clear` both end exclusivity.
 
 ## UI wiring
 

@@ -177,12 +177,12 @@ func test_opening_the_panel_seeds_the_recipe_and_previews_without_touching_the_d
 	var panel := _open_outline_panel(shell, layer_id)
 	assert_true(panel.visible)
 	assert_true(panel.recipe().equals(shell._doc.layers.get_layer(layer_id).outline))
-	assert_true(shell._canvas.has_shape_ghost())  # a small layer previews at once
+	assert_true(shell._canvas.ghosts.is_armed())  # a small layer previews at once
 	assert_eq(shell._doc.to_json(), before)
 	assert_eq(shell._history.version(), v)
 	shell._outline.layer_face.on_cancel()
 	assert_false(panel.visible)
-	assert_false(shell._canvas.has_shape_ghost())
+	assert_false(shell._canvas.ghosts.is_armed())
 
 
 func test_apply_on_a_layer_without_an_outline_adds_it_with_the_drafts_settings_in_one_step() -> void:
@@ -198,7 +198,7 @@ func test_apply_on_a_layer_without_an_outline_adds_it_with_the_drafts_settings_i
 	shell._outline.layer_face.on_apply()
 	assert_eq(shell._history.version(), v + 1)
 	assert_false(panel.visible)
-	assert_false(shell._canvas.has_shape_ghost())
+	assert_false(shell._canvas.ghosts.is_armed())
 	var recipe := shell._doc.layers.get_layer(layer_id).outline
 	assert_eq(recipe.join, FaceData.OutlineJoin.MITER)
 	assert_eq(recipe.rings.size(), 2)
@@ -277,7 +277,7 @@ func test_the_panel_is_one_of_the_mutually_exclusive_top_left_overlays() -> void
 	assert_false(shell._grid_filter.panel.visible)
 	shell._grid_filter.open()  # opening a sibling closes the settings (and its ghost)
 	assert_false(panel.visible)
-	assert_false(shell._canvas.has_shape_ghost())
+	assert_false(shell._canvas.ghosts.is_armed())
 	shell._close_op_pages()
 
 
@@ -289,7 +289,7 @@ func test_undo_closes_the_panel() -> void:
 	var panel := _open_outline_panel(shell, layer_id)
 	shell._undo()
 	assert_false(panel.visible)
-	assert_false(shell._canvas.has_shape_ghost())
+	assert_false(shell._canvas.ghosts.is_armed())
 
 
 func test_a_big_layer_waits_for_the_preview_button() -> void:
@@ -298,10 +298,10 @@ func test_a_big_layer_waits_for_the_preview_button() -> void:
 	for i in OutlineSession.AUTO_PREVIEW_REGIONS + 1:
 		TopologyOps.add_default_shape(shell._doc, Vector2i(i * 4, 4), 2, layer_id, Color.RED)
 	var panel := _open_outline_panel(shell, layer_id)
-	assert_false(shell._canvas.has_shape_ghost())  # not planned unasked
+	assert_false(shell._canvas.ghosts.is_armed())  # not planned unasked
 	assert_true(panel.preview_button().visible)
 	shell._outline.layer_face.on_preview_requested()
-	assert_true(shell._canvas.has_shape_ghost())
+	assert_true(shell._canvas.ghosts.is_armed())
 	shell._outline.layer_face.on_cancel()
 
 
@@ -409,14 +409,14 @@ func test_remove_outline_leaves_no_ghost_until_a_control_moves_or_preview_is_pre
 	face.on_remove()
 	assert_false(LayerOutline.has_outline(shell._doc, layer_id))
 	assert_true(panel.visible, "the face re-opens on the layer")
-	assert_false(shell._canvas.has_shape_ghost())
+	assert_false(shell._canvas.ghosts.is_armed())
 	assert_true(panel.preview_button().visible)
 	assert_eq(panel.apply_button().text, "Add Outline")
 	assert_false(panel.apply_button().disabled)
 	face.flush_replan()  # the model change under the page re-plans: still no ghost
-	assert_false(shell._canvas.has_shape_ghost())
+	assert_false(shell._canvas.ghosts.is_armed())
 	face.on_preview_requested()
-	assert_true(shell._canvas.has_shape_ghost())
+	assert_true(shell._canvas.ghosts.is_armed())
 	var v := shell._history.version()
 	face.on_remove()  # nothing left to remove: no dead undo step, the page stays
 	assert_eq(shell._history.version(), v)
@@ -432,9 +432,9 @@ func test_a_control_move_after_remove_previews_again() -> void:
 	_flip_outline(shell, OutlineScopeSwitch.Scope.LAYER)
 	var face := shell._outline.layer_face
 	face.on_remove()
-	assert_false(shell._canvas.has_shape_ghost())
+	assert_false(shell._canvas.ghosts.is_armed())
 	face.on_panel_changed()  # a control moved
-	assert_true(shell._canvas.has_shape_ghost())
+	assert_true(shell._canvas.ghosts.is_armed())
 
 
 func test_export_as_shape_leaves_no_ghost_over_the_released_rim() -> void:
@@ -446,7 +446,7 @@ func test_export_as_shape_leaves_no_ghost_over_the_released_rim() -> void:
 	_flip_outline(shell, OutlineScopeSwitch.Scope.LAYER)
 	shell._outline.layer_face.on_export()
 	assert_true(shell._outline.layer_face.panel.visible)
-	assert_false(shell._canvas.has_shape_ghost())
+	assert_false(shell._canvas.ghosts.is_armed())
 
 
 func test_export_as_shape_with_nothing_to_wrap_pushes_no_undo_step() -> void:
@@ -864,7 +864,7 @@ func test_another_edit_mode_closes_the_page() -> void:
 	shell._on_toolbar(ToolBar.Btn.VERTEX)
 	assert_false(shell._outline.layer_face.panel.visible)
 	assert_false(shell._outline.layer_face.session.is_open())
-	assert_false(shell._canvas.has_shape_ghost())
+	assert_false(shell._canvas.ghosts.is_armed())
 
 
 func test_the_switch_is_the_modes_pick_unit() -> void:
@@ -959,7 +959,7 @@ func test_another_op_page_ends_outline_mode_on_either_face_and_outline_mode_clos
 	shell._grid_filter.open()
 	assert_false(shell._outline.layer_face.panel.visible)
 	assert_false(shell._outline.layer_face.session.is_open())
-	assert_false(shell._canvas.has_shape_ghost())
+	assert_false(shell._canvas.ghosts.is_armed())
 	assert_false(shell._outline.in_mode())
 
 
@@ -1013,11 +1013,11 @@ func test_flipping_to_the_shape_scope_cancels_the_layer_draft() -> void:
 	_flip_outline(shell, OutlineScopeSwitch.Scope.LAYER)
 	assert_true(shell._outline.layer_face.panel.visible)
 	assert_eq(shell._outline.layer_face.session.layer_id, id)
-	assert_true(shell._canvas.has_shape_ghost())
+	assert_true(shell._canvas.ghosts.is_armed())
 	_flip_outline(shell, OutlineScopeSwitch.Scope.SHAPE)
 	assert_false(shell._outline.layer_face.panel.visible)
 	assert_false(shell._outline.layer_face.session.is_open())
-	assert_false(shell._canvas.has_shape_ghost())
+	assert_false(shell._canvas.ghosts.is_armed())
 	assert_true(shell._outline.shape_face.panel.visible)
 	assert_true(shell._outline.in_mode())
 
@@ -1146,9 +1146,9 @@ func test_the_open_page_follows_the_active_layer_and_drops_an_unapplied_draft() 
 	assert_eq(page.recipe().rings[0].width_cells, OutlineRecipe.DEFAULT_WIDTH_CELLS)  # ... is dropped, like Cancel
 	assert_false(page.apply_button().disabled)
 	assert_eq(page.scope_text(), "Wraps 1 shape · robe")
-	assert_true(shell._canvas.has_shape_ghost())
+	assert_true(shell._canvas.ghosts.is_armed())
 	shell._set_active_layer(b)  # and back: the ghost goes, the reason shows
-	assert_false(shell._canvas.has_shape_ghost())
+	assert_false(shell._canvas.ghosts.is_armed())
 	assert_true(page.apply_button().disabled)
 	shell._outline.layer_face.on_cancel()
 
@@ -1180,7 +1180,7 @@ func test_the_panel_explains_an_empty_layer_instead_of_refusing() -> void:
 	assert_contains(panel.report_text(), "Its parent 'robe' has 1 shape")
 	assert_true(panel.apply_button().disabled)
 	assert_eq(panel.scope_text(), "")
-	assert_false(shell._canvas.has_shape_ghost())
+	assert_false(shell._canvas.ghosts.is_armed())
 	var v := shell._history.version()
 	shell._outline.layer_face.on_apply()  # through a seam: still nothing, and nothing pushed
 	assert_eq(shell._history.version(), v)
@@ -1195,7 +1195,7 @@ func test_the_page_says_what_a_layer_with_art_wraps_and_offers_to_add() -> void:
 	assert_eq(panel.scope_text(), "Wraps 1 shape · robe")
 	assert_eq(panel.apply_button().text, "Add Outline")
 	assert_false(panel.apply_button().disabled)
-	assert_true(shell._canvas.has_shape_ghost())
+	assert_true(shell._canvas.ghosts.is_armed())
 	shell._outline.layer_face.on_cancel()
 
 

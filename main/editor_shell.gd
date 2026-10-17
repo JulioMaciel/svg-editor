@@ -1443,7 +1443,7 @@ func _redo() -> void:
 func _cancel_live_sessions() -> void:
 	_paint.cancel_live()
 	_outline.cancel_live_edit()
-	_canvas.clear_shape_ghost()  # every fid in a pending Subtract/Simplify plan is now stale
+	_canvas.ghosts.clear()  # every fid in a pending Subtract/Simplify plan is now stale
 	_layer_rows.cancel_live_popups()
 	_outline.close_layer_face_for_restore()
 	_ref.cancel_live()

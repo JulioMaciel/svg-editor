@@ -172,7 +172,7 @@ func close() -> void:
 	bench.before.clear_warn_faces()
 	bench.before.clear_focus_dim()
 	bench.after.clear_focus_dim()
-	bench.after.clear_shape_ghost()
+	bench.after.ghosts.clear()
 	bench.before.set_document(AssetDocument.new())  # let go of the live document (a hidden canvas must not keep listening)
 	bench.after.set_document(AssetDocument.new())
 	bench.selection.clear()
@@ -405,7 +405,7 @@ func _replan() -> void:
 		return
 	var tab := bench.current_tab()
 	var clone := session.fresh_clone()
-	bench.after.clear_shape_ghost()
+	bench.after.ghosts.clear()
 	var p: Dictionary
 	if tab == FocusOps.Tab.SELECT:
 		if session.marks.is_empty():
@@ -434,7 +434,7 @@ func _arm_ghost(raw: Dictionary) -> void:
 	var rings: Array[PackedVector2Array] = raw.get("rings", [] as Array[PackedVector2Array])
 	if rings.is_empty():
 		return
-	bench.after.set_shape_ghost_in_place(rings, raw["colors"], raw["indices"], raw["ring_fids"], raw["hidden"],
+	bench.after.ghosts.set_in_place(rings, raw["colors"], raw["indices"], raw["ring_fids"], raw["hidden"],
 		raw["outlines"], raw["dots_smooth"], raw["dots_corner"])
 
 

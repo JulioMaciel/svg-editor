@@ -40,7 +40,7 @@ func test_simplify_preview_pushes_no_history_and_does_not_mutate() -> void:
 	assert_true(shell._simplify.plan["changed"])
 	assert_eq(shell._history.version(), v)
 	assert_eq(shell._doc.to_json(), before)
-	assert_true(shell._canvas.has_shape_ghost())
+	assert_true(shell._canvas.ghosts.is_armed())
 
 
 func test_simplify_panel_names_the_shape_count() -> void:
@@ -86,7 +86,7 @@ func test_simplify_with_nothing_selected_covers_every_layer_and_leaves_the_selec
 	shell._simplify.open()
 	shell._simplify.refresh_preview()
 	assert_eq(shell._simplify.panel.shapes_label().text, "3 shape(s), whole asset")
-	assert_true(shell._canvas.has_shape_ghost())
+	assert_true(shell._canvas.ghosts.is_armed())
 	var before: Dictionary[int, int] = {}
 	for fid in fids:
 		before[fid] = shell._doc.faces.get_face(fid).loop.size()
@@ -260,7 +260,7 @@ func test_simplify_cancel_disarms_without_mutating() -> void:
 	shell._simplify.refresh_preview()
 	shell._simplify.cancel()
 	assert_false(shell._simplify.panel.visible)
-	assert_false(shell._canvas.has_shape_ghost())
+	assert_false(shell._canvas.ghosts.is_armed())
 	assert_eq(shell._doc.to_json(), before)
 
 
@@ -316,7 +316,7 @@ func test_escape_cancels_an_open_simplify_panel() -> void:
 	shell._simplify.refresh_preview()
 	shell._on_escape()
 	assert_false(shell._simplify.panel.visible)
-	assert_false(shell._canvas.has_shape_ghost())
+	assert_false(shell._canvas.ghosts.is_armed())
 
 
 ## The dock's page lane holds mutually-exclusive pages -- every opener closes the others through
@@ -347,7 +347,7 @@ func test_opening_simplify_over_subtract_keeps_its_own_ghost_armed() -> void:
 	shell._simplify.open()
 	shell._simplify.refresh_preview()
 	assert_false(shell._subtract.panel.visible)
-	assert_true(shell._canvas.has_shape_ghost())
+	assert_true(shell._canvas.ghosts.is_armed())
 
 
 func test_a_document_kind_switch_closes_the_simplify_panel() -> void:
@@ -358,7 +358,7 @@ func test_a_document_kind_switch_closes_the_simplify_panel() -> void:
 	shell._doc.kind = "svg"
 	shell._apply_document_kind()
 	assert_false(shell._simplify.panel.visible)
-	assert_false(shell._canvas.has_shape_ghost())
+	assert_false(shell._canvas.ghosts.is_armed())
 
 
 ## Opening Simplify hides the amber selection outline so the ghost's own preview line/dots read
@@ -409,7 +409,7 @@ func test_simplifys_ghost_arms_in_place() -> void:
 	_simplify_doc(shell)
 	shell._simplify.open()
 	shell._simplify.refresh_preview()
-	assert_true(shell._canvas._ghost_in_place)
+	assert_true(shell._canvas.ghosts.in_place)
 
 
 # --- live preview budget guard: a huge selection never runs plan() while just previewing ----
@@ -421,7 +421,7 @@ func test_a_selection_over_the_live_preview_budget_skips_plan_and_shows_no_ghost
 	shell._simplify.open()
 	shell._simplify.refresh_preview()
 	assert_eq(shell._simplify.plan, {})
-	assert_false(shell._canvas.has_shape_ghost())
+	assert_false(shell._canvas.ghosts.is_armed())
 	assert_false(shell._simplify.panel.apply_button().disabled)
 
 
@@ -431,7 +431,7 @@ func test_a_selection_under_the_budget_still_previews_normally() -> void:
 	shell._simplify.open()
 	shell._simplify.refresh_preview()
 	assert_true(bool(shell._simplify.plan.get("changed", false)))
-	assert_true(shell._canvas.has_shape_ghost())
+	assert_true(shell._canvas.ghosts.is_armed())
 
 
 ## Apply selects its whole result through ToolContext.select_result; that must be ONE `changed` emission, not

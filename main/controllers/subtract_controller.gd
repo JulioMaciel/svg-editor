@@ -95,7 +95,7 @@ func close() -> void:
 	# Only disarm what this panel owns: the shell calls every closer and the ghost channel is shared with
 	# Simplify, so an unconditional clear would wipe the ghost a sibling just armed.
 	if panel.visible:
-		_ctx.canvas.clear_shape_ghost()
+		_ctx.canvas.ghosts.clear()
 		_pick.clear()
 		_ctx.canvas.clear_target_faces()
 	panel.visible = false
@@ -162,7 +162,7 @@ func _plan_for(picked: Array[int]) -> Dictionary:
 func _arm_preview() -> void:
 	var faces: Array = plan.get("faces", [])
 	if faces.is_empty():
-		_ctx.canvas.clear_shape_ghost()
+		_ctx.canvas.ghosts.clear()
 		return
 	if z_mode:
 		_arm_z_preview(faces)
@@ -185,7 +185,7 @@ func _arm_preview() -> void:
 			colors.append(f.fill)
 			outlines.append(outer_rings[i])
 			outlines.append_array(holes)
-	_ctx.canvas.set_shape_ghost(rings, colors, hidden, outlines)
+	_ctx.canvas.ghosts.set_shape(rings, colors, hidden, outlines)
 
 
 ## Subtract Z's preview: each trimmed shape drawn OPAQUE at its own paint-order slot
@@ -224,7 +224,7 @@ func _arm_z_preview(faces: Array) -> void:
 		indices.append(idx)
 		colors.append(f.gradient.to_gradient().sample(0.5) if f.gradient != null else f.fill)
 		ring_fids.append(fid)
-	_ctx.canvas.set_shape_ghost_in_place(meshes, colors, indices, ring_fids, hidden, outlines,
+	_ctx.canvas.ghosts.set_in_place(meshes, colors, indices, ring_fids, hidden, outlines,
 		PackedVector2Array(), PackedVector2Array(), true)
 
 

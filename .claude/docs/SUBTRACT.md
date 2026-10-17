@@ -251,7 +251,7 @@ Stitcher after construction (the straight cut sources are gone).
   compound member keeps its compound (its piece is minted holed), a plain target's disconnected leftovers are separate
   shapes.
 - The canvas ghost fills `RegionBool.keyhole` / `FillTriangulator.holed` of the ring + holes and traces the true rings
-  (`set_shape_ghost`'s `outlines`), so the keyhole bridge never draws.
+  (`ghosts.set_shape`'s `outlines`), so the keyhole bridge never draws.
 - A `RegionBool.union` retry (a ring that follows no source) works on the same whole regions.
 
 ## The refit fallback (plain Subtract only): `features/ring_refit.gd`
@@ -356,10 +356,10 @@ derived with nothing identifying which document it came from. The rewind idiom
 deletion), not a value restore, and a live `emit_live_change()` would run the resync trio and churn
 the Layers panel on every slider notch.
 
-Instead: `CanvasView.set_shape_ghost(rings, colors, hidden_fids)` draws one
+Instead: `CanvasView.ghosts.set_shape(rings, colors, hidden_fids)` draws one
 ghost ring per planned piece — built from the plan's `outer_rings`,
 i.e. the sampled result curve — and hard-**skips** every real target face by id via
-`_ghost_hidden`, the exact app-only-per-face-id-set precedent `_face_filter_dim` established (no
+`ghosts.hidden`, the exact app-only-per-face-id-set precedent `_face_filter_dim` established (no
 document field, no undo entry, excluded from export, cleared on document switch). A skip, not a dim:
 the ghost paints the replacement over the same pixels, so dimming the original would show both at
 once. Drawn uncached (`_draw_shape_ghost`, `_draw()`'s art pass), the same tradeoff
@@ -584,7 +584,7 @@ again. Any selection, even a lone vertex, keeps the scope to the face picks.
 
 ### Preview
 
-Z draws each trimmed shape **opaque at its own paint-order slot** (`set_shape_ghost_in_place`,
+Z draws each trimmed shape **opaque at its own paint-order slot** (`ghosts.set_in_place`,
 Simplify's channel; `SubtractController._arm_z_preview`), meshed through `FillTriangulator` — the
 canvas's own fill chain — with the edges the trim creates traced on top. The translucent overlay
 plain Subtract uses is drawn above everything, the shapes behind showing through, which for Z showed
@@ -709,7 +709,7 @@ locked layer are never split (their seams match only to sampling precision). A p
 the exact rebuild cannot describe falls back to the old refit (`_finish_regions` → `RingRefit`,
 counted in `flattened`); Z leaves that shape whole. The preview is an additive ghost (`CanvasView.set_shape_ghost`,
 bridged rings drawn uncached like `_draw_dup_scale_preview`) plus an app-only per-face hard-SKIP
-(`_ghost_hidden`, the `_face_filter_dim` precedent) — NOT a document clone: building one would mean
+(`ghosts.hidden`, the `_face_filter_dim` precedent) — NOT a document clone: building one would mean
 redirecting five stores plus `Picker` and duplicating four content-keyed caches. Apply re-runs `plan()` itself (a slider can beat the
 panel's debounce) and is exactly one undo step, precondition-checked BEFORE `begin_change()` so a
 no-op Apply pushes no dead step; the panel closes and the

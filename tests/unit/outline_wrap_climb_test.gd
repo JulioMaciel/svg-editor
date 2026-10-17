@@ -105,7 +105,7 @@ func test_the_selection_page_is_seeded_from_the_sticky_outline_and_remembers_wha
 	var made: Array[int] = shell._selection.of_kind(SelectionModel.Kind.FACE)
 	assert_eq(shell._doc.faces.get_face(made[0]).fill, Color.GREEN, "seeded from the sticky outline colour")
 	assert_eq(shell._outline.layer_face._selection_recipe.rings[0].width_cells, 0.25, "the page's draft is what the next one starts from")
-	assert_false(shell._canvas.has_shape_ghost() and shell._outline.layer_face.session.is_selection())
+	assert_false(shell._canvas.ghosts.is_armed() and shell._outline.layer_face.session.is_selection())
 
 
 func test_the_selection_page_arms_the_ghost() -> void:
@@ -113,7 +113,7 @@ func test_the_selection_page_arms_the_ghost() -> void:
 	var ids := _two_shapes(shell)
 	_open_selection_page(shell, ids)
 	assert_true(shell._outline.layer_face.session.is_selection())
-	assert_true(shell._canvas.has_shape_ghost(), "the preview is armed")
+	assert_true(shell._canvas.ghosts.is_armed(), "the preview is armed")
 
 
 func test_the_selection_page_is_frozen_on_its_shapes() -> void:
@@ -175,7 +175,7 @@ func test_leaving_outline_mode_cancels_the_selection_page() -> void:
 	shell._outline.on_close_requested()
 	assert_false(shell._outline.layer_face.panel.visible)
 	assert_false(shell._outline.layer_face.session.is_open())
-	assert_false(shell._canvas.has_shape_ghost())
+	assert_false(shell._canvas.ghosts.is_armed())
 	assert_false(shell._outline.in_mode())
 
 

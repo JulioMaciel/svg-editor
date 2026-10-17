@@ -15,7 +15,7 @@ Files:
 | `features/curve_reduce.gd` | `CurveReduce` — the priority-queue reducer, the editor's only one |
 | `features/shape_simplify.gd` | `ShapeSimplify` — the grid op: `plan()` / `apply()` / `refusal()` / `Cache` |
 | `ui/shape_simplify_panel.gd` | `ShapeSimplifyPanel` — a compact page of the bottom dock; `set_strength` seeds the sticky strength |
-| `ui/canvas_view.gd` | `set_shape_ghost_in_place` / `_ghost_in_place`, `set_selection_outline_hidden` |
+| `ui/canvas_view.gd` | `ghosts.set_in_place` / `ghosts.in_place`, `set_selection_outline_hidden` |
 | `ui/toolbar.gd` | the button, `simplify_toggled`, `set_simplify_enabled/_pressed` |
 | `main/controllers/simplify_controller.gd` | `SimplifyController` — `open` … `apply`, owns the `Cache`; the shell only fans out `queue_replan` / `refresh_enabled` / `close` |
 | `core/settings_keys.gd` | `UI_SIMPLIFY_STRENGTH` — the last APPLIED strength, see "Sticky strength" |
@@ -76,7 +76,7 @@ over every ring. `eligible_anchor_total` sums every ring.
   lying flush on another face (a cutter twin with its own vertex ids) is pinned like a compound seam. `_pinned_indices`
   /`_foreign_edge_pairs` already worked per ring.
 - `Cache` is keyed by `Vector2i(fid, slot)` so a hole's `Sequence` is never replayed for the outer.
-- The ghost: a holed face's fill is `FillTriangulator.holed` over its reduced-or-original rings (`_ghost_rings`), and
+- The ghost: a holed face's fill is `FillTriangulator.holed` over its reduced-or-original rings (`ghosts.ring_pts`), and
   the thin outline covers every ring. A plain face keeps the triangle list `_plan_ring` already computed.
 - `face_subpath(doc, f, slot = 0)` / `ring_subpath(doc, ring)` build the subpath of one ring; FitCanvas and the
   asset generator, which call `plan_tol`, get holed faces for free.
@@ -359,7 +359,7 @@ Two changes (2026-09-22) make the live preview actually readable, both from the 
 ("I can't see the result clearly").
 
 **The ghost fill is drawn IN PLACE, not as a translucent overlay.** `CanvasView.set_shape_ghost_in_place`
-arms the SAME shared ghost channel `ShapeSubtract` uses (`_ghost_armed`), but with `_ghost_in_place =
+arms the SAME shared ghost channel `ShapeSubtract` uses (`ghosts.armed`), but with `ghosts.in_place =
 true`: instead of a separate 55%-alpha pass drawn after every real face, each replaced face's ring
 draws **at that face's own paint-order slot**, right where its real fill would have gone inside
 `_draw_faces_and_edges` (`_draw_ghost_ring_in_place`) — opaque, tinted by the source fill × layer
@@ -376,7 +376,7 @@ in-place mode: the unbridged `outlines` (never the bridged fill ring — a keyho
 seam to draw) as a 1.5px preview-coloured polyline, plus a small circle per **smooth** survivor and a
 small square per **corner** survivor (`dots_smooth`/`dots_corner`, `ThemeProvider.COLOR_SHAPE_PREVIEW_LINE`)
 — so the reduced vertex count and placement read at a glance. Subtract's own look (a translucent
-overlay + thin outline, `_ghost_in_place == false`) is completely unchanged.
+overlay + thin outline, `ghosts.in_place == false`) is completely unchanged.
 
 **The amber selection outline is hidden while the panel is open.**
 `CanvasView.set_selection_outline_hidden(true)` (called from `SimplifyController.open`, undone in
@@ -499,8 +499,8 @@ funnels through **`editor_shell._close_op_pages(keep)`** — also the one place
 `_apply_document_kind` tears all four down.
 
 That refactor came with one trap worth remembering: **the canvas ghost is ONE shared channel**
-(`CanvasView._ghost_armed`, renamed from `_subtract_preview` for exactly this reason). Since
-`_close_op_pages` calls every closer, an unconditional `clear_shape_ghost()` inside
+(`CanvasView.ghosts.armed`, renamed from `_subtract_preview` for exactly this reason). Since
+`_close_op_pages` calls every closer, an unconditional `ghosts.clear()` inside
 `SubtractController.close`/`SimplifyController.close` would wipe the ghost the sibling panel had just armed — both
 closers therefore disarm only while their own panel is actually visible. Pinned by
 `test_opening_simplify_over_subtract_keeps_its_own_ghost_armed`. `SimplifyController.close` also restores the

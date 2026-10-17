@@ -46,8 +46,8 @@ func test_fit_preview_pushes_no_history_and_does_not_mutate() -> void:
 	assert_true(shell._fit.plan["changed"])
 	assert_eq(shell._history.version(), v)
 	assert_eq(shell._doc.to_json(), before)
-	assert_true(shell._canvas.has_shape_ghost())
-	assert_true(shell._canvas._ghost_exclusive)
+	assert_true(shell._canvas.ghosts.is_armed())
+	assert_true(shell._canvas.ghosts.exclusive)
 
 
 func test_fit_panel_offers_the_assets_own_ladder_largest_first_selected() -> void:
@@ -79,7 +79,7 @@ func test_fit_apply_is_one_undo_step_and_ctrl_z_restores_the_asset() -> void:
 	shell._fit.apply()
 	assert_eq(shell._history.version(), v + 1)  # exactly one entry
 	assert_false(shell._fit.panel.visible)
-	assert_false(shell._canvas.has_shape_ghost())
+	assert_false(shell._canvas.ghosts.is_armed())
 	assert_true(maxi(ExportBounds.compute(shell._doc).size.x, ExportBounds.compute(shell._doc).size.y) <= 32)
 	assert_lt(shell._doc.vertices.size(), verts_before)
 	assert_true(shell._doc.faces.has(setup["fid"]))  # rewritten in place, not replaced
@@ -118,7 +118,7 @@ func test_fit_cancel_disarms_without_mutating() -> void:
 	shell._fit.open()
 	shell._fit.cancel()
 	assert_false(shell._fit.panel.visible)
-	assert_false(shell._canvas.has_shape_ghost())
+	assert_false(shell._canvas.ghosts.is_armed())
 	assert_eq(shell._doc.to_json(), before)
 
 
@@ -128,7 +128,7 @@ func test_escape_cancels_an_open_fit_panel() -> void:
 	shell._fit.open()
 	shell._on_escape()
 	assert_false(shell._fit.panel.visible)
-	assert_false(shell._canvas.has_shape_ghost())
+	assert_false(shell._canvas.ghosts.is_armed())
 
 
 ## The dock's page lane holds mutually-exclusive pages: every opener closes the others through `_close_op_pages`, the
@@ -162,8 +162,8 @@ func test_opening_fit_over_simplify_keeps_its_own_ghost_armed() -> void:
 	shell._simplify.open()
 	shell._fit.open()
 	assert_false(shell._simplify.panel.visible)
-	assert_true(shell._canvas.has_shape_ghost())
-	assert_true(shell._canvas._ghost_exclusive)
+	assert_true(shell._canvas.ghosts.is_armed())
+	assert_true(shell._canvas.ghosts.exclusive)
 
 
 func test_a_document_kind_switch_closes_the_fit_panel() -> void:
@@ -173,6 +173,6 @@ func test_a_document_kind_switch_closes_the_fit_panel() -> void:
 	shell._doc.kind = "svg"
 	shell._apply_document_kind()
 	assert_false(shell._fit.panel.visible)
-	assert_false(shell._canvas.has_shape_ghost())
+	assert_false(shell._canvas.ghosts.is_armed())
 
 

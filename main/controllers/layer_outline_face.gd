@@ -296,7 +296,7 @@ func close() -> void:
 	if panel == null:
 		return
 	if panel.visible:
-		_ctx.canvas.clear_shape_ghost()
+		_ctx.canvas.ghosts.clear()
 	_color_ring = -1  # BEFORE the hide: the popup commits on a PENDING one
 	if _color_popup != null:
 		_color_popup.hide()
@@ -440,7 +440,7 @@ func refresh_preview(force: bool) -> void:
 	panel.set_scope(OutlineText.scope_line(source.scope(doc, draft)))
 	var cheap_why := source.refusal(doc, draft)
 	if not cheap_why.is_empty():
-		canvas.clear_shape_ghost()
+		canvas.ghosts.clear()
 		panel.set_preview_manual(false)
 		panel.set_apply_mode(mode, false)
 		if selection:
@@ -451,7 +451,7 @@ func refresh_preview(force: bool) -> void:
 		return
 	panel.set_apply_mode(mode, true)
 	if not force and (_quiet or not session.auto_ok(doc)):
-		canvas.clear_shape_ghost()
+		canvas.ghosts.clear()
 		panel.set_preview_manual(true)
 		panel.set_report("No outline is showing. Preview draws what Add Outline would generate." if _quiet else
 			"Not previewed: the art is big or the last plan was slow. Preview plans it (it may take a while); "
@@ -461,7 +461,7 @@ func refresh_preview(force: bool) -> void:
 	panel.set_preview_manual(session.last_ms > OutlineSession.PREVIEW_BUDGET_MS)
 	var why: String = p["refusal"]
 	if not why.is_empty():
-		canvas.clear_shape_ghost()
+		canvas.ghosts.clear()
 		panel.set_apply_mode(mode, false)
 		panel.set_report(why, true)
 		DebugLog.verbose_line("[outline] layer preview L%d refused: %s" % [id, why])
@@ -471,11 +471,11 @@ func refresh_preview(force: bool) -> void:
 	var rings: Array[PackedVector2Array] = ghost["rings"]
 	var indices: Array[PackedInt32Array] = ghost["indices"]
 	if rings.is_empty():
-		canvas.clear_shape_ghost()
+		canvas.ghosts.clear()
 	elif selection:
-		canvas.set_outline_selection_ghost(int(p["anchor"]), int(p["host"]), rings, ghost["colors"], indices)
+		canvas.ghosts.set_outline_selection(int(p["anchor"]), int(p["host"]), rings, ghost["colors"], indices)
 	else:
-		canvas.set_layer_outline_ghost(id, rings, ghost["colors"], indices, ghost["hidden"])
+		canvas.ghosts.set_layer_outline(id, rings, ghost["colors"], indices, ghost["hidden"])
 	DebugLog.verbose_line("[outline] layer preview L%d %d shape(s) %.0fms%s" % [id, rings.size(), session.last_ms,
 		_cracks_tag(p)])
 

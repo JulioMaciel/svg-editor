@@ -128,7 +128,7 @@ func on_mirror_hovered(dir: int) -> void:
 	if dir < 0:
 		_clear_mirror_preview()
 		return
-	if not _scope.face_shape_layer_mode() or (_ctx.canvas.has_shape_ghost() and not _mirror_ghost_armed):
+	if not _scope.face_shape_layer_mode() or (_ctx.canvas.ghosts.is_armed() and not _mirror_ghost_armed):
 		return
 	var target := TopologyOps.selection_target(_ctx.doc, _ctx.selection)
 	if target.is_empty():
@@ -140,9 +140,9 @@ func on_mirror_hovered(dir: int) -> void:
 		_clear_mirror_preview()
 		status_message.emit("Mirror: " + String(p["refusal"]))
 		return
-	_ctx.canvas.set_shape_ghost_in_place(p["meshes"], p["colors"], p["indices"], p["ring_fids"],
+	_ctx.canvas.ghosts.set_in_place(p["meshes"], p["colors"], p["indices"], p["ring_fids"],
 		p["hidden"], p["outlines"], PackedVector2Array(), PackedVector2Array())
-	_ctx.canvas.set_ghost_axis(p["axis_a"], p["axis_b"])
+	_ctx.canvas.ghosts.set_axis(p["axis_a"], p["axis_b"])
 	_ctx.canvas.set_selection_outline_hidden(true)
 	_mirror_ghost_armed = true
 
@@ -151,7 +151,7 @@ func _clear_mirror_preview() -> void:
 	if not _mirror_ghost_armed:
 		return
 	_mirror_ghost_armed = false
-	_ctx.canvas.clear_shape_ghost()
+	_ctx.canvas.ghosts.clear()
 	_ctx.canvas.set_selection_outline_hidden(false)
 
 

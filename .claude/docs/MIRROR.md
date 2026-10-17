@@ -7,7 +7,7 @@ Hovering a direction previews the result on the canvas first.
 
 Code: `features/shape_mirror.gd` (`ShapeMirror`, pure), `main/controllers/shape_ops_controller.gd`
 (`mirror`, `on_mirror_hovered`, `_mirror_summary`),
-`ui/direction_picker_popup.gd` (`dir_hovered`), `ui/canvas_view.gd` (`set_ghost_axis`). Tests:
+`ui/direction_picker_popup.gd` (`dir_hovered`), `ui/canvas_view.gd` (`ghosts.set_axis`). Tests:
 `tests/unit/shape_mirror_test.gd`. Timing on the real store: `tools/bench_mirror.gd`.
 
 It replaced `TopologyOps.mirror_shape` (2026-09-26). That op always mirrored about the selection's
@@ -105,7 +105,7 @@ QUAD's chord-midpoint offset needs no orientation. A straight source straightens
 ## Preview
 
 `ShapeMirror.preview` clones the document (`snapshot()` with the reference stripped, FitCanvas's
-idiom), runs `mirror` on the clone, and returns a `set_shape_ghost_in_place` payload plus the axis
+idiom), runs `mirror` on the clone, and returns a `ghosts.set_in_place` payload plus the axis
 segment. It is the same function on the same input, so the preview is the commit.
 - A copied face has no id in the real document, so its ring is concatenated into its source's slot.
 - The shell arms it on `dir_hovered(dir)`. It never steals a ghost another panel (Subtract, Simplify,

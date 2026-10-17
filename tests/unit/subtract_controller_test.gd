@@ -18,7 +18,7 @@ func test_subtract_preview_pushes_no_history_and_does_not_mutate() -> void:
 	assert_true(shell._subtract.plan["changed"])
 	assert_eq(shell._history.version(), v)
 	assert_eq(shell._doc.to_json(), before)
-	assert_true(shell._canvas.has_shape_ghost())
+	assert_true(shell._canvas.ghosts.is_armed())
 
 
 func test_subtract_panel_names_the_resolved_pick() -> void:
@@ -85,7 +85,7 @@ func test_subtract_cancel_disarms_without_mutating() -> void:
 	shell._subtract.refresh_preview()
 	shell._subtract.cancel()
 	assert_false(shell._subtract.panel.visible)
-	assert_false(shell._canvas.has_shape_ghost())
+	assert_false(shell._canvas.ghosts.is_armed())
 	assert_eq(shell._doc.to_json(), before)
 
 
@@ -96,7 +96,7 @@ func test_escape_cancels_an_open_subtract_panel() -> void:
 	shell._subtract.refresh_preview()
 	shell._on_escape()
 	assert_false(shell._subtract.panel.visible)
-	assert_false(shell._canvas.has_shape_ghost())
+	assert_false(shell._canvas.ghosts.is_armed())
 
 
 func test_opening_subtract_closes_filter_and_the_outline() -> void:
@@ -146,9 +146,9 @@ func test_cancel_live_sessions_clears_the_subtract_preview() -> void:
 	_two_subtract_doc(shell)
 	_open_plain_subtract(shell)
 	shell._subtract.refresh_preview()
-	assert_true(shell._canvas.has_shape_ghost())
+	assert_true(shell._canvas.ghosts.is_armed())
 	shell._cancel_live_sessions()
-	assert_false(shell._canvas.has_shape_ghost())
+	assert_false(shell._canvas.ghosts.is_armed())
 
 
 func test_apply_selects_the_resulting_shapes() -> void:
@@ -174,7 +174,7 @@ func test_subtract_opens_with_no_cutter_and_apply_off() -> void:
 	assert_true(shell._subtract.panel.apply_button().disabled)
 	assert_eq(shell._subtract.panel.cutter_label().text, "--")
 	assert_eq(shell._subtract.panel.report_text().strip_edges(), ShapeSubtract.GUIDE_PICK)
-	assert_false(shell._canvas.has_shape_ghost(), "nothing to preview until a cutter is picked")
+	assert_false(shell._canvas.ghosts.is_armed(), "nothing to preview until a cutter is picked")
 	assert_eq(shell._subtract.panel.cutter_row().caption_label().text, "Cutter")
 
 
@@ -367,7 +367,7 @@ func test_subtract_z_preview_pushes_no_history_and_does_not_mutate() -> void:
 	var v := shell._history.version()
 	shell._subtract.open(true)
 	shell._subtract.refresh_preview()
-	assert_true(shell._canvas.has_shape_ghost())
+	assert_true(shell._canvas.ghosts.is_armed())
 	assert_eq(shell._history.version(), v)
 	assert_eq(shell._doc.to_json(), before)
 
@@ -379,11 +379,11 @@ func test_subtract_z_preview_draws_in_place_and_plain_subtract_does_not() -> voi
 	var shell := await _mount_shell()
 	var setup := _two_subtract_doc(shell)
 	shell._subtract.open(true)
-	assert_true(shell._canvas._ghost_in_place)
-	assert_true(shell._canvas._ghost_by_fid.has(int(setup["target_fid"])))
+	assert_true(shell._canvas.ghosts.in_place)
+	assert_true(shell._canvas.ghosts.by_fid.has(int(setup["target_fid"])))
 	_open_plain_subtract(shell)
-	assert_true(shell._canvas.has_shape_ghost())
-	assert_false(shell._canvas._ghost_in_place)
+	assert_true(shell._canvas.ghosts.is_armed())
+	assert_false(shell._canvas.ghosts.in_place)
 
 
 ## The Z preview outlines only the edges the trim creates, as OPEN polylines -- the plan's
@@ -393,14 +393,14 @@ func test_subtract_z_preview_outlines_only_the_cut_edges() -> void:
 	var shell := await _mount_shell()
 	_two_subtract_doc(shell)
 	shell._subtract.open(true)
-	assert_true(shell._canvas._ghost_outlines_open)
+	assert_true(shell._canvas.ghosts.open_outlines)
 	var runs: Array[PackedVector2Array] = []
 	for entry in (shell._subtract.plan["faces"] as Array):
 		runs.append_array(entry["cut_runs"] as Array[PackedVector2Array])
 	assert_not_empty(runs)
-	assert_eq(shell._canvas._ghost_outlines, runs)
+	assert_eq(shell._canvas.ghosts.outline_rings, runs)
 	_open_plain_subtract(shell)
-	assert_false(shell._canvas._ghost_outlines_open)
+	assert_false(shell._canvas.ghosts.open_outlines)
 
 
 ## Nothing selected = the whole asset for Z; plain Subtract needs a front-most pick, so it stays grey.
@@ -424,7 +424,7 @@ func test_subtract_z_with_nothing_selected_trims_the_whole_asset_and_leaves_the_
 	shell._subtract.open(true)
 	shell._subtract.refresh_preview()
 	assert_eq(shell._subtract.panel.targets_label().text, "2 shape(s), whole asset")  # candidates_z counts the front one too
-	assert_true(shell._canvas.has_shape_ghost())
+	assert_true(shell._canvas.ghosts.is_armed())
 	var v := shell._history.version()
 	shell._subtract.apply()
 	assert_eq(shell._history.version(), v + 1)  # one undo step for the whole asset

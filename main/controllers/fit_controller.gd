@@ -58,7 +58,7 @@ func close() -> void:
 		return
 	if panel.visible:
 		# Only disarm a ghost this panel owns: the shell calls every closer and the ghost channel is shared.
-		_ctx.canvas.clear_shape_ghost()
+		_ctx.canvas.ghosts.clear()
 	panel.visible = false
 	_toolbar.set_fit_pressed(false)
 	plan = {}
@@ -95,7 +95,7 @@ func refresh_preview() -> void:
 	if ladder.is_empty():
 		plan = {}
 		panel.set_report({"refusal": "Nothing smaller to fit -- the asset is already at the minimum frame"})
-		_ctx.canvas.clear_shape_ghost()
+		_ctx.canvas.ghosts.clear()
 		return
 	plan = FitCanvas.plan(_ctx.doc, panel.target_cells(), panel.strength(), panel.whole_cells())
 	panel.set_report(plan)
@@ -107,9 +107,9 @@ func refresh_preview() -> void:
 func _arm_ghost() -> void:
 	var rings: Array[PackedVector2Array] = plan.get("rings", [] as Array[PackedVector2Array])
 	if rings.is_empty():
-		_ctx.canvas.clear_shape_ghost()
+		_ctx.canvas.ghosts.clear()
 		return
-	_ctx.canvas.set_asset_ghost(rings, plan["colors"], plan["indices"], plan["frame"])
+	_ctx.canvas.ghosts.set_asset(rings, plan["colors"], plan["indices"], plan["frame"])
 
 
 ## One undo step for the whole fit (Simplify's discipline: re-plan, refuse before begin_change(), close
