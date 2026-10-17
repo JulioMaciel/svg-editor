@@ -67,7 +67,6 @@ var _layers_refresh_queued := false  # coalesces bursts of _selection.changed, s
 var _layers_gen_at_change := -1  # LayersPanel.refresh_gen() at the latest selection change, see _flush_layers_refresh
 
 
-var _orphan_dialog: OrphanCleanupDialog
 var _orphans: Dictionary = {"edges": [], "vertices": []}  # latest OrphanScan of _doc -- also pushed to the canvas for the red Vertex/Edge-mode marks
 
 var _shortcuts := ShortcutMap.new()
@@ -251,12 +250,8 @@ func _build_ui() -> void:
 	_wire_assets()
 
 
-## Orphan dialog, tile-grid / shape-picker / new-kind popups, the canvas menus and the Settings dialog.
+## Tile-grid / shape-picker / new-kind popups, the canvas menus and the Settings dialog.
 func _build_popups() -> void:
-	_orphan_dialog = OrphanCleanupDialog.new()
-	add_child(_orphan_dialog)
-	_orphan_dialog.cleanup_confirmed.connect(_on_orphan_cleanup_confirmed)
-
 	_tile_grid_popup = TileGridScalePopup.new()
 	add_child(_tile_grid_popup)
 	_tile_grid_popup.scale_chosen.connect(_on_tile_grid_scale_chosen)
@@ -876,9 +871,6 @@ func _adopt_document(doc: AssetDocument, key: String) -> void:
 	_layers.set_asset_key(key)
 	_refresh_for_document()
 	_assets.refresh_filesystem()
-	# Deferred: the very first adopt runs while the window is still being laid out at boot, and a
-	# popup opened that early has nothing to center on.
-	_prompt_orphan_cleanup.call_deferred()
 
 
 ## Re-scans the open document for stray geometry (OrphanScan) and pushes it to the canvas's red marks. Cheap and linear,
@@ -887,30 +879,6 @@ func _refresh_orphans() -> void:
 	_orphans = OrphanScan.scan(_doc)
 	_session_log.orphans = _orphans
 	_canvas.set_orphans(_orphans)
-
-
-## Offered once per adopted asset when it carries stray geometry. Advisory only: dismissing it changes
-## nothing, and the red marks stay for the user to clean up by hand.
-func _prompt_orphan_cleanup() -> void:
-	if _doc == null or OrphanScan.is_clean(_orphans):
-		return
-	DebugLog.line("[orphans] found %d edge(s), %d vertex(es) in %s" % [(_orphans["edges"] as Array).size(), (_orphans["vertices"] as Array).size(), _current_key])
-	_orphan_dialog.open((_orphans["edges"] as Array).size(), (_orphans["vertices"] as Array).size())
-
-
-## "Clear Up": one undo step (Ctrl+Z restores the strays). Precondition-checked BEFORE `begin_change` so a no-op pushes no
-## dead step.
-func _on_orphan_cleanup_confirmed() -> void:
-	if _doc == null or OrphanScan.is_clean(OrphanScan.scan(_doc)):
-		return
-	_ctx.begin_change()
-	var removed := OrphanScan.clear(_doc)
-	_ctx.end_change()
-	for eid in (removed["edges"] as Array):
-		_selection.remove(SelectionModel.Kind.EDGE, int(eid))
-	for vid in (removed["vertices"] as Array):
-		_selection.remove(SelectionModel.Kind.VERTEX, int(vid))
-	DebugLog.line("[orphans] cleared %d edge(s), %d vertex(es)" % [(removed["edges"] as Array).size(), (removed["vertices"] as Array).size()])
 
 
 ## The whole-document UI refresh — run whenever a new document is adopted (see _adopt_document).

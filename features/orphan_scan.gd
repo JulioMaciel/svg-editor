@@ -2,8 +2,7 @@ class_name OrphanScan
 extends RefCounted
 ## Finds -- and clears -- geometry nothing draws or owns: edges no face boundary and no Line chain runs
 ## along, and the vertices left with no live edge, face or Line reference. The classic source was
-## `TopologyOps.delete_shape` stranding the freshly-minted edges and vertices of a since-removed derived face (a Hole or per-shape Border) (fixed,
-## but assets saved before the fix still carry them).
+## `TopologyOps.delete_shape` stranding the freshly-minted edges and vertices of a since-removed derived face (a Hole or per-shape Border) (fixed).
 ##
 ## An edge is USED when a face loop or a Line chain has its two endpoints adjacent -- matched by
 ## endpoint PAIR, never by edge id, so a same-pair duplicate is kept rather than guessed at. A vertex
@@ -11,8 +10,7 @@ extends RefCounted
 ## an orphan edge's own endpoints are reported together with it).
 ##
 ## Pure (scan mutates nothing), so the editor can re-run it on every model change to keep the canvas
-## highlight current, and `clear` is the one mutation (the shell's "Clear Up", the SVG -> grid
-## pipeline's safety net). SVG-kind documents hold none of these stores and always scan empty.
+## highlight current, and `clear` is the one mutation (the SVG -> grid pipeline's safety net). SVG-kind documents hold none of these stores and always scan empty.
 
 
 ## {"edges": Array[int], "vertices": Array[int]} -- ids in store order.

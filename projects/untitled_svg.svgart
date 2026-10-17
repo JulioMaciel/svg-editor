@@ -38,7 +38,7 @@
 	},
 	"terrain_family": "",
 	"tile_period": 0,
-	"version": 55,
+	"version": 59,
 	"vertices": {
 		"items": {},
 		"next_id": 1

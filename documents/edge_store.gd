@@ -268,9 +268,5 @@ func from_json(d: Dictionary) -> void:
 		var e := EdgeData.from_json(items[key])
 		_edges[int(key)] = e
 		_index_add(int(key), e.a, e.b)  # same iteration order as _edges, so find_between's "first" agrees
-	if d.has("order"):
-		for id in d["order"]:
-			_order.append(int(id))
-	else:
-		for key in items:
-			_order.append(int(key))
+	for id in d.get("order", []):
+		_order.append(int(id))

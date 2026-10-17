@@ -235,9 +235,5 @@ func from_json(d: Dictionary) -> void:
 		var l := LineData.from_json(items[key])
 		_lines[int(key)] = l
 		_index_add(int(key), l.chain)
-	if d.has("order"):
-		for id in d["order"]:
-			_order.append(int(id))
-	else:
-		for key in items:
-			_order.append(int(key))
+	for id in d.get("order", []):
+		_order.append(int(id))

@@ -1,12 +1,12 @@
 {
-	"canvas_cells": 64,
+	"color_variant_count": 0,
+	"creature_facing": "",
 	"curved_faces": true,
 	"edges": {
 		"items": {
 			"1": {
 				"a": 1,
 				"b": 2,
-				"bowing": 0.15,
 				"cp1": [
 					-9.41666603088379,
 					-12.8333330154419
@@ -16,72 +16,36 @@
 					0.0
 				],
 				"curve": 1,
-				"layer": 0,
-				"roughness": 0.25,
-				"sketch_passes": 2,
-				"stroke": "b846cfff",
-				"style": 2,
-				"width": 2
+				"layer": 0
 			},
 			"10": {
 				"a": 10,
 				"b": 11,
-				"bowing": 0.15,
-				"layer": 0,
-				"roughness": 0.25,
-				"sketch_passes": 2,
-				"stroke": "b846cfff",
-				"style": 2,
-				"width": 2
+				"layer": 0
 			},
 			"11": {
 				"a": 11,
 				"b": 12,
-				"bowing": 0.15,
-				"layer": 0,
-				"roughness": 0.25,
-				"sketch_passes": 2,
-				"stroke": "b846cfff",
-				"style": 2,
-				"width": 2
+				"layer": 0
 			},
 			"12": {
 				"a": 12,
 				"b": 13,
-				"bowing": 0.15,
-				"layer": 0,
-				"roughness": 0.25,
-				"sketch_passes": 2,
-				"stroke": "b846cfff",
-				"style": 2,
-				"width": 2
+				"layer": 0
 			},
 			"13": {
 				"a": 13,
 				"b": 14,
-				"bowing": 0.15,
-				"layer": 0,
-				"roughness": 0.25,
-				"sketch_passes": 2,
-				"stroke": "b846cfff",
-				"style": 2,
-				"width": 2
+				"layer": 0
 			},
 			"14": {
 				"a": 14,
 				"b": 9,
-				"bowing": 0.15,
-				"layer": 0,
-				"roughness": 0.25,
-				"sketch_passes": 2,
-				"stroke": "b846cfff",
-				"style": 2,
-				"width": 2
+				"layer": 0
 			},
 			"2": {
 				"a": 2,
 				"b": 3,
-				"bowing": 0.15,
 				"cp1": [
 					24.0,
 					-6.58333396911621
@@ -91,28 +55,16 @@
 					0.0
 				],
 				"curve": 1,
-				"layer": 0,
-				"roughness": 0.25,
-				"sketch_passes": 2,
-				"stroke": "b846cfff",
-				"style": 2,
-				"width": 2
+				"layer": 0
 			},
 			"3": {
 				"a": 3,
 				"b": 4,
-				"bowing": 0.15,
-				"layer": 0,
-				"roughness": 0.25,
-				"sketch_passes": 2,
-				"stroke": "b846cfff",
-				"style": 2,
-				"width": 2
+				"layer": 0
 			},
 			"4": {
 				"a": 4,
 				"b": 1,
-				"bowing": 0.15,
 				"cp1": [
 					-8.5,
 					-0.0833339691162109
@@ -122,58 +74,51 @@
 					0.0
 				],
 				"curve": 1,
-				"layer": 0,
-				"roughness": 0.25,
-				"sketch_passes": 2,
-				"stroke": "b846cfff",
-				"style": 2,
-				"width": 2
+				"layer": 0
 			},
 			"5": {
 				"a": 5,
 				"b": 6,
-				"layer": 0,
-				"stroke": "e04343ff",
-				"style": 1,
-				"width": 2
+				"layer": 0
 			},
 			"6": {
 				"a": 6,
 				"b": 7,
-				"layer": 0,
-				"stroke": "e04343ff",
-				"style": 1,
-				"width": 2
+				"layer": 0
 			},
 			"7": {
 				"a": 7,
 				"b": 8,
-				"layer": 0,
-				"stroke": "e04343ff",
-				"style": 1,
-				"width": 2
+				"layer": 0
 			},
 			"8": {
 				"a": 8,
 				"b": 5,
-				"layer": 0,
-				"stroke": "e04343ff",
-				"style": 1,
-				"width": 2
+				"layer": 0
 			},
 			"9": {
 				"a": 9,
 				"b": 10,
-				"bowing": 0.15,
-				"layer": 0,
-				"roughness": 0.25,
-				"sketch_passes": 2,
-				"stroke": "b846cfff",
-				"style": 2,
-				"width": 2
+				"layer": 0
 			}
 		},
-		"next_id": 15
+		"next_id": 15,
+		"order": [
+			1,
+			10,
+			11,
+			12,
+			13,
+			14,
+			2,
+			3,
+			4,
+			5,
+			6,
+			7,
+			8,
+			9
+		]
 	},
 	"faces": {
 		"items": {
@@ -256,99 +201,91 @@
 				]
 			}
 		},
-		"next_id": 4
+		"next_id": 4,
+		"order": [
+			1,
+			2,
+			3
+		]
 	},
 	"layers": {
 		"next_id": 1,
 		"order": [
 			{
+				"color_tag": "00000000",
 				"id": 0,
 				"locked": false,
 				"name": "Layer 1",
+				"opacity": 1.0,
+				"parent_id": -1,
 				"visible": true
 			}
 		]
 	},
 	"name": "untitled",
-	"preview_states": [
-		{
-			"rings": 0,
-			"scale": 1,
-			"zoom": 4
-		},
-		{
-			"rings": 0,
-			"scale": 2,
-			"zoom": 2
-		},
-		{
-			"rings": 0,
-			"scale": 4,
-			"zoom": 1
-		}
-	],
 	"px_per_cell": 16,
-	"reference": {
-
-	},
-	"version": 8,
+	"reference": {},
+	"render_category": "",
+	"terrain_family": "",
+	"tile_period": 0,
+	"version": 59,
 	"vertices": {
 		"items": {
 			"1": [
-				10,
-				12
+				10.0,
+				12.0
 			],
 			"10": [
-				60,
-				40
+				60.0,
+				40.0
 			],
 			"11": [
-				60,
-				48
+				60.0,
+				48.0
 			],
 			"12": [
-				54,
-				52
+				54.0,
+				52.0
 			],
 			"13": [
-				48,
-				48
+				48.0,
+				48.0
 			],
 			"14": [
-				48,
-				40
+				48.0,
+				40.0
 			],
 			"2": [
-				44,
-				16
+				44.0,
+				16.0
 			],
 			"3": [
-				24,
-				48
+				24.0,
+				48.0
 			],
 			"4": [
-				12,
-				52
+				12.0,
+				52.0
 			],
 			"5": [
-				52,
-				2
+				52.0,
+				2.0
 			],
 			"6": [
-				62,
-				10
+				62.0,
+				10.0
 			],
 			"7": [
-				54,
-				18
+				54.0,
+				18.0
 			],
 			"8": [
-				44,
-				10
+				44.0,
+				10.0
 			],
 			"9": [
-				54,
-				36
+				54.0,
+				36.0
 			]
 		},
 		"next_id": 15

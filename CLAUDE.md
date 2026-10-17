@@ -178,7 +178,7 @@ build_exe.ps1                     # release -> build\svg-editor.exe (PCK embedde
 
 **Topology**
 - **Stray geometry**: `OrphanScan.scan` is the one definition (by endpoint PAIR, not edge id). Scanned on
-  open + every model change, advisory dialog (Clear Up = one undo step), red in Vertex/Edge mode. `TOPOLOGY_OPS.md`
+  open + every model change, red in Vertex/Edge mode (no prompt; `clear` is the SvgToGrid safety net). `TOPOLOGY_OPS.md`
 - **Compound shape** = primary + `FaceData.part_of` parts (never chained). `connected_component` jumps
   `part_of`. A new shape-unit cascade must handle `part_of`. Replacing parts → `TopologyOps.delete_parts`,
   never bare `delete_shape`. `COMPOUND_SHAPES.md`

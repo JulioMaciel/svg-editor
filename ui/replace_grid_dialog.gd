@@ -4,7 +4,7 @@ extends PopupPanel
 ## twin (the grid asset under the same name) REPLACES that asset, and every edit made to it since it was
 ## converted goes with it -- a store-level write, outside the open document's undo history, so it cannot
 ## be undone. Only the explicit Replace button acts; Cancel, Esc and a click outside all leave the store
-## alone (the OrphanCleanupDialog idiom).
+## alone.
 
 signal replace_confirmed(svg_key: String, grid_key: String)
 

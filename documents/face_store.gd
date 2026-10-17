@@ -427,9 +427,5 @@ func from_json(d: Dictionary) -> void:
 		var f := FaceData.from_json(items[key])
 		_faces[int(key)] = f
 		_index_add(int(key), f.rings())
-	if d.has("order"):
-		for id in d["order"]:
-			_order.append(int(id))
-	else:
-		for key in items:
-			_order.append(int(key))
+	for id in d.get("order", []):
+		_order.append(int(id))
