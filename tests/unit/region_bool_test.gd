@@ -275,16 +275,6 @@ func test_narrower_than_is_true_for_a_zero_area_ring() -> void:
 	assert_true(RegionBool.narrower_than(flat, 0.05))
 
 
-## An annulus narrower than `w` is narrow though its outer alone is not -- a hole's rim left showing
-## round a cover a hair smaller than it.
-func test_region_narrower_than_sees_a_thin_annulus() -> void:
-	var thin := RegionBool.make(_sq(0, 0, 10, 10), [_sq(0.1, 0.1, 9.9, 9.9)] as Array[PackedVector2Array])
-	assert_true(RegionBool.region_narrower_than(thin, 0.4))
-	var thick := RegionBool.make(_sq(0, 0, 10, 10), [_sq(2, 2, 8, 8)] as Array[PackedVector2Array])
-	assert_false(RegionBool.region_narrower_than(thick, 0.4))
-	assert_false(RegionBool.region_narrower_than(RegionBool.make(_sq(0, 0, 1, 1)), 0.4))
-
-
 # --- offset_polygon / offset_polyline detail ---------------------------------------------------
 
 func test_offset_polygon_at_detail_one_is_the_plain_call() -> void:

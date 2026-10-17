@@ -7,7 +7,7 @@ extends RefCounted
 ## applied here to a preview-vs-commit pair.
 ##
 ## Scope is the raw FACE selection, not a pair of layers: the cutter is the shape the user PICKED on the
-## canvas (TARGET_PICK.md; until 2026-10-03 it was whichever selected face was front-most in paint order),
+## canvas (TARGET_PICK.md),
 ## the targets are the selected shapes. Cutting whole layers forced the user to build a throwaway layer just
 ## to hold one cutter. Picking a cutter that is not in front is allowed, and then the op is no longer
 ## render-invariant: the cutter shows through the hole it makes.

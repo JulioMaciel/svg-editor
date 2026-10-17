@@ -236,10 +236,6 @@ func current_tab() -> int:
 	return FocusOps.TABS[clampi(_tab_container.current_tab, 0, FocusOps.TABS.size() - 1)]
 
 
-func current_tab_node() -> FocusTab:
-	return tabs[current_tab()]
-
-
 func select_tab(tab: int) -> void:
 	_tab_container.current_tab = FocusOps.TABS.find(tab)
 
@@ -249,10 +245,6 @@ func set_step(text: String, has_prev: bool, has_next: bool) -> void:
 	_step.text = text
 	_prev_btn.disabled = not has_prev
 	_next_btn.disabled = not has_next
-
-
-func set_status(text: String) -> void:
-	_status.text = text
 
 
 func weight() -> float:
@@ -304,37 +296,3 @@ func _restore_view(canvas: CanvasView) -> void:
 func _on_before_exited() -> void:
 	before.clear_hover()
 	before.clear_hover_preview()
-
-
-# --- Test seams -----------------------------------------------------------------------------------------------
-
-func prev_button() -> Button:
-	return _prev_btn
-
-
-func next_button() -> Button:
-	return _next_btn
-
-
-func finish_button() -> Button:
-	return _finish_btn
-
-
-func step_label() -> Label:
-	return _step
-
-
-func weight_slider() -> HSlider:
-	return _weight
-
-
-func dim_slider() -> HSlider:
-	return _dim
-
-
-func show_all_button() -> CheckButton:
-	return _show_all
-
-
-func tab_container() -> TabContainer:
-	return _tab_container

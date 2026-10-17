@@ -88,11 +88,3 @@ func erase_key(section: StringName, key: StringName) -> void:
 	if err != OK:
 		push_warning("Settings: failed to save %s (err %d)" % [_config_path, err])
 
-## Drops an entire section (used to reset a group of related values).
-func erase_section(section: StringName) -> void:
-	if not _config.has_section(section):
-		return
-	_config.erase_section(section)
-	var err := _config.save(_config_path)
-	if err != OK:
-		push_warning("Settings: failed to save %s (err %d)" % [_config_path, err])

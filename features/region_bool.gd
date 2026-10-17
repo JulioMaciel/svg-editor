@@ -354,26 +354,6 @@ static func narrower_than(ring: PackedVector2Array, w: float) -> bool:
 	return Geometry2D.offset_polygon(positive(ring), -w * 0.5).is_empty()
 
 
-## `narrower_than` for a region WITH holes: its outer shrunk by w/2, less every hole grown by w/2,
-## leaves nothing. A thin annulus -- a hole's rim left showing round a cover a hair smaller than it --
-## is narrow though its outer alone is not. (`grow` cannot answer this: it assumes a hole stays inside
-## the shrunk outer, which is exactly what fails here.)
-static func region_narrower_than(r: Dictionary, w: float) -> bool:
-	if narrower_than(r["outer"], w):
-		return true
-	var holes: Array = r["holes"]
-	if holes.is_empty():
-		return false
-	var shrunk: Array[Dictionary] = []
-	for piece in Geometry2D.offset_polygon(positive(r["outer"]), -w * 0.5):
-		shrunk.append(make(piece))
-	var grown: Array[Dictionary] = []
-	for h: PackedVector2Array in holes:
-		for piece in Geometry2D.offset_polygon(positive(h), w * 0.5):
-			grown.append(make(piece))
-	return difference(shrunk, grown).is_empty()
-
-
 ## Outer area minus hole area, cells^2.
 static func net_area(r: Dictionary) -> float:
 	var a := absf(TopologyOps.signed_area(r["outer"]))

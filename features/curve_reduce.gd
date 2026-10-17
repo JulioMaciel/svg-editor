@@ -1,8 +1,7 @@
 class_name CurveReduce
 extends RefCounted
 ## Priority-queue anchor reduction for a closed or open bezier subpath -- grid Simplify's reducer,
-## the editor's only one. It replaced an older index-order greedy reducer (since deleted); what that
-## one got wrong is why this one is shaped the way it is.
+## the editor's only one.
 ## Pure static geometry -- no tree, no document, no UI. See .claude/docs/SIMPLIFY.md.
 ##
 ## Three things the old greedy sweep got wrong, fixed here:
@@ -112,8 +111,6 @@ static func build(sp: SvgSubpath, pinned: Dictionary = {}, forbidden: Dictionary
 	var t_out: Array[Vector2] = []
 	t_in.resize(n)
 	t_out.resize(n)
-	var start_i := 0 if sp.closed else 1
-	var stop_i := n if sp.closed else n - 1
 	for i in n:
 		if not sp.closed and (i == 0 or i == n - 1):
 			seq.corner[i] = true

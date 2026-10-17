@@ -17,12 +17,6 @@ func set_thumb(thumb: Dictionary) -> void:
 	queue_redraw()
 
 
-## A build is queued for this Line (keeps drawing its current art, or a placeholder).
-func set_pending(on: bool) -> void:
-	look.pending = on
-	queue_redraw()
-
-
 ## Relative-scale mode: cells a whole tile spans (0 = fit its own bbox). Only a tile uses it.
 func set_extent(cells: float) -> void:
 	if is_equal_approx(look.extent, cells):

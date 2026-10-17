@@ -16,16 +16,12 @@ extends RefCounted
 ## -- see AssetClassNaming's `render_category` constants) or a creature family in DynamicAssets is
 ## then just one row in a shared `const _ROWS: Dictionary[StringName, Dictionary]` lookup table, keyed
 ## by a literal CONSTANT_CASE StringName (`&"ROCK_A"`, `&"WOLF"`, ...) -- not a whole hand-duplicated
-## class (reverses this file's original one-inner-class-per-asset/family design -- see CLAUDE.md's
-## Standing decision for why), not a per-asset `static var` + `_static_init()` assignment or an `enum`
-## member (2026-08-21 (2)/(3) collapsed that further), and (2026-08-22) no longer even a per-asset
-## `const NAME := &"path"` declaration ON StaticAssets/DynamicAssets themselves -- that identifier now
-## lives in exactly ONE place, `VisualAssets`'s own enum member name (see `build_visual_assets_source`'s
+## class -- not a per-asset inner class, `static var`, `enum` member or `const NAME := &"path"` on
+## StaticAssets/DynamicAssets themselves: that identifier lives in exactly ONE place, `VisualAssets`'s own enum member name (see `build_visual_assets_source`'s
 ## doc comment and GAME_ASSET_CLASSES.md). Game code calls
 ## `StaticAssets.spawn_immutable(VisualAssets.Static.ROCK_A)` /
-## `DynamicAssets.spawn_mesh_move(VisualAssets.MeshMove.WOLF)` (2026-08-23 `spawn_*` convenience
-## methods, one per `VisualAssets` category, folding the old `spawn(VisualAssets.get_..._path(...))`
-## two-call chain into one -- deliberately added to StaticAssets/DynamicAssets rather than
+## `DynamicAssets.spawn_mesh_move(VisualAssets.MeshMove.WOLF)` (`spawn_*` convenience
+## methods, one per `VisualAssets` category -- deliberately on StaticAssets/DynamicAssets rather than
 ## `VisualAssets` itself, which stays a thin facade with zero reference to either render class) --
 ## `VisualAssets` reads the StringName straight back off its own enum member's name via reflection
 ## (`EnumType.find_key(member)`), so it never needs a redundant per-asset lookup table of its own
@@ -632,8 +628,7 @@ static func _spawn_method_name(getter_name: String) -> String:
 ## resolved static row (`_collect_static_rows`) via `StaticAssets.spawn_immutable(...)`/
 ## `spawn_shader_move(...)`/`spawn_vx(...)` + `.place()` and spawns every resolved dynamic row
 ## (`_collect_dynamic_rows`) via `DynamicAssets.spawn_mesh_move(...)`, picking which one per row
-## through `_visual_ref_for_render_category`/`_spawn_method_name` (2026-08-23) rather than a
-## per-asset const on StaticAssets/DynamicAssets themselves (removed 2026-08-22), then
+## through `_visual_ref_for_render_category`/`_spawn_method_name`, then
 ## demonstrates the live `place()`/`remove()` API via left/right click on the FIRST static row --
 ## deliberately not name-specific, this is a real usage reference for whatever the current export
 ## actually contains, not a hand-picked showcase. Sizes are baked in as literal `Vector2`s from each
@@ -1125,12 +1120,8 @@ static func _vector2_lit(v: Vector2) -> String:
 ## codegen keeps going rather than one asset's `const` identifier silently colliding with another's,
 ## even though the underlying StringName path values themselves never collide -- see
 ## `_collect_static_rows`'s own doc comment) -- same idiom as
-## AtlasExportCoordinator._unique_asset_name. Unlike this function's brief history earlier this
-## session, there's no longer a native-Godot-class-name check here: that guarded against a generated
-## `class Tree extends ...:` shadowing the engine's own `Tree` class, a risk that no longer exists now
-## that codegen emits a plain member identifier (a `const`, formerly an `enum` member, formerly a
-## `static var`) instead of a class per asset/family -- none of those ever trigger that "hides a
-## native class" warning.
+## AtlasExportCoordinator._unique_asset_name. No native-class-name check: codegen emits plain member
+## identifiers, never a class per asset, so nothing can shadow an engine class.
 static func _unique_name(base_name: String, used_names: Dictionary[String, int]) -> String:
 	var n0 := base_name if not base_name.is_empty() else "ASSET"
 	if not used_names.has(n0):

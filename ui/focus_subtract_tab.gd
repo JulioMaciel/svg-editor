@@ -45,10 +45,6 @@ func reset_knobs() -> void:
 	_on_z(false, false)
 
 
-func z_check() -> CheckBox:
-	return _z
-
-
 func _on_z(on: bool, emit: bool) -> void:
 	if _pick_btn != null:
 		_pick_btn.disabled = on

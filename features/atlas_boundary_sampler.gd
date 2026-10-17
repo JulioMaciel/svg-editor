@@ -1,12 +1,8 @@
 class_name AtlasBoundarySampler
 extends RefCounted
 ## Pure AssetDocument -> face-fill geometry, grid-cell space, for the game-atlas bake
-## (`AtlasExportCoordinator`/`PolygonSdf`). Edges have no outline of their own to bake anymore (see
-## CLAUDE.md) -- every visible shape (an ordinary shape or a
-## ribbon-shape line) is just a face's own fill, so this collapsed back to a thin
-## wrapper over `FaceBoundarySampler`. Kept under its own name/signature (including the now-unused
-## `texels_per_cell` param, which used to size `StrokeRibbon`'s cap-facet-count clamp) so
-## `AtlasExportCoordinator` needed no changes. An outline shape (a Layer Outline) bakes automatically here -- it's an
+## (`AtlasExportCoordinator`/`PolygonSdf`). Every visible shape (an ordinary shape or a ribbon-shape line) is
+## just a face's own fill, so this is a thin wrapper over `FaceBoundarySampler`. An outline shape (a Layer Outline) bakes automatically here -- it's an
 ## ordinary `FaceData` in `doc.faces`, nothing bake-specific to do for it. A face's `holes` entry is
 ## its hole rings (`FaceData.holes`, .claude/docs/HOLES.md), sampled like its outer; an outline or Line
 ## band carries one too, the same annulus shape SvgFlatten returns for an SVG node. A Line (`doc.lines`, .claude/docs/LINES.md) is the one geometry kind

@@ -65,10 +65,6 @@ static func of_faces(doc: AssetDocument, p_face_ids: Array[int], p_line_ids: Arr
 	return s
 
 
-func is_layer() -> bool:
-	return kind == Kind.LAYER
-
-
 ## The layer a generated outline is minted on: the layer itself, or -- for a face set -- the backmost face's layer
 ## (the first Line's when there are no faces). -1 when nothing resolves.
 func host_layer(doc: AssetDocument) -> int:

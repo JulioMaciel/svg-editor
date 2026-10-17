@@ -31,7 +31,6 @@ func test_a_layer_source_is_the_layer() -> void:
 	var doc := _doc()
 	var layer := doc.layers.order()[0]
 	var s := OutlineSource.of_layer(layer)
-	assert_true(s.is_layer())
 	assert_eq(s.host_layer(doc), layer)
 	assert_eq(s.anchor, -1)
 

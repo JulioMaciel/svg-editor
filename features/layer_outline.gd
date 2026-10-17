@@ -14,8 +14,7 @@ extends RefCounted
 ## -- a grid shape is one connected piece, never a compound of disjoint outlines (the user's rule,
 ## 2026-09-26; this used to be one compound for the whole layer). A GENUINE enclosed gap in a piece (the
 ## inside of a belt ring, a donut's hole) is a HOLE RING of that piece's one face (`FaceData.holes`,
-## .claude/docs/HOLES.md) -- no seams, no compound (until 2026-10-10 the grid had no holes and such a piece was split
-## into the touching parts of a `part_of` compound); a gap the recipe's gap rule fills (by default one narrower than
+## .claude/docs/HOLES.md) -- no seams, no compound; a gap the recipe's gap rule fills (by default one narrower than
 ## the ring's own width, `RegionBool.narrower_than`) is filled in instead.
 ##
 ## Generated ONCE, never live-linked (unlike a face's outline, which is resolved at draw/bake time). The user edits the shape

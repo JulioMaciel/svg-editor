@@ -6,8 +6,7 @@ extends RefCounted
 ## bezier segments rather than raw digitized samples. An over-anchored outline (a polyline-traced
 ## circle, a Clipper result's dense ring) collapses to a handful of anchors and CURVED segments
 ## instead -- `RingRefit` (Subtract's and Layer Outline's rebuilt rings) relies on it. `SvgToGrid`
-## used to refit every imported subpath here too; it no longer does
-## (a conversion is faithful, reducing is the grid Simplify panel's job -- see that file), and only
+## does not refit (a conversion is faithful, reducing is the grid Simplify panel's job) and only
 ## borrows `pad_lens`. Pure logic -- no doc, no store, no UI.
 ##
 ## Two things are preserved exactly, everything else is free to move within `tol`:
@@ -463,10 +462,9 @@ static func _split_segment(seg: _Seg) -> Array[_Seg]:
 
 ## A closed TWO-anchor subpath -- a lens/crescent drawn as two bowed segments, a common way to author
 ## a mouth or an eyelid -- padded to 3 anchors by the same exact midpoint split, its shape untouched.
-## It used to be returned as-is, and every grid face needs 3 corners, so `SvgToGrid` dropped it as
-## "collapsed": the viking draft lost its mouth and lower lip that way (2026-09-23). Public because
-## `SvgToGrid` no longer refits (see its class doc) -- padding a lens is the one piece of the fit its
-## conversion still needs, and it is exact.
+## A lens returned as-is would be dropped by `SvgToGrid` as "collapsed" (every grid face needs 3 corners).
+## Public because `SvgToGrid` does not refit -- padding a lens is the one piece of the fit its conversion
+## still needs, and it is exact.
 static func pad_lens(sp: SvgSubpath) -> SvgSubpath:
 	if sp.is_straight():
 		return sp.clone()  # two straight segments over one chord enclose no area -- nothing to keep

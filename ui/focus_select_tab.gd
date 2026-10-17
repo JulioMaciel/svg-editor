@@ -90,10 +90,6 @@ func small_pct() -> float:
 	return _small.value
 
 
-func set_small_pct(pct: float) -> void:
-	_small.value = pct
-
-
 ## Rebuilds the colour chips from `entries` ({color, count}, biggest first).
 func set_palette(entries: Array[Dictionary]) -> void:
 	for c in _chips.get_children():
@@ -190,16 +186,9 @@ static func _pct_text(v: float) -> String:
 
 # --- Test seams ---------------------------------------------------------------------------------
 
-func chip_count() -> int:
-	return _chips.get_child_count()
-
 
 func remove_button() -> Button:
 	return _remove_btn
-
-
-func move_button() -> Button:
-	return _move_btn
 
 
 func dest_button() -> OptionButton:

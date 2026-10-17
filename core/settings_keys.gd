@@ -95,7 +95,7 @@ const ATLAS_RES_PATH_PREFIX := &"res_path_prefix" # String — res://-relative m
 
 # --- Project defaults (not keys; convenience for getters) -------------------
 const DEFAULT_PROJECTS_DIR := "C:/Users/User/Documents/Godot/svg-editor/projects"
-## The single asset store file (see AssetStore/AssetStoreIO) — replaced one-.svgart-file-per-asset.
+## The single asset store file (see AssetStore/AssetStoreIO).
 const DEFAULT_STORE_PATH := "C:/Users/User/Documents/Godot/svg-editor/projects/library.svgartdb"
 const DEFAULT_PX_PER_CELL := 16
 const DEFAULT_PAINT_COLOR := Color(0.55, 0.7, 0.9, 1.0)
