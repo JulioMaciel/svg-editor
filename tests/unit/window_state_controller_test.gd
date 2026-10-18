@@ -26,3 +26,19 @@ func test_fit_zoom_leaves_a_freeform_document_alone() -> void:
 	shell._canvas.set_zoom(0.05)
 	shell._window_state.fit_zoom()
 	assert_eq(shell._canvas.get_zoom(), 0.05)
+
+
+func test_onscreen_position_keeps_a_visible_window() -> void:
+	var screens: Array[Rect2i] = [Rect2i(0, 0, 1920, 1080)]
+	assert_eq(WindowStateController.onscreen_position(Vector2i(100, 80), Vector2i(1200, 800), screens), Vector2i(100, 80))
+
+
+func test_onscreen_position_recenters_a_window_left_on_a_missing_monitor() -> void:
+	var screens: Array[Rect2i] = [Rect2i(0, 0, 1920, 1080)]
+	var p := WindowStateController.onscreen_position(Vector2i(2600, 100), Vector2i(1200, 800), screens)
+	assert_eq(p, Vector2i(360, 140))
+
+
+func test_onscreen_position_accepts_a_window_on_a_second_screen() -> void:
+	var screens: Array[Rect2i] = [Rect2i(0, 0, 1920, 1080), Rect2i(1920, 0, 1920, 1080)]
+	assert_eq(WindowStateController.onscreen_position(Vector2i(2600, 100), Vector2i(1200, 800), screens), Vector2i(2600, 100))

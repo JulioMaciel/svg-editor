@@ -12,12 +12,7 @@ static func save(library: TextureLibrary, path: String) -> Error:
 		var err := DirAccess.make_dir_recursive_absolute(dir)
 		if err != OK:
 			return err
-	var f := FileAccess.open(path, FileAccess.WRITE)
-	if f == null:
-		return FileAccess.get_open_error()
-	f.store_string(JSON.stringify(library.to_json(), "\t"))
-	f.close()
-	return OK
+	return AtomicFile.write_text(path, JSON.stringify(library.to_json(), "\t"), true)
 
 
 ## Loads the library at `path`. Returns an empty (but usable) TextureLibrary if the file is

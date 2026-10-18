@@ -177,6 +177,10 @@ build_exe.ps1                     # release -> build\svg-editor.exe (PCK embedde
 - **Per-asset session memory + busy feedback** (2026-10-18): switching assets keeps the outgoing one's undo / selection / mode / camera for the
   session (`AssetSessions`, content-checked; `UNDO.md`). A synchronous op that can freeze the UI wraps its `apply` in `ShellBusy.run`.
   New destructive/slow ops pass a label to `begin_change(label)`. `CONTEXT_DOCK.md`
+- **Defensive floor** (2026-10-18): every persisted write goes through `AtomicFile.write_text` (tmp + swap, library keeps `.bak`); a boot that
+  cannot read the library quarantines it (`AssetStoreIO.open_recovering`) and never overwrites it; loaded scalars are clamped
+  (`AssetDocument.from_json`); per-frame grid/guide drawing is bounded by `CanvasGridSpan`; any new walk over user links (parent ids,
+  containers) carries a step cap or visited set; a long synchronous op is announced by `ShellBusy.run`/`run_sized` ("Processing" pill). `CONTEXT_DOCK.md`, `SESSION_LOG.md`
 - **Every toolbar action logs** (user rule, 2026-09-27): one compact `[tag]` line per action at baseline, id
   lists via `verbose_line`, `DebugLog` notation, agent-facing, no prose. A new toolbar feature adds its lines
   and its row in `SESSION_LOG.md` "Toolbar coverage".

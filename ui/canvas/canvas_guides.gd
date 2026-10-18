@@ -237,20 +237,21 @@ func paint_tile_grid() -> void:
 	# Freeform: no fixed extent — subdivision lines span whatever's currently visible instead.
 	var unit := _canvas._cam.base_cell_px * _canvas._cam.zoom
 	var rect := _canvas._visible_world_rect()
-	var x0 := floori(rect.position.x / float(tile_scale)) * tile_scale
-	var x1 := ceili((rect.position.x + rect.size.x) / float(tile_scale)) * tile_scale
-	var y0 := floori(rect.position.y / float(tile_scale)) * tile_scale
-	var y1 := ceili((rect.position.y + rect.size.y) / float(tile_scale)) * tile_scale
+	var stride := CanvasGridSpan.step(unit, tile_scale)
+	var x0 := floori(rect.position.x / float(stride)) * stride
+	var x1 := ceili((rect.position.x + rect.size.x) / float(stride)) * stride
+	var y0 := floori(rect.position.y / float(stride)) * stride
+	var y1 := ceili((rect.position.y + rect.size.y) / float(stride)) * stride
 	var vi := x0
 	while vi <= x1:
 		var x := _canvas._cam.pan.x + vi * unit
 		_canvas._ci.draw_line(Vector2(x, 0.0), Vector2(x, _canvas.size.y), ThemeProvider.COLOR_TILE_GRID, 2.0)
-		vi += tile_scale
+		vi += stride
 	var hj := y0
 	while hj <= y1:
 		var y := _canvas._cam.pan.y + hj * unit
 		_canvas._ci.draw_line(Vector2(0.0, y), Vector2(_canvas.size.x, y), ThemeProvider.COLOR_TILE_GRID, 2.0)
-		hj += tile_scale
+		hj += stride
 
 
 func paint_select_box() -> void:

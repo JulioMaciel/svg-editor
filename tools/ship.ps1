@@ -26,7 +26,7 @@ if ($Message -and $Add.Count -eq 0) { Write-Host "ship: -Message needs -Add <pat
 # 1. Parse check. Godot exits 0 even WITH script errors, so scan both streams.
 New-Item -ItemType Directory -Force -Path "build" | Out-Null
 $so = "build\parse_stdout.log"; $se = "build\parse_stderr.log"
-$p = Start-Process -FilePath $godot -ArgumentList @("--headless", "--path", $root, "--editor", "--quit") `
+$p = Start-Process -FilePath $godot -ArgumentList @("--headless", "--log-file", (Join-Path $root "build/godot_parse.log"), "--path", $root, "--editor", "--quit") `
 	-NoNewWindow -PassThru -Wait -RedirectStandardOutput $so -RedirectStandardError $se
 $bad = @(Get-Content $so, $se -ErrorAction SilentlyContinue | Where-Object { $_ -match 'SCRIPT ERROR|Parse Error|^ERROR:|Failed to load script' })
 if ($p.ExitCode -ne 0 -or $bad.Count -gt 0) {

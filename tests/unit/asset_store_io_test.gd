@@ -68,3 +68,48 @@ func test_a_file_without_a_recycle_bin_section_opens_with_an_empty_bin() -> void
 	var loaded := AssetStoreIO.open(path)
 	assert_eq(loaded.size(), 1)
 	assert_eq(loaded.bin.size(), 0)
+
+
+func _store_with(key: String) -> AssetStore:
+	var s := AssetStore.new()
+	s.serialize(key, AssetDocument.new())
+	return s
+
+
+func test_save_keeps_the_previous_file_as_bak() -> void:
+	var path := ROOT + "/library.svgartdb"
+	assert_eq(AssetStoreIO.save(_store_with("first"), path), OK)
+	assert_eq(AssetStoreIO.save(_store_with("second"), path), OK)
+	assert_true(AssetStoreIO.open(path).has("second"))
+	assert_true(AssetStoreIO.open(path + ".bak").has("first"))
+	assert_false(FileAccess.file_exists(path + ".tmp"), "no temp file is left behind")
+
+
+func test_open_recovering_restores_the_bak_and_keeps_the_bad_file() -> void:
+	var path := ROOT + "/library.svgartdb"
+	AssetStoreIO.save(_store_with("first"), path)
+	AssetStoreIO.save(_store_with("second"), path)
+	_write(path, "{ truncated")
+	var res := AssetStoreIO.open_recovering(path)
+	assert_true((res["store"] as AssetStore).has("first"))
+	assert_false(bool(res["locked"]))
+	assert_false(String(res["note"]).is_empty())
+	var kept := false
+	for f in DirAccess.get_files_at(ROOT):
+		kept = kept or f.contains(".corrupt-")
+	assert_true(kept, "the unreadable original is preserved, not overwritten")
+
+
+func test_open_recovering_without_a_bak_starts_empty_but_keeps_the_original() -> void:
+	var path := ROOT + "/library.svgartdb"
+	_write(path, "not json")
+	var res := AssetStoreIO.open_recovering(path)
+	assert_eq((res["store"] as AssetStore).size(), 0)
+	assert_false(bool(res["locked"]))
+	assert_false(String(res["note"]).is_empty())
+
+
+func test_open_recovering_clean_file_has_no_note() -> void:
+	var path := ROOT + "/library.svgartdb"
+	AssetStoreIO.save(_store_with("a"), path)
+	assert_eq(String(AssetStoreIO.open_recovering(path)["note"]), "")

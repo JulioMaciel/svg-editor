@@ -22,6 +22,7 @@ var _export_progress := ProgressBar.new()
 var _verbose_log := CheckButton.new()
 var _log_to_clipboard := Button.new()
 var _action_result := Label.new()
+var _busy := Label.new()  ## "processing" pill: the label of a long synchronous op (`ShellBusy`), hidden otherwise
 ## Guards set_action_result's auto-clear timer: bumped on every call, so a stale timer from an
 ## earlier message can never wipe out a newer one that arrived before it fired.
 var _action_result_token := 0
@@ -45,7 +46,10 @@ func _ready() -> void:
 	hb.add_child(_export_progress)
 	hb.add_child(_verbose_log)
 	hb.add_child(_log_to_clipboard)
+	hb.add_child(_busy)
 	hb.add_child(_action_result)
+	_busy.add_theme_color_override(&"font_color", ThemeProvider.COLOR_WARNING)
+	_busy.hide()
 	_setup_export_btn()
 	_setup_export_progress()
 	_setup_verbose_log()
@@ -212,6 +216,16 @@ func set_tiling(on: bool) -> void:
 const RESULT_HOLD_SEC := 4.0
 ## A refusal or failure stays up longer, so it can be read before it clears.
 const ERROR_HOLD_SEC := 7.0
+
+
+## The "processing" pill: `label` while a long op runs (the app is about to be unresponsive for it), empty hides it.
+func set_busy(label: String) -> void:
+	_busy.text = "" if label.is_empty() else "Processing: %s..." % label
+	_busy.visible = not label.is_empty()
+
+
+func is_busy_shown() -> bool:
+	return _busy.visible
 
 
 ## Transient result line for a one-shot toolbar action ("Simplified 12 shape(s): 340 -> 120

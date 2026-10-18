@@ -263,6 +263,12 @@ f12 Body/Head/Shape 2
 
 ## Housekeeping
 
+- **Engine log vs tests** (2026-10-18): `tests/run_tests.ps1` and `tools/ship.ps1` pass `--log-file build/godot_test.log` / `godot_parse.log`.
+  Godot keeps 5 files in `%APPDATA%/Godot/app_userdata/SVG Editor/logs/`; test runs used to rotate the EXE's `godot.log` (the only record of
+  a native crash) away. A log without `[exit]` in `_logs/` + the EXE's `godot.log` is now the crash evidence.
+- Boot `[io]` lines: `asset store unreadable ... locked=` (library failed to parse; original kept as `<path>.corrupt-<stamp>`, `.bak` tried),
+  `last launch did not finish opening X -- skipped` (the `boot_pending` setting survived a crash/hang), `layer parent cycle broken n=`.
+
 - `.gitignore` covers `/_logs/`; `export_presets.cfg`'s `exclude_filter` excludes `_logs/*` from
   the exported PCK. **Session logs contain real asset/file paths and must never ship inside a
   built EXE** — if either exclusion is ever touched, re-verify this.

@@ -55,7 +55,7 @@ func refresh() -> void:
 	_set_status(HINT)
 	for c in _rows.get_children():
 		_rows.remove_child(c)
-		c.free()
+		c.queue_free()  # never free(): a row button's own pressed signal can be what called refresh()
 	var last_cat := ""
 	for action in ShortcutActions.order():
 		var cat := ShortcutActions.category(action)

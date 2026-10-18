@@ -396,7 +396,7 @@ func _read_number() -> bool:
 		else:
 			_i = save
 	_num = _s.substr(start, _i - start).to_float()
-	return true
+	return is_finite(_num)  # "1e999" is INF: a failed number ends the path rather than feeding INF to the geometry
 
 
 ## Reads a coordinate pair into `_pt`, resolving a relative one against the current point.

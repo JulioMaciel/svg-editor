@@ -33,7 +33,9 @@ $scene = "res://tests/test_main.tscn"
 # non-interactive PowerShell, a bare `&` native-process call has silently
 # no-op'ed (zero output, $LASTEXITCODE unset) -- see build_exe.ps1 / CLAUDE.md
 # for the same issue and fix. Start-Process with explicit redirection is reliable.
-$godotArgs = @("--headless", "--path", $projectRoot, $scene)
+# --log-file keeps the headless runs' engine log OUT of user://logs: Godot keeps 5 files there, so test runs used to rotate
+# the EXE's own godot.log (the only record of a native crash) away within minutes.
+$godotArgs = @("--headless", "--log-file", (Join-Path $projectRoot "build/godot_test.log"), "--path", $projectRoot, $scene)
 # Everything after `--` is forwarded to the runner via OS.get_cmdline_user_args().
 if ($Filter) {
 	$godotArgs += @("--", $Filter)

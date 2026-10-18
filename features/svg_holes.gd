@@ -212,10 +212,12 @@ static func release(tree: SvgTree, id: int) -> Array[int]:
 ## The top-level hole (odd depth 1) ring `i` belongs to: itself, or the first one on its container chain.
 static func _owner(i: int, hole: Array, depth: PackedInt32Array, container: PackedInt32Array) -> int:
 	var j := i
-	while j != -1:
+	var steps := container.size() + 1  # identical overlapping rings can list each other as container: a cycle must end the walk
+	while j != -1 and steps > 0:
 		if depth[j] == 1 and hole[j]:
 			return j
 		j = container[j]
+		steps -= 1
 	return -1
 
 

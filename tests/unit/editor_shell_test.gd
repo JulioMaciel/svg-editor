@@ -580,6 +580,31 @@ func test_boot_opens_a_neighbour_when_the_last_asset_is_gone() -> void:
 	assert_eq(shell._store.size(), 1)
 
 
+func _two_asset_library() -> void:
+	var store := AssetStore.new()
+	store.serialize("z_crashy", AssetDocument.new())
+	store.serialize("a_fine", AssetDocument.new())
+	DirAccess.make_dir_recursive_absolute("user://svgedit_tmp_test")
+	AssetStoreIO.save(store, "user://svgedit_tmp_test/library.svgartdb")
+
+
+func test_boot_skips_a_last_asset_whose_open_never_finished() -> void:
+	_two_asset_library()
+	Settings.set_string(SettingsKeys.SECTION_EDITOR, SettingsKeys.EDITOR_LAST_DOCUMENT, "z_crashy")
+	Settings.set_bool(SettingsKeys.SECTION_EDITOR, SettingsKeys.EDITOR_BOOT_PENDING, true)
+	var shell := await _mount_shell()
+	assert_ne(shell._current_key, "z_crashy", "a flag left set by the last launch skips that asset once")
+
+
+func test_boot_clears_the_pending_flag_once_the_first_frames_drew() -> void:
+	_two_asset_library()
+	Settings.set_string(SettingsKeys.SECTION_EDITOR, SettingsKeys.EDITOR_LAST_DOCUMENT, "z_crashy")
+	var shell := await _mount_shell()
+	await _await_frames(3)
+	assert_eq(shell._current_key, "z_crashy")
+	assert_false(Settings.get_bool(SettingsKeys.SECTION_EDITOR, SettingsKeys.EDITOR_BOOT_PENDING, true))
+
+
 ## --- Open SVG (file bar, opens a real .svg file off disk) -----------------------------------------
 ## ShellSvgImport.open_path is the file_selected handler behind the "Open SVG" button; these call it
 ## directly the same way the arrange-menu tests call CanvasMenusController._on_arrange_menu_action for an unclickable

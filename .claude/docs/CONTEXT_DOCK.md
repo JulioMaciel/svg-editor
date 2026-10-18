@@ -105,6 +105,11 @@ A page opening or closing changes `_canvas_host`'s height, and so does the Mode 
   Filter / SVG Filter / SVG Colors pages close (before Esc would clear the selection they made).
 - A page's Apply that takes seconds runs through `ShellBusy.run` (status "X: working...", busy cursor, one frame, then the
   op; headless runs at once). A new slow op wraps its `apply` the same way.
+- **"Processing" pill** (2026-10-18): `ShellBusy.run` also shows `StatusBar.set_busy` ("Processing: X...", the shell wires `ShellBusy.indicator`)
+  for the length of the op; a second call while busy says "Still busy: X" instead of vanishing. An op whose cost scales with item count
+  uses `ShellBusy.run_sized(..., items)`: under `MIN_ITEMS` (150) it runs inline with no pill. A caller with no message channel passes
+  `Signal()`. The UI cannot animate inside a synchronous op -- the pill is the one frame drawn before the freeze.
+  Wrapped: Copy as Grid, Update Grid Asset, Paste SVG / Paste as Grid, Mirror (sized), plus the original Fit / Simplify / Subtract / target ops / Layer Outline.
 
 ## Not built (candidates)
 

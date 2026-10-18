@@ -23,6 +23,10 @@ var name: String = "untitled"
 ## a known, game-aligned repeat size — export, the tiling ghost preview and the shape-drop clamp all
 ## use it.
 var tile_period: int = 0
+const MAX_TILE_PERIOD: int = 1024  ## loaded `tile_period` bound (real tiles are 8..256)
+const MAX_PX_PER_CELL: int = 4096
+const MAX_COLOR_VARIANTS: int = 64
+
 var px_per_cell: int = SettingsKeys.DEFAULT_PX_PER_CELL
 var curved_faces: bool = SettingsKeys.DEFAULT_CURVED_FACES
 ## "" (uncategorized -- skipped by Atlas Export's codegen) / "prop" / "wind_plant" / "fx" /
@@ -118,12 +122,14 @@ func to_json() -> Dictionary:
 ## Reads a current-format document (see FORMAT_VERSION). A key no field reads is ignored.
 func from_json(d: Dictionary) -> void:
 	name = String(d.get("name", "untitled"))
-	tile_period = int(d.get("tile_period", 0))
-	px_per_cell = int(d.get("px_per_cell", SettingsKeys.DEFAULT_PX_PER_CELL))
+	# Bounded at the file boundary: a damaged value must not become a per-frame freeze (tile_period), a divide by zero
+	# (px_per_cell) or a thousand colour bakes (color_variant_count).
+	tile_period = clampi(int(d.get("tile_period", 0)), 0, MAX_TILE_PERIOD)
+	px_per_cell = clampi(int(d.get("px_per_cell", SettingsKeys.DEFAULT_PX_PER_CELL)), 1, MAX_PX_PER_CELL)
 	curved_faces = bool(d.get("curved_faces", false))
 	render_category = String(d.get("render_category", ""))
 	creature_facing = String(d.get("creature_facing", ""))
-	color_variant_count = int(d.get("color_variant_count", 0))
+	color_variant_count = clampi(int(d.get("color_variant_count", 0)), 0, MAX_COLOR_VARIANTS)
 	terrain_family = String(d.get("terrain_family", ""))
 	kind = String(d.get("kind", KIND_GRID))
 	svg = null

@@ -51,6 +51,10 @@ func paste() -> void:
 ## selected. Refused (status line + log, no undo step) when the grid can hold nothing of it. Split out so the headless
 ## runner, which has no OS clipboard, can drive it.
 func land_in_grid(tree: SvgTree) -> void:
+	await ShellBusy.run(_shell, "Paste SVG: working...", Signal(), _land_in_grid_now.bind(tree))
+
+
+func _land_in_grid_now(tree: SvgTree) -> void:
 	var plan := SvgGridPaste.plan(tree, _shell._doc)
 	var refusal: String = plan["refusal"]
 	if not refusal.is_empty():
@@ -100,6 +104,10 @@ func on_trace_applied(tree: SvgTree, px_per_cell: int) -> void:
 ## conversion (split out: the headless runner has no OS clipboard). `base` names the pair ("pasted" for SVG markup,
 ## "traced" for a Trace Image result).
 func land_as_grid(tree: SvgTree, px_per_cell: int, base: String = PASTED_BASE) -> void:
+	await ShellBusy.run(_shell, "Paste as Grid: working...", Signal(), _land_as_grid_now.bind(tree, px_per_cell, base))
+
+
+func _land_as_grid_now(tree: SvgTree, px_per_cell: int, base: String) -> void:
 	_shell._save()  # flush first -- the outgoing doc may be an unwritten untitled that unique_pair_base must see
 	var src := AssetDocument.new()
 	src.make_svg()

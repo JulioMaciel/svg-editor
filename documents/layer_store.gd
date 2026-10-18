@@ -4,6 +4,9 @@ extends RefCounted
 ## Entities (edges/faces) reference a layer id; cascading entity removal on layer delete is the
 ## document's concern, not this store's.
 
+## Deepest parent chain any walk follows. Real trees are 2-3 deep; this only ends a corrupt (cyclic) one.
+const MAX_DEPTH: int = 64
+
 var _layers: Dictionary[int, LayerData] = {}
 var _order: Array[int] = []     # layer ids, bottom -> top
 var _next_id: int = 0
@@ -139,10 +142,15 @@ func set_visible(id: int, v: bool) -> void:
 ## Figma). Every render/pick/edit call site reads visibility through this one method, so fixing it
 ## here covers all of them at once.
 func is_visible(id: int) -> bool:
-	var l := get_layer(id)
-	if l == null or not l.visible:
-		return false
-	return l.parent_id == -1 or is_visible(l.parent_id)
+	var cur := id
+	for _i in MAX_DEPTH:
+		var l := get_layer(cur)
+		if l == null or not l.visible:
+			return false
+		if l.parent_id == -1:
+			return true
+		cur = l.parent_id
+	return false
 
 
 func set_locked(id: int, v: bool) -> void:
@@ -154,12 +162,17 @@ func set_locked(id: int, v: bool) -> void:
 ## Same cascading rule as `is_visible` -- a locked "head" locks "eye R"/"eye L" too, without
 ## touching either sub-layer's own stored `locked` flag.
 func is_locked(id: int) -> bool:
-	var l := get_layer(id)
-	if l == null:
-		return false
-	if l.locked:
-		return true
-	return l.parent_id != -1 and is_locked(l.parent_id)
+	var cur := id
+	for _i in MAX_DEPTH:
+		var l := get_layer(cur)
+		if l == null:
+			return false
+		if l.locked:
+			return true
+		if l.parent_id == -1:
+			return false
+		cur = l.parent_id
+	return false
 
 
 func set_opacity(id: int, v: float) -> void:
@@ -367,3 +380,27 @@ func from_json(d: Dictionary) -> void:
 		var l := LayerData.from_json(item)
 		_layers[l.id] = l
 		_order.append(l.id)
+	var broken := break_parent_cycles()
+	if broken > 0:
+		DebugLog.line("[io] layer parent cycle broken n=%d" % broken)
+
+
+## Makes every layer whose parent chain loops back (a self-parent too) a root, so no walk up or down the tree can run away.
+## `can_set_parent` already stops the app making one; this only meets a damaged file. Returns how many layers it re-rooted.
+func break_parent_cycles() -> int:
+	var fixed := 0
+	for id in _order:
+		var seen: Dictionary[int, bool] = {id: true}
+		var cur := id
+		while true:
+			var l: LayerData = _layers[cur]
+			var p := l.parent_id
+			if p == -1 or not _layers.has(p):
+				break
+			if seen.has(p):
+				l.parent_id = -1
+				fixed += 1
+				break
+			seen[p] = true
+			cur = p
+	return fixed

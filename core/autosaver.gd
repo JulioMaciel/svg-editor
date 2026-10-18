@@ -11,8 +11,14 @@ var dirty := false
 ## writing by itself.
 var retry_failed := false
 
+## A retrying saver doubles its delay per consecutive failure up to this, so a locked file or a full disk is not re-serialized
+## (a big library, whole) every second forever.
+const MAX_RETRY_DELAY_SEC := 30.0
+
 var _timer := Timer.new()
 var _flush_action: Callable
+var _base_delay: float = 1.0
+var _fail_streak: int = 0
 
 
 ## `flush_action` MUST return bool: true = written (or nothing to do), false = write failed — a
@@ -22,6 +28,7 @@ var _flush_action: Callable
 ## immediately, so a plain synchronous flush_action's timing is completely unaffected.
 func _init(flush_action: Callable, delay_sec: float) -> void:
 	_flush_action = flush_action
+	_base_delay = delay_sec
 	_timer.one_shot = true
 	_timer.wait_time = delay_sec
 	_timer.timeout.connect(flush)
@@ -41,7 +48,12 @@ func flush() -> void:
 		return
 	dirty = false
 	var ok: bool = await _flush_action.call()
-	if not ok:
-		dirty = true
-		if retry_failed:
-			_timer.start()
+	if ok:
+		_fail_streak = 0
+		_timer.wait_time = _base_delay
+		return
+	dirty = true
+	if retry_failed:
+		_fail_streak += 1
+		_timer.wait_time = minf(_base_delay * pow(2.0, _fail_streak), MAX_RETRY_DELAY_SEC)
+		_timer.start()

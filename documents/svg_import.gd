@@ -54,6 +54,9 @@ static func parse(text: String, px_per_cell: int = 16) -> Dictionary:
 	return imp._run(text, px_per_cell)
 
 
+const MAX_NESTING: int = 128  ## deepest element nesting kept; real art is a handful of levels
+
+
 func _run(text: String, px_per_cell: int) -> Dictionary:
 	_tree = SvgTree.new()
 	_warnings = PackedStringArray()
@@ -91,6 +94,7 @@ func _walk(p: XMLParser) -> void:
 	var style_stack: Array[Dictionary] = []
 	var skip_depth := 0
 	var root_done := false
+	var nesting_warned := false
 
 	while p.read() == OK:
 		var t := p.get_node_type()
@@ -108,6 +112,15 @@ func _walk(p: XMLParser) -> void:
 		var name := p.get_node_name()
 		var empty := p.is_empty()  # self-closing: there will be no matching END
 		if skip_depth > 0:
+			if not empty:
+				skip_depth += 1
+			continue
+
+		# Every tree walk after the import recurses per level, so unbounded <g> nesting is a stack overflow waiting to happen.
+		if node_stack.size() >= MAX_NESTING:
+			if not nesting_warned:
+				nesting_warned = true
+				_warnings.append("Nested deeper than %d levels -- the deeper elements were dropped." % MAX_NESTING)
 			if not empty:
 				skip_depth += 1
 			continue
@@ -703,7 +716,7 @@ static func _ratio(s: String) -> float:
 
 static func _to_float(s: String, fallback: float) -> float:
 	var t := s.strip_edges()
-	return t.to_float() if t.is_valid_float() else fallback
+	return t.to_float() if t.is_valid_float() and is_finite(t.to_float()) else fallback
 
 
 static func _clamp01(v: float) -> float:
@@ -754,7 +767,7 @@ static func _floats(s: String) -> PackedFloat32Array:
 	var out := PackedFloat32Array()
 	for tok in s.replace(",", " ").split(" ", false):
 		var t := tok.strip_edges()
-		if t.is_valid_float():
+		if t.is_valid_float() and is_finite(t.to_float()):
 			out.append(t.to_float())
 	return out
 

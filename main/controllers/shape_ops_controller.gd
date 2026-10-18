@@ -85,6 +85,11 @@ func mirror(dir: int) -> void:
 		status_refusal.emit("Mirror: " + why)
 		DebugLog.line("[mirror] refused dir=%s: %s" % [dir_name, why])
 		return
+	var shapes := (target.get("faces", []) as Array).size()
+	await ShellBusy.run_sized(self, "Mirror: working...", status_message, _mirror_now.bind(target, dir, dir_name), shapes)
+
+
+func _mirror_now(target: Dictionary, dir: int, dir_name: String) -> void:
 	_ctx.begin_change("Mirror")
 	var res := ShapeMirror.mirror(_ctx.doc, target, dir)
 	_ctx.end_change()

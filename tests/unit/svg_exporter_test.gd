@@ -235,3 +235,12 @@ func test_a_name_with_illegal_id_characters_is_sanitized() -> void:
 	var t := _svg_tree_with_square(Vector2.ZERO, Vector2(2, 2))
 	t.get_node(t.roots()[0]).name = "my shape"
 	assert_false(SvgExporter.tree_to_svg(t, 16).contains('id="my shape"'))
+
+
+func test_node_named_grad_or_clip_does_not_hang_the_id_loop() -> void:
+	var t := _svg_tree_with_square(Vector2.ZERO, Vector2(2, 2))
+	var id := int(t.draw_list()[0]["id"])
+	t.get_node(id).name = "gradient1"
+	var svg := SvgExporter.tree_to_svg(t, 16)  # a hang here times the suite out
+	assert_contains(svg, "<svg")
+	assert_false(svg.contains("id=\"gradient1\""), "a name inside the generated-def namespace moves out of it")

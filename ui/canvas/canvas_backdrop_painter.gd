@@ -32,11 +32,12 @@ func paint_grid() -> void:
 	# Freeform (infinite) canvas: no fixed extent to bound the grid to — draw only across whatever
 	# world-space rect is currently visible, full-width/height across this control.
 	var rect := _canvas._visible_world_rect()
-	var x0 := floori(rect.position.x)
-	var x1 := ceili(rect.position.x + rect.size.x)
-	var y0 := floori(rect.position.y)
-	var y1 := ceili(rect.position.y + rect.size.y)
-	for i in range(x0, x1 + 1):
+	var stride := CanvasGridSpan.step(unit)
+	var x0 := floori(rect.position.x / float(stride)) * stride
+	var x1 := ceili((rect.position.x + rect.size.x) / float(stride)) * stride
+	var y0 := floori(rect.position.y / float(stride)) * stride
+	var y1 := ceili((rect.position.y + rect.size.y) / float(stride)) * stride
+	for i in range(x0, x1 + 1, stride):
 		var color_v := ThemeProvider.COLOR_GRID
 		if i == 0:
 			color_v = ThemeProvider.COLOR_GRID_AXIS
@@ -44,7 +45,7 @@ func paint_grid() -> void:
 			color_v = ThemeProvider.COLOR_GRID_MAJOR
 		var x := _canvas._cam.pan.x + i * unit
 		_canvas._ci.draw_line(Vector2(x, 0.0), Vector2(x, _canvas.size.y), color_v, 1.0)
-	for j in range(y0, y1 + 1):
+	for j in range(y0, y1 + 1, stride):
 		var color_h := ThemeProvider.COLOR_GRID
 		if j == 0:
 			color_h = ThemeProvider.COLOR_GRID_AXIS
@@ -65,12 +66,25 @@ func paint_decimal_grid() -> void:
 	if _canvas._doc.tile_period > 0:
 		var n := _canvas._doc.tile_period
 		var extent := n * unit
-		for i in range(n):
+		# Only the cells on screen, and each dashed line cut to the viewport: zoomed in on a big tile, the full-tile lines are
+		# millions of dashes for the few that show.
+		var vis := _canvas._visible_world_rect()
+		var i0 := clampi(floori(vis.position.x), 0, n)
+		var i1 := clampi(ceili(vis.end.x), 0, n)
+		var j0 := clampi(floori(vis.position.y), 0, n)
+		var j1 := clampi(ceili(vis.end.y), 0, n)
+		var sx0 := maxf(_canvas._cam.pan.x, 0.0)
+		var sx1 := minf(_canvas._cam.pan.x + extent, _canvas.size.x)
+		var sy0 := maxf(_canvas._cam.pan.y, 0.0)
+		var sy1 := minf(_canvas._cam.pan.y + extent, _canvas.size.y)
+		for i in range(i0, i1):
 			for k in range(1, 10):
 				var x := _canvas._cam.pan.x + i * unit + k * sub
-				_canvas._ci.draw_dashed_line(Vector2(x, _canvas._cam.pan.y), Vector2(x, _canvas._cam.pan.y + extent), ThemeProvider.COLOR_GRID_DECIMAL, 1.0, 3.0)
-				var y := _canvas._cam.pan.y + i * unit + k * sub
-				_canvas._ci.draw_dashed_line(Vector2(_canvas._cam.pan.x, y), Vector2(_canvas._cam.pan.x + extent, y), ThemeProvider.COLOR_GRID_DECIMAL, 1.0, 3.0)
+				_canvas._ci.draw_dashed_line(Vector2(x, sy0), Vector2(x, sy1), ThemeProvider.COLOR_GRID_DECIMAL, 1.0, 3.0)
+		for j in range(j0, j1):
+			for k in range(1, 10):
+				var y := _canvas._cam.pan.y + j * unit + k * sub
+				_canvas._ci.draw_dashed_line(Vector2(sx0, y), Vector2(sx1, y), ThemeProvider.COLOR_GRID_DECIMAL, 1.0, 3.0)
 		return
 	var rect := _canvas._visible_world_rect()
 	var x0 := floori(rect.position.x)

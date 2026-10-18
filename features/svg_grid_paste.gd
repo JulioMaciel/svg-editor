@@ -52,7 +52,9 @@ static func _look(grid: AssetDocument, layer_id: int) -> Dictionary:
 	var alpha := 1.0
 	var hidden := false
 	var id := layer_id
-	while id != -1 and grid.layers.has(id):
+	var steps := LayerStore.MAX_DEPTH
+	while id != -1 and grid.layers.has(id) and steps > 0:
+		steps -= 1
 		var l := grid.layers.get_layer(id)
 		alpha *= l.opacity
 		hidden = hidden or not l.visible

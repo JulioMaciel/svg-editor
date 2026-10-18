@@ -30,8 +30,30 @@ func restore() -> void:
 		win.size = size
 	var position := Settings.get_vector2i(SettingsKeys.SECTION_UI, SettingsKeys.UI_WINDOW_POSITION, Vector2i(-1, -1))
 	if position.x >= 0 and position.y >= 0:
-		win.position = position
+		win.position = onscreen_position(position, win.size, _screen_rects())
 	await ensure_fits_ui()
+
+
+## `pos` unchanged when a usable part of the window (a title-bar strip) lies on one of `screens`, else the window centered on
+## the first screen -- a monitor that is gone since the last session must not leave the app opening off-screen, which looks
+## like "it did not start".
+static func onscreen_position(pos: Vector2i, size: Vector2i, screens: Array[Rect2i]) -> Vector2i:
+	if screens.is_empty():
+		return pos
+	var strip := Rect2i(pos, Vector2i(maxi(size.x, 1), mini(maxi(size.y, 1), 48)))
+	for s in screens:
+		var hit := strip.intersection(s)
+		if hit.size.x >= 96 and hit.size.y >= 24:
+			return pos
+	var first := screens[0]
+	return first.position + Vector2i(maxi((first.size.x - size.x) / 2, 0), maxi((first.size.y - size.y) / 2, 0))
+
+
+static func _screen_rects() -> Array[Rect2i]:
+	var out: Array[Rect2i] = []
+	for i in DisplayServer.get_screen_count():
+		out.append(DisplayServer.screen_get_usable_rect(i))
+	return out
 
 
 ## Persists the geometry for the next session. A maximized window stores only the flag: its reported size / position are

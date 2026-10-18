@@ -907,3 +907,30 @@ func test_failure_reason_names_the_failing_steps_and_target() -> void:
 	assert_contains(r, "manifest write")
 	assert_contains(r, "C:/atlas")
 	assert_false(r.contains("shader write"))
+
+
+func test_second_export_while_one_runs_is_refused_and_the_first_still_finishes() -> void:
+	var c := _coordinator()
+	var store := _flat_store(["chair", "goblin"])
+	var first: Array = [null]
+	var start := func() -> void: first[0] = await c.run_export(store)
+	start.call()  # runs until its first await, so `running` is already set
+	assert_true(c.running)
+	var second: bool = await c.run_export(store)
+	assert_false(second)
+	assert_eq(c.last_failure, "an export is already running")
+	await _await_until(func() -> bool: return first[0] != null)
+	assert_true(first[0])
+	assert_false(c.running)
+
+
+func test_cancel_stops_the_export_and_clears_running() -> void:
+	var c := _coordinator()
+	var result: Array = [null]
+	var start := func() -> void: result[0] = await c.run_export(_flat_store(["chair", "goblin", "tree"]))
+	start.call()
+	c.cancel_requested = true
+	await _await_until(func() -> bool: return result[0] != null)
+	assert_false(result[0])
+	assert_eq(c.last_failure, "cancelled")
+	assert_false(c.running)

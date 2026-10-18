@@ -286,3 +286,13 @@ func test_an_svg_document_is_blank_until_it_has_a_node() -> void:
 	assert_true(doc.is_blank())
 	doc.svg.add(SvgNode.Kind.PATH)
 	assert_false(doc.is_blank())
+
+
+func test_from_json_clamps_damaged_scalars() -> void:
+	var doc := AssetDocument.new()
+	doc.from_json({"tile_period": 99999999, "px_per_cell": 0, "color_variant_count": 5000})
+	assert_eq(doc.tile_period, AssetDocument.MAX_TILE_PERIOD)
+	assert_eq(doc.px_per_cell, 1)
+	assert_eq(doc.color_variant_count, AssetDocument.MAX_COLOR_VARIANTS)
+	doc.from_json({"tile_period": -5})
+	assert_eq(doc.tile_period, 0)

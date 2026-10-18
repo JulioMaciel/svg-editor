@@ -203,6 +203,10 @@ func on_duplicate(key: String) -> void:
 ## SVG rows only: writes a grid-kind CONVERSION of `key` as its grid TWIN ("x_svg" -> "x", or "x-2" when
 ## "x" is taken). Non-destructive, does not switch the active document, takes no undo entry.
 func on_copy_as_grid(key: String) -> void:
+	await ShellBusy.run(self, "Copy as Grid: working...", status_message, _copy_as_grid_now.bind(key))
+
+
+func _copy_as_grid_now(key: String) -> void:
 	if key == _ctx.asset_key:
 		save_requested.emit()  # flush the live doc's own edits first, so the conversion isn't stale
 	var src := store.materialize(key)
@@ -252,6 +256,10 @@ func on_update_grid(key: String) -> void:
 ## Converts SVG asset `key` again over `grid_key`, keeping the old copy's game metadata. No undo entry;
 ## when `grid_key` is the open document it is re-adopted (its old history describes vanished geometry).
 func replace_grid_asset(key: String, grid_key: String) -> void:
+	await ShellBusy.run(self, "Update Grid Asset: working...", status_message, _replace_grid_now.bind(key, grid_key))
+
+
+func _replace_grid_now(key: String, grid_key: String) -> void:
 	if key == _ctx.asset_key or grid_key == _ctx.asset_key:
 		save_requested.emit()  # flush the live doc first, so an open SVG converts from its latest edits
 	var src := store.materialize(key)

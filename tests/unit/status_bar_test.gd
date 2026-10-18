@@ -185,3 +185,13 @@ func test_a_refusal_the_feature_already_logged_is_not_restated() -> void:
 	var all := LogCapture.text()
 	LogCapture.stop()
 	assert_false(all.contains("[refused]"))
+
+
+func test_busy_pill_shows_the_label_and_hides_when_cleared() -> void:
+	var bar := StatusBar.new()
+	_mount(bar)
+	assert_false(bar.is_busy_shown())
+	bar.set_busy("Simplify")
+	assert_true(bar.is_busy_shown())
+	bar.set_busy("")
+	assert_false(bar.is_busy_shown())

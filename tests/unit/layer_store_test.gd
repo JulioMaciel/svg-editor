@@ -581,3 +581,34 @@ func test_outline_recipe_is_sparse_and_round_trips() -> void:
 	var l2 := LayerData.from_json(l.to_json())
 	assert_eq(l2.outline.rings[0].width_cells, 0.25)
 	assert_eq(l2.outline.rings[0].color, Color.YELLOW)
+
+
+func _two_cycle_json() -> Dictionary:
+	return {"next_id": 2, "order": [
+		{"id": 0, "name": "A", "parent_id": 1},
+		{"id": 1, "name": "B", "parent_id": 0},
+	]}
+
+
+func test_from_json_breaks_a_parent_cycle() -> void:
+	var s := LayerStore.new()
+	s.from_json(_two_cycle_json())
+	assert_true(s.is_visible(0), "the walk up ends instead of recursing forever")
+	assert_false(s.is_locked(1))
+	assert_eq(s.get_layer(0).parent_id == -1 or s.get_layer(1).parent_id == -1, true)
+
+
+func test_from_json_roots_a_self_parent() -> void:
+	var s := LayerStore.new()
+	s.from_json({"next_id": 1, "order": [{"id": 0, "name": "A", "parent_id": 0}]})
+	assert_eq(s.get_layer(0).parent_id, -1)
+
+
+func test_valid_parent_chain_is_untouched() -> void:
+	var s := LayerStore.new()
+	s.from_json({"next_id": 2, "order": [
+		{"id": 0, "name": "A", "parent_id": -1},
+		{"id": 1, "name": "B", "parent_id": 0},
+	]})
+	assert_eq(s.get_layer(1).parent_id, 0)
+	assert_eq(s.break_parent_cycles(), 0)

@@ -12,6 +12,8 @@ const _NEW_KIND_LABELS: Array[String] = ["New Grid Asset", "New SVG Asset", "Tra
 
 var _doc: AssetDocument
 var _store: AssetStore  # every asset, resident in memory — see AssetStore/AssetStoreIO
+var _store_locked: bool = false  # the library file was unreadable AND could not be set aside: never write over it
+var _boot_note: String = ""  # what the boot load had to do to the library; shown once the status bar exists
 var _selection := SelectionModel.new()
 var _selection_readout := CoalescedCall.new(_refresh_selection_readout)
 var _history := History.new()
@@ -142,14 +144,18 @@ func _ready() -> void:
 	_setup_atlas_export()
 	_add_controllers()
 	_build_ui()
+	ShellBusy.indicator = _status.set_busy
 	_window_state.attach(_ctx, _root_ui, _canvas_host)
 	_session_log.attach(_ctx, _doc_saver, _status, _layers)
 	_commands.attach(_ctx, _layers_svc)
 	_setup_tools()
 	_open_initial_document()
+	if not _boot_note.is_empty():
+		_status.set_action_error(_boot_note)
 	await _window_state.restore()
 	get_tree().set_auto_accept_quit(false)
-	_window_state.schedule_startup_refit()
+	await _window_state.schedule_startup_refit()
+	Settings.set_bool(SettingsKeys.SECTION_EDITOR, SettingsKeys.EDITOR_BOOT_PENDING, false)  # the first frames drew: the open survived
 
 
 ## Feature controllers are shell children: Nodes whose own signals drive them, wired in _build_ui.
@@ -161,6 +167,7 @@ func _add_controllers() -> void:
 func _notification(what: int) -> void:
 	if what == NOTIFICATION_WM_CLOSE_REQUEST:
 		_session_log.on_quit()
+		_atlas_export.cancel_requested = true  # unstarted bake tasks turn into no-ops, so closing never waits out a whole export
 		_window_state.save()
 		_doc_saver.flush()
 		_tex_ws.flush()
@@ -456,11 +463,12 @@ func _setup_atlas_export() -> void:
 ## Loads the single asset store at boot; every asset lives resident from then on (AssetStore / AssetStoreIO). A missing or
 ## unparsable file starts empty (logged).
 func _load_store() -> void:
-	var loaded := AssetStoreIO.open(_store_path())
-	if loaded == null:
-		DebugLog.line("[io] asset store FAILED to parse %s -- starting empty" % _store_path())
-		loaded = AssetStore.new()
-	_store = loaded
+	var res := AssetStoreIO.open_recovering(_store_path())
+	_store = res["store"]
+	_store_locked = bool(res["locked"])
+	_boot_note = String(res["note"])
+	if not _boot_note.is_empty():
+		DebugLog.line("[io] asset store unreadable %s -- %s locked=%s" % [_store_path(), _boot_note, _store_locked])
 
 
 func _setup_autosave() -> void:
@@ -730,6 +738,9 @@ func _on_open_path(path: String) -> void:
 
 ## _doc_saver's flush action — serializes the active doc into the store and writes the whole store.
 func _write_current() -> bool:
+	if _store_locked:
+		# Reported once at boot; answering true stops the autosaver re-serializing the library every retry.
+		return true
 	_store.serialize(_current_key, _doc)
 	_ensure_dir(_store_path().get_base_dir())
 	var err := AssetStoreIO.save(_store, _store_path())
@@ -747,6 +758,9 @@ func _write_current() -> bool:
 ## progress dialog. Manual-only (status click / Ctrl+E). A coroutine: `run_export` yields between assets and bakes on
 ## worker threads.
 func _run_export() -> bool:
+	if _atlas_export.running:
+		_status.set_action_error("An export is already running")
+		return true  # a refusal, not a failure: the saver must not retry it
 	_status.set_export_running(true)
 	_export_progress_dialog.open()
 	var ok: bool = await _atlas_export.run_export(_store)
@@ -787,6 +801,14 @@ func _do_open(key: String) -> void:
 ## Never mints the blank first and opens over it -- that left one stray "untitled-N" per launch.
 func _open_initial_document() -> void:
 	var last := Settings.get_string(SettingsKeys.SECTION_EDITOR, SettingsKeys.EDITOR_LAST_DOCUMENT, "")
+	# The flag outlives a crash or a kill during the open below, so a last asset that takes the editor down is skipped once
+	# instead of failing every launch the same way.
+	if Settings.get_bool(SettingsKeys.SECTION_EDITOR, SettingsKeys.EDITOR_BOOT_PENDING, false):
+		DebugLog.line("[io] last launch did not finish opening %s -- skipped" % last)
+		_boot_note = "Last launch did not finish opening '%s' -- opened another asset instead" % last
+		_assets.open_neighbor("", "")
+		return
+	Settings.set_bool(SettingsKeys.SECTION_EDITOR, SettingsKeys.EDITOR_BOOT_PENDING, true)
 	if _store.has(last):
 		_do_open(last)
 	else:

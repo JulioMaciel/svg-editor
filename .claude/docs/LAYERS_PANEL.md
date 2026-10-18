@@ -611,3 +611,9 @@ blob on the flat panel colour.
 **Standing decision (user request, 2026-10-07).** Each layer's block is shaded full-width, one `BAND_STEP`
 lighter per nesting level (by `parent_id`), root = the panel colour, in both List and Grid views; the band is
 drawn by the row / `TileFlow` itself and re-pushed on every refresh pass, never by a wrapper node.
+
+## Parent chains are acyclic by construction (2026-10-18)
+
+`LayerStore.can_set_parent` stops the app making a cycle; `LayerStore.from_json` calls `break_parent_cycles` (a self-parent or a loop becomes
+a root, one `[io] layer parent cycle broken` line) so a damaged file cannot recurse a walk forever. The walk-up loops (`is_visible`,
+`is_locked`, `SvgGridPaste._look`) also stop at `LayerStore.MAX_DEPTH` (64).

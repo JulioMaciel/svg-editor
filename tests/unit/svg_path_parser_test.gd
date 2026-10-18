@@ -281,3 +281,11 @@ func _centroid(pts: PackedVector2Array) -> Vector2:
 ## ULPs, so the framework's exact assert_eq is the wrong tool for a computed control point.
 func _assert_near(actual: Vector2, expected: Vector2, tol: float = 0.0001) -> void:
 	assert_lt(actual.distance_to(expected), tol, "expected ~%s, got %s" % [expected, actual])
+
+
+func test_infinite_number_ends_the_path_instead_of_reaching_the_geometry() -> void:
+	var subs := SvgPathParser.parse("M 0 0 L 1e999 5 L 2 2")
+	assert_lt(subs.size(), 2)
+	for sp in subs:
+		for a: Vector2 in sp.anchors:
+			assert_true(is_finite(a.x) and is_finite(a.y), "no INF anchor survives")

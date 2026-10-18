@@ -89,7 +89,26 @@ func setup(library: TextureLibrary) -> void:
 ## `export_item_logged` (one line per notable event, including which cache outcome each asset hit)
 ## throughout -- AtlasExportProgressDialog is the intended consumer of all three, StatusBar only needs
 ## `export_progress`.
+## True while a `run_export` is in flight. A second one started meanwhile would bake and write the same atlas pages and
+## manifest alongside the first, so callers refuse instead (`EditorShell._run_export`).
+var running: bool = false
+## Set on quit: unstarted bake tasks become no-ops and the run stops after the in-flight ones, so closing the window never
+## waits for a whole export.
+var cancel_requested: bool = false
+
+
 func run_export(store: AssetStore) -> bool:
+	if running:
+		last_failure = "an export is already running"
+		return false
+	running = true
+	cancel_requested = false
+	var ok: bool = await _export_job(store)
+	running = false
+	return ok
+
+
+func _export_job(store: AssetStore) -> bool:
 	var page_size := Settings.get_int(SettingsKeys.SECTION_ATLAS, SettingsKeys.ATLAS_PAGE_SIZE, SettingsKeys.DEFAULT_ATLAS_PAGE_SIZE)
 	var target_dir := Settings.get_string(SettingsKeys.SECTION_ATLAS, SettingsKeys.ATLAS_TARGET_DIR, SettingsKeys.DEFAULT_ATLAS_TARGET_DIR)
 	var manifest_path := target_dir.path_join("atlas_manifest.json")
@@ -288,12 +307,14 @@ func run_export(store: AssetStore) -> bool:
 	for i in jobs.size():
 		var job: Dictionary = jobs[i]
 		var idx := i
-		task_ids.append(WorkerThreadPool.add_task(func() -> void: bake_results[idx] = AtlasBake.bake(job)))
+		task_ids.append(WorkerThreadPool.add_task(func() -> void:
+			if not cancel_requested:
+				bake_results[idx] = AtlasBake.bake(job)))
 
 	var task_done: Array[bool] = []
 	task_done.resize(task_ids.size())
 	var baked_done := 0
-	while baked_done < task_ids.size():
+	while baked_done < task_ids.size() and not cancel_requested:
 		for i in task_ids.size():
 			if not task_done[i] and WorkerThreadPool.is_task_completed(task_ids[i]):
 				task_done[i] = true
@@ -308,6 +329,9 @@ func run_export(store: AssetStore) -> bool:
 			await get_tree().process_frame
 	for tid in task_ids:
 		WorkerThreadPool.wait_for_task_completion(tid)
+	if cancel_requested:
+		last_failure = "cancelled"
+		return false
 	done_steps = mini(done_steps + jobs.size(), total_steps)
 	export_progress.emit(done_steps, total_steps)
 

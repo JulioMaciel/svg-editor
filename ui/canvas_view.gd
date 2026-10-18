@@ -1864,8 +1864,9 @@ func _draw_shape_ghost() -> void:
 			var s := _world_screen(p)
 			_ci.draw_rect(Rect2(s - Vector2(3.0, 3.0), Vector2(6.0, 6.0)), ThemeProvider.COLOR_SHAPE_PREVIEW_LINE)
 		if ghosts.axis_a != ghosts.axis_b:
-			_ci.draw_dashed_line(_world_screen(ghosts.axis_a), _world_screen(ghosts.axis_b),
-				ThemeProvider.COLOR_SHAPE_PREVIEW_LINE, 1.5, 6.0)
+			var seg := CanvasGridSpan.clip_segment(_world_screen(ghosts.axis_a), _world_screen(ghosts.axis_b), Rect2(Vector2.ZERO, size))
+			if seg.size() == 2:
+				_ci.draw_dashed_line(seg[0], seg[1], ThemeProvider.COLOR_SHAPE_PREVIEW_LINE, 1.5, 6.0)
 		return
 	CanvasDraw.begin_world(_ci, _cam)
 	for i in ghosts.ring_pts.size():

@@ -170,6 +170,9 @@ static func _unique_id_names(tree: SvgTree) -> Dictionary:
 		if n == null or n.name.is_empty():
 			continue
 		var base := _sanitize_id(n.name)
+		# A "grad*" / "clip*" name can never escape the loop below by suffixing (the prefix stays), so it leaves that namespace first.
+		if base.begins_with("grad") or base.begins_with("clip"):
+			base = "n_" + base
 		var candidate := base
 		var suffix := 2
 		# The generated def ids share this namespace, so a name colliding with one has to move too.

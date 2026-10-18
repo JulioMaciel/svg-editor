@@ -1097,3 +1097,10 @@ not — a filled+stroked node converts to a real `Stroke` property (`.claude/doc
 exact width and colour rather than a fixed-1-cell Border (the per-shape Border is retired), and a stroke's ribbon outline is offset
 from the curved centerline, not flattened to straight edges. Full detail in
 `.claude/docs/SVG_ASSETS.md`.
+
+## Input limits (2026-10-18)
+
+A non-finite number (`1e999`) fails the path / attribute it sits in (`SvgPathParser`, `SvgImport._to_float` / `_floats`), so INF never
+reaches Clipper or a draw call. Element nesting deeper than `SvgImport.MAX_NESTING` (128) is dropped with a warning (every tree walk after the
+import recurses per level). SVG export moves a node named `grad*` / `clip*` out of the generated-def id namespace (`n_` prefix) so the
+unique-id loop in `SvgExporter._unique_id_names` always ends.

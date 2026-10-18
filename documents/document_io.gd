@@ -9,12 +9,7 @@ const EXTENSION := "svgart"
 
 static func save(doc: AssetDocument, path: String) -> Error:
 	var text := JSON.stringify(doc.to_json(), "\t")
-	var f := FileAccess.open(path, FileAccess.WRITE)
-	if f == null:
-		return FileAccess.get_open_error()
-	f.store_string(text)
-	f.close()
-	return OK
+	return AtomicFile.write_text(path, text)
 
 
 ## Loads a document from `path`. Returns null on a missing file or parse error (caller handles).

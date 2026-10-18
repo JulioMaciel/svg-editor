@@ -581,3 +581,14 @@ func test_two_nodes_sharing_a_clip_path_get_independent_geometry() -> void:
 	a.clip_subpaths[0].anchors[0] = Vector2(99, 99)
 	assert_ne(b.clip_subpaths[0].anchors[0], Vector2(99, 99),
 		"editing one node's clip must not rewrite another's")
+
+
+func test_absurd_group_nesting_is_cut_off_with_a_warning() -> void:
+	var depth := SvgImport.MAX_NESTING + 40
+	var svg := '<svg xmlns="http://www.w3.org/2000/svg">' + "<g>".repeat(depth) + '<rect width="1" height="1"/>' + "</g>".repeat(depth) + "</svg>"
+	var res := SvgImport.parse(svg)
+	var found := false
+	for w in res["warnings"]:
+		found = found or String(w).contains("Nested deeper")
+	assert_true(found)
+	assert_lt((res["tree"] as SvgTree).size(), SvgImport.MAX_NESTING + 5)
