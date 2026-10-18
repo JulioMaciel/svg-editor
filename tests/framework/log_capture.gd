@@ -32,7 +32,7 @@ static func lines(tag: String) -> PackedStringArray:
 static func stop() -> void:
 	DebugLog.set_enabled(false)
 	DebugLog.set_verbose(false)
-	DebugLog.use_log_dir_for_test(DebugLog.DEFAULT_LOG_DIR)
+	DebugLog.restore_log_dir()
 	_clear()
 
 

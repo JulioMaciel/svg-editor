@@ -6,40 +6,52 @@ class_name DebugLog
 ## layer=...` line is written only when that context actually changes, so ordinary lines never
 ## need to restate it. Flushing per line means the log survives a crash. An opt-in verbose mode
 ## (StatusBar "Verbose log" toggle, `verbose_line`) exists for recurring bug hunts that need more
-## than the compact baseline — see .claude/docs/SESSION_LOG.md.
+## than the compact baseline — see .claude/docs/SESSION_LOG.md. The session file opens lazily on the
+## first real line (an enabled-but-silent process leaves no file), and `@ HH:MM` / `>> ctx` lines are
+## written lazily in front of the next action line. Thread-safe: worker threads (bakes, trace jobs)
+## and `DebugLogSink` write too.
 
 const DEFAULT_LOG_DIR := "C:/Users/User/Documents/Godot/svg-editor/_logs"
 const MAX_SESSIONS := 20  # newest sessions kept; oldest pruned on each new launch
 
 static var _log_dir := DEFAULT_LOG_DIR
+static var _home_dir := DEFAULT_LOG_DIR  # where `restore_log_dir` goes back to: a sandboxed process (tests, CLIs) moves it
 static var _session_path := ""
 static var _file: FileAccess
 static var _enabled: bool = true
 static var _verbose: bool = false  # driven by the `debug/verbose_log_enabled` setting
+static var _lock := Mutex.new()  # recursive: a write may nest (open -> reset line)
 
-static var _ctx_asset := ""
+static var _ctx_asset := ""  # the latest requested context ...
 static var _ctx_tool := ""
 static var _ctx_layer := -1
-static var _ctx_emitted := false  # false until the first set_context() call, so it always writes
+static var _ctx_emitted := false  # false until the first set_context() call
+static var _w_asset := ""  # ... and the last one actually written
+static var _w_tool := ""
+static var _w_layer := -1
+static var _w_emitted := false
+static var _last_minute := ""  # the `@ HH:MM` last written
+static var _clock: Callable = _system_minute
 
 
-## Enable/disable logging (driven by the `debug/log_enabled` setting). Enabling opens this
-## process's session file the first time (does nothing if one is already open, so toggling the
-## setting off then on mid-session resumes the same file rather than starting a new one).
+## Enable/disable logging (driven by the `debug/log_enabled` setting). The session file opens on the first line
+## written, so toggling the setting off then on mid-session resumes the same file, and a process that never logs
+## (a test run, a CLI) creates none -- an empty file would still count against `MAX_SESSIONS` and evict a real one.
 static func set_enabled(enabled: bool) -> void:
 	_enabled = enabled
-	if enabled and _file == null:
-		_open_new_session()
 
 
 static func line(text: String) -> void:
 	if not _enabled:
 		return
+	_lock.lock()
 	if _file == null:
 		_open_new_session()
 	if _file != null:
+		_write_prefix()
 		_file.store_line(text)
 		_file.flush()
+	_lock.unlock()
 
 
 ## Enable/disable verbose mode (driven by the StatusBar "Verbose log" toggle). Gates `verbose_line`
@@ -111,23 +123,23 @@ static func session_path() -> String:
 	return _session_path
 
 
-## Writes a `>> ctx` line only when the asset/tool/layer tuple differs from the last one written
-## — callers just pass current state on every tool/layer/asset switch, no diffing needed on their
-## end. Keeps ordinary action lines from having to restate context that hasn't changed.
+## Records the asset/tool/layer tuple; the `>> ctx` line is written lazily in front of the next action line, and only
+## when the tuple differs from the last one written -- callers just pass current state on every switch, no diffing
+## needed on their end, and a switch no action followed (boot's three, A -> B -> A) leaves no trace.
 static func set_context(asset: String, tool: String, layer: int) -> void:
-	if _ctx_emitted and asset == _ctx_asset and tool == _ctx_tool and layer == _ctx_layer:
-		return
+	_lock.lock()
 	_ctx_asset = asset
 	_ctx_tool = tool
 	_ctx_layer = layer
 	_ctx_emitted = true
-	line(">> ctx asset=%s tool=%s layer=%d" % [asset, tool, layer])
+	_lock.unlock()
 
 
 ## Test-only seam (mirrors Settings.use_config_for_test): redirect session files to `dir` and
-## reset in-memory state (open handle, session path, context cache) so a suite starts clean.
-## Pass DEFAULT_LOG_DIR to restore the live location. Does not touch `_enabled`/`_verbose`.
+## reset in-memory state (open handle, session path, context cache, clock) so a suite starts clean.
+## Does not touch `_enabled`/`_verbose` or the home dir.
 static func use_log_dir_for_test(dir: String) -> void:
+	_lock.lock()
 	_log_dir = dir
 	_file = null  # FileAccess is RefCounted; dropping the ref closes the handle
 	_session_path = ""
@@ -135,6 +147,47 @@ static func use_log_dir_for_test(dir: String) -> void:
 	_ctx_tool = ""
 	_ctx_layer = -1
 	_ctx_emitted = false
+	_w_asset = ""
+	_w_tool = ""
+	_w_layer = -1
+	_w_emitted = false
+	_last_minute = ""
+	_clock = _system_minute
+	_lock.unlock()
+
+
+## Makes `dir` this process's log home (the test runner, the CLIs): nothing it does can touch the live `_logs/`.
+static func sandbox(dir: String) -> void:
+	_home_dir = dir
+	use_log_dir_for_test(dir)
+
+
+## Back to the process's home dir after a suite redirected it.
+static func restore_log_dir() -> void:
+	use_log_dir_for_test(_home_dir)
+
+
+## Test seam: `clock` returns the `HH:MM` the `@` lines compare.
+static func set_clock_for_test(clock: Callable) -> void:
+	_clock = clock
+
+
+static func _system_minute() -> String:
+	return Time.get_time_string_from_system().substr(0, 5)
+
+
+## Under `_lock`, before a line: `@ HH:MM` when the minute changed, then `>> ctx` when the context did.
+static func _write_prefix() -> void:
+	var minute: String = _clock.call()
+	if minute != _last_minute:
+		_last_minute = minute
+		_file.store_line("@ " + minute)
+	if _ctx_emitted and not (_w_emitted and _ctx_asset == _w_asset and _ctx_tool == _w_tool and _ctx_layer == _w_layer):
+		_w_asset = _ctx_asset
+		_w_tool = _ctx_tool
+		_w_layer = _ctx_layer
+		_w_emitted = true
+		_file.store_line(">> ctx asset=%s tool=%s layer=%d" % [_w_asset, _w_tool, _w_layer])
 
 
 static func _open_new_session() -> void:
@@ -142,7 +195,9 @@ static func _open_new_session() -> void:
 	_prune_old_sessions(_log_dir)
 	_session_path = _unique_session_path(_log_dir)
 	_file = FileAccess.open(_session_path, FileAccess.WRITE)
-	line("[reset] %s" % Time.get_datetime_string_from_system())
+	if _file != null:
+		_file.store_line("[reset] %s" % Time.get_datetime_string_from_system())
+		_last_minute = _clock.call()
 
 
 static func _session_filename() -> String:

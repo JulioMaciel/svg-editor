@@ -13,6 +13,7 @@ const TARGET := "user://atlas_export_diag"
 
 
 func _ready() -> void:
+	DebugLog.sandbox("user://export_logs")  # never write into the live _logs/
 	var store := AssetStoreIO.open(ProjectSettings.globalize_path(STORE))
 	if store == null:
 		print("failed to load ", STORE)

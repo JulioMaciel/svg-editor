@@ -8,6 +8,7 @@ extends RefCounted
 
 static var enabled: bool = DisplayServer.get_name() != "headless"
 static var _active: bool = false
+static var slow_ms: int = 250  ## an op at least this long (ms) leaves a `[slow]` line in the session log
 
 
 ## `status` is the controller's `status_message` signal. Callers `await` it so a coroutine-aware caller can follow the op.
@@ -15,12 +16,21 @@ static func run(owner: Node, label: String, status: Signal, work: Callable) -> v
 	if _active:
 		return
 	if not enabled or owner == null or not owner.is_inside_tree():
-		work.call()
+		_timed(label, work)
 		return
 	_active = true
 	status.emit(label)
 	Input.set_default_cursor_shape(Input.CURSOR_BUSY)
 	await owner.get_tree().process_frame
-	work.call()
+	_timed(label, work)
 	Input.set_default_cursor_shape(Input.CURSOR_ARROW)
 	_active = false
+
+
+## Runs `work`, logging `[slow] <label> ms=N` when it took `slow_ms` or more -- which op froze the UI, without a repro.
+static func _timed(label: String, work: Callable) -> void:
+	var t0 := Time.get_ticks_msec()
+	work.call()
+	var ms := Time.get_ticks_msec() - t0
+	if ms >= slow_ms:
+		DebugLog.line("[slow] %s ms=%d" % [label, ms])

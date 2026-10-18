@@ -23,6 +23,7 @@ const COMMANDS := "import | render | preview | promote | delete | list | to-grid
 
 
 func _ready() -> void:
+	DebugLog.sandbox("user://asset_gen_logs")  # a CLI run must not evict real sessions from _logs/
 	get_tree().quit(_run(OS.get_cmdline_user_args()))
 
 

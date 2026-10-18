@@ -54,7 +54,7 @@ decision that changes a standing rule → update CLAUDE.md or the feature doc in
 | `RASTER_TRACE` | Trace Image: a picture traced in-app (quantize, stacked contours, ring fit) into a `traced_svg` + `traced` pair; the full-canvas-panel Trace workspace (New → Trace Image…), worker job, knobs |
 | `RECYCLE_BIN` | Deleted assets kept in `library.svgartdb`'s `recycle_bin` (`AssetStore.trash`/`restore`), bin popup |
 | `REFERENCE_IMAGE` | Reference image: scale row, Move, Crop, Origin |
-| `SESSION_LOG` | `DebugLog` `_logs/session_*.log`, `[dbg:<tag>]`, "Verbose log", "Toolbar coverage", `SelectionReport` |
+| `SESSION_LOG` | `DebugLog` `_logs/session_*.log`, `[dbg:<tag>]`, "Verbose log", "Toolbar coverage", `SelectionReport`, `[err]` engine errors, the `tools/log.ps1` reader (read a log with it, never whole) |
 | `SHAPE_OUTLINES` | Face Outline property, `FaceOutline.resolve`, Outline page's Shape face |
 | `SHELL_CONTROLLERS` | The controllers split out of `editor_shell` (`main/controllers/`): the contract, hook order, where each feature lives |
 | `SIMPLIFY` | Simplify Shapes (the one optimizer), `CurveReduce`, `ShapeSimplify.Cache`, sticky strength |

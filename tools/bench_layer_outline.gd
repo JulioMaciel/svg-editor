@@ -40,6 +40,7 @@ func _digest(p: Dictionary) -> String:
 
 
 func _initialize() -> void:
+	DebugLog.sandbox("user://bench_logs")  # never write into the live _logs/
 	var args := OS.get_cmdline_user_args()
 	var digest := args.has("--digest")
 	var rings := args.has("--rings")

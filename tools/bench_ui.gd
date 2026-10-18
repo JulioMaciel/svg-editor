@@ -23,6 +23,7 @@ var _shell: EditorShell
 func _ready() -> void:
 	# Headless can't draw, so every frame otherwise sleeps out the low-processor budget (6.9 ms),
 	# which silently absorbs any cost under it.
+	DebugLog.sandbox("user://bench_logs")
 	OS.low_processor_usage_mode_sleep_usec = 0
 	get_window().size = Vector2i(2560, 1440)
 	_run.call_deferred()

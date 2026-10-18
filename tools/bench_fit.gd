@@ -12,6 +12,7 @@ extends SceneTree
 
 
 func _initialize() -> void:
+	DebugLog.sandbox("user://bench_logs")  # never write into the live _logs/
 	var whole_cells := OS.get_cmdline_user_args().has("--whole-cells")
 	var store := AssetStoreIO.open(SettingsKeys.DEFAULT_STORE_PATH)
 	if store == null:

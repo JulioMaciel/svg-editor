@@ -20,6 +20,7 @@ const AUDIT_CHANNEL_DIFF := 0.15
 
 
 func _initialize() -> void:
+	DebugLog.sandbox("user://bench_logs")  # never write into the live _logs/
 	var args := OS.get_cmdline_user_args()
 	var audit := args.has("--audit")
 	var only: Array[String] = []

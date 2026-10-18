@@ -31,6 +31,7 @@ func _bend_target(doc: AssetDocument) -> EdgeData:
 
 
 func _initialize() -> void:
+	DebugLog.sandbox("user://bench_logs")  # never write into the live _logs/
 	var store := AssetStoreIO.open(SettingsKeys.DEFAULT_STORE_PATH)
 	if store == null:
 		print("store failed to parse")

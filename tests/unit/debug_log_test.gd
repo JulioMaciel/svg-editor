@@ -17,7 +17,7 @@ func before_test() -> void:
 func after_test() -> void:
 	DebugLog.set_enabled(false)
 	DebugLog.set_verbose(false)
-	DebugLog.use_log_dir_for_test(DebugLog.DEFAULT_LOG_DIR)
+	DebugLog.restore_log_dir()
 	super.after_test()
 
 
@@ -31,6 +31,7 @@ func test_line_writes_plain_text_unchanged() -> void:
 
 func test_session_filename_matches_pattern() -> void:
 	DebugLog.set_enabled(true)
+	DebugLog.line("[area] x")
 	var files := _session_files()
 	assert_size(files, 1)
 	var re := RegEx.new()
@@ -43,6 +44,7 @@ func test_set_context_writes_once_for_repeated_identical_context() -> void:
 	DebugLog.set_context("a", "EDIT/VERTEX", 0)
 	DebugLog.set_context("a", "EDIT/VERTEX", 0)
 	DebugLog.set_context("a", "EDIT/VERTEX", 0)
+	DebugLog.line("[area] x")
 	var content := _read_only_session_file()
 	assert_eq(content.split(">> ctx").size() - 1, 1)
 
@@ -50,7 +52,9 @@ func test_set_context_writes_once_for_repeated_identical_context() -> void:
 func test_set_context_writes_again_when_any_field_changes() -> void:
 	DebugLog.set_enabled(true)
 	DebugLog.set_context("a", "EDIT/VERTEX", 0)
+	DebugLog.line("[area] x")
 	DebugLog.set_context("a", "EDIT/VERTEX", 1)
+	DebugLog.line("[area] y")
 	var content := _read_only_session_file()
 	assert_eq(content.split(">> ctx").size() - 1, 2)
 	assert_contains(content, ">> ctx asset=a tool=EDIT/VERTEX layer=0")
@@ -64,7 +68,8 @@ func test_prune_keeps_only_newest_max_sessions() -> void:
 		var name := "session_202001%02d_000000.log" % [i + 1]  # day 01..23, oldest = day 01
 		_write(_log_dir.path_join(name), "old")
 		seeded.append(name)
-	DebugLog.set_enabled(true)  # prunes the 23 seeded files, then creates 1 new real one
+	DebugLog.set_enabled(true)
+	DebugLog.line("[area] x")  # the first line prunes the 23 seeded files, then creates 1 new real one
 	var files := _session_files()
 	assert_size(files, DebugLog.MAX_SESSIONS)
 	# the 4 oldest seeded files (days 01-04) must be gone; day 05 (the new oldest survivor) stays
@@ -112,6 +117,8 @@ func test_verbose_line_writes_when_enabled_and_verbose() -> void:
 func test_session_path_names_the_open_session_file() -> void:
 	assert_eq(DebugLog.session_path(), "")
 	DebugLog.set_enabled(true)
+	assert_eq(DebugLog.session_path(), "")  # lazy: nothing written yet
+	DebugLog.line("[area] x")
 	assert_eq(DebugLog.session_path(), _log_dir.path_join(_session_files()[0]))
 
 
@@ -160,3 +167,51 @@ func test_num_vec_and_enum_name() -> void:
 	assert_eq(DebugLog.vec(Vector2(1.5, -2)), "1.5,-2")
 	assert_eq(DebugLog.enum_name(EdgeData.CurveKind.keys(), EdgeData.CurveKind.CUBIC), "CUBIC")
 	assert_eq(DebugLog.enum_name(EdgeData.CurveKind.keys(), 9), "9")
+
+
+# --- Lazy session file, lazy ctx, minute stamps (SESSION_LOG.md "Line format") -----------------
+
+## Regression: an enabled-but-silent process (a test run, a CLI) must leave no file, or its empty stub
+## counts against MAX_SESSIONS and evicts a real session.
+func test_enabling_without_a_line_creates_no_session_file() -> void:
+	DebugLog.set_enabled(true)
+	DebugLog.set_enabled(false)
+	DebugLog.set_enabled(true)
+	assert_size(_session_files(), 0)
+	assert_eq(DebugLog.session_path(), "")
+
+
+func test_the_test_runner_never_logs_into_the_live_directory() -> void:
+	DebugLog.restore_log_dir()
+	DebugLog.set_enabled(true)
+	DebugLog.line("[area] x")
+	assert_false(DebugLog.session_path().begins_with(DebugLog.DEFAULT_LOG_DIR))
+	DebugLog.set_enabled(false)
+	DebugLog.use_log_dir_for_test(_log_dir)
+
+
+func test_a_context_no_action_followed_leaves_no_trace() -> void:
+	DebugLog.set_enabled(true)
+	DebugLog.set_context("a", "NONE", 0)
+	DebugLog.set_context("b", "NONE", 0)
+	DebugLog.line("[area] x")
+	DebugLog.set_context("a", "NONE", 0)
+	DebugLog.set_context("b", "NONE", 0)  # back to the written one: nothing to say
+	DebugLog.line("[area] y")
+	var content := _read_only_session_file()
+	assert_eq(content.split(">> ctx").size() - 1, 1)
+	assert_contains(content, ">> ctx asset=b tool=NONE layer=0\n[area] x")
+
+
+func test_the_minute_stamp_is_written_only_when_the_minute_changes() -> void:
+	var minute := ["10:00"]
+	DebugLog.set_clock_for_test(func() -> String: return minute[0])
+	DebugLog.set_enabled(true)
+	DebugLog.line("[area] a")
+	DebugLog.line("[area] b")
+	minute[0] = "10:01"
+	DebugLog.line("[area] c")
+	var content := _read_only_session_file()
+	assert_false(content.contains("@ 10:00"))  # the [reset] line already names the opening minute
+	assert_eq(content.split("@ ").size() - 1, 1)
+	assert_contains(content, "@ 10:01\n[area] c")

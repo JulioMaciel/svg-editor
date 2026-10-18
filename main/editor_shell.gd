@@ -128,6 +128,7 @@ func _enter_tree() -> void:
 
 
 func _ready() -> void:
+	_session_log.install_sink()  # first, so a boot error reaches the log
 	DebugLog.set_enabled(Settings.get_bool(SettingsKeys.SECTION_DEBUG, SettingsKeys.DEBUG_LOG_ENABLED, true))
 	DebugLog.set_verbose(Settings.get_bool(SettingsKeys.SECTION_DEBUG, SettingsKeys.DEBUG_VERBOSE_LOG_ENABLED, false))
 	DebugLog.line("[boot] svg-editor shell ready")
@@ -159,6 +160,7 @@ func _add_controllers() -> void:
 
 func _notification(what: int) -> void:
 	if what == NOTIFICATION_WM_CLOSE_REQUEST:
+		_session_log.on_quit()
 		_window_state.save()
 		_doc_saver.flush()
 		_tex_ws.flush()

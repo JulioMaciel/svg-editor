@@ -97,3 +97,11 @@ func test_debug_log_toggle_persists_in_settings() -> void:
 	assert_false(Settings.get_bool(SettingsKeys.SECTION_DEBUG, SettingsKeys.DEBUG_LOG_ENABLED, true))
 	shell._session_log.on_debug_log_changed(true)
 	assert_true(Settings.get_bool(SettingsKeys.SECTION_DEBUG, SettingsKeys.DEBUG_LOG_ENABLED, false))
+
+
+func test_a_clean_quit_writes_the_exit_marker() -> void:
+	DebugLog.use_log_dir_for_test("user://svgedit_tmp_test/logs")
+	var shell := await _mount_shell()
+	DebugLog.set_enabled(true)
+	shell._session_log.on_quit()
+	assert_true(_session_log().ends_with("[exit] clean\n"))

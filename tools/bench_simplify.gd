@@ -19,6 +19,7 @@ func _circle(doc: AssetDocument, layer: int, radius: float, n: int) -> int:
 
 
 func _initialize() -> void:
+	DebugLog.sandbox("user://bench_logs")  # never write into the live _logs/
 	print("  n | cold ms | warm60 ms | warm90 ms | after@90 | cold ms/anchor")
 	for n: int in [64, 128, 256, 512, 1024, 2000]:
 		var doc := AssetDocument.new()

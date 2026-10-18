@@ -19,14 +19,21 @@ session file is ever deleted by hand and a plain sort never can.
 this was already a ~70-call-site convention across the codebase before this feature; the log just
 became session-scoped (was: one file, truncated every time logging was toggled on) instead of a
 one-shot debug dump. Toggling the `debug/log_enabled` Settings checkbox off then back on mid-session
-resumes writing into the *same* file, it does not truncate or start a second one.
+resumes writing into the *same* file, it does not truncate or start a second one. **The file opens lazily on the first
+line written** (`[reset]` is its first line): an enabled-but-silent process creates none -- a stub file would count
+against `MAX_SESSIONS` and evict a real session (this happened: every test run left one). The test runner and the
+CLIs (`asset_gen`, benches, headless export) therefore `DebugLog.sandbox(user://...)` themselves; a suite that
+redirects the dir restores it with `restore_log_dir()`. `DebugLog` is thread-safe (a mutex), since bakes and trace
+jobs log from worker threads.
 
 ## Line format
 
 Three line shapes, all flushed immediately per line (crash-safe):
 
+- **Time line**, `@ HH:MM` — written in front of the next line whenever the wall-clock minute changed (not per action).
 - **Context line**, `>> ctx asset=<key> tool=<label> layer=<id>` — written only when that tuple
-  differs from the last one actually written (`DebugLog.set_context`, called from
+  differs from the last one actually written, **and only in front of an action line** (`set_context` just records it: boot's
+  three back-to-back switches, or A -> B -> A with no action, leave nothing). Called from
   `main/editor_shell.gd`'s `_refresh_tool_ui()`, `_set_active_layer()`, and `AssetLibraryController.on_rename()` — the
   three places tool/mode, active layer, and current asset key change). This is what keeps the log
   compact: ordinary action lines never have to restate what asset/tool/layer they happened under.
@@ -34,7 +41,14 @@ Three line shapes, all flushed immediately per line (crash-safe):
   `boot io edit nudge paint line add atlas texture outline layers clipboard fs view undo redo delete
   dup-scale mirror mirror-curve flip make-shape split hull bridge grow curve outline filter
   subtract subtract-z simplify fit svg svg-select svg-node svg-pen svg-filter svg-colors gradient
-  reference sel bin`.
+  reference sel bin err warn refused slow exit`.
+- **Engine errors**, `[err] <message> @<file>:<line> <function>` / `[warn] ...` (`DebugLogSink`, a `Logger` installed by
+  `SessionLogController.install_sink` as the shell's first act): script errors, `push_error`/`push_warning`, `printerr`.
+  Max 3 per file:line, then one `further repeats suppressed`; the script backtrace follows as indented `verbose_line` rows.
+  The release EXE has no console, so this is the only place they surface.
+- **`[refused] <status text>`** — every `StatusBar.set_action_error` (the one refusal choke point), so a refusal whose
+  feature logs nothing of its own still shows. **`[slow] <label> ms=N`** — a `ShellBusy.run` op of `ShellBusy.slow_ms`
+  (250) or more. **`[exit] clean`** — written on a normal quit: a session without it ended in a crash or kill.
 - **Diagnostic line**, `[dbg:<short-tag>] message` — temporary, added by a Claude agent during bug
   analysis (see workflow below), never a permanent call site.
 
@@ -116,9 +130,10 @@ suite assert its lines. Keep this table current when a toolbar feature is added 
 | SVG Filter / Colors | `[svg-filter] open\|close\|rescope\|reset\|isolate=`, `[svg-colors] open\|close\|isolate=\|refused:\|repaint paths= groups=` | criteria; per group `#c <- <ids>` |
 | Layers view / dock width (`LAYERS_PANEL.md` "Grid view") | `[layers] view=list\|grid tile=N cols=auto\|N rel=on\|off` on commit (toggle, Cols pick, Size release, end of a Ctrl+wheel burst), `[layers] filter="…" shown=N` / `filter off`, `[layers] expand-all\|collapse-all n=N`, `[layers] box n=N [add]`, `[dock] layers width=N` on grip release | selection via `[sel]` |
 | Assets delete / Recycle Bin (`RECYCLE_BIN.md`) | `[fs] deleted <key> bin=#a,#b\|- dropped=N`, `[bin] open n=N`, `[bin] restored #id <old> -> <key>[ open]` / `restored n=N renamed=R[ open]`, `[bin] purged #id <key>` / `purged n=N`, `[bin] emptied n=N`, `… FAILED` | group: `[bin] restore\|purge #id <key>` per entry |
-| Keyboard commands (Ctrl+A, F, Ctrl+0, Ctrl+= / Ctrl+-, Enter on a page, A→B→A, Ctrl+Tab previous asset) | `[select-all] unit=N n=M`, `[view] fit zoom=Z`, `[view] frame selection zoom=Z`, `[confirm] applied the open page`, `[io] previous-asset -> <key>`, `[session] restored <key> (undo=<bool>)`, `[undo] <label>` / `[redo] <label>`; every refusal also reaches the status line in the warning colour | — |
+| Keyboard commands (Ctrl+A, F, Ctrl+0, Ctrl+= / Ctrl+-, Enter on a page, A→B→A, Ctrl+Tab previous asset) | `[select-all] unit=N n=M`, `[view] fit zoom=Z`, `[view] frame selection zoom=Z`, `[confirm] applied the open page`, `[io] previous-asset -> <key>`, `[session] restored <key> (undo=<bool>)`, `[undo] <label>` / `[redo] <label>`; every refusal also reaches the status line in the warning colour and the log as `[refused] <text>` | — |
 The `tool=NONE`/`asset=untitled` line right after boot (before a real document is adopted and
-`ToolController.deactivate_all()` has run) is expected every session — not a bug.
+`ToolController.deactivate_all()` has run) is expected every session — not a bug; since the ctx line is lazy it is now usually
+folded into the first real context.
 
 Tool labels: `TOOL` or `TOOL/MODE` (`EDIT/VERTEX`, `EDIT/CURVE`, `ADD/SQUARE`, `ADD/CAPSULE`,
 `PAINT`, `GRADIENT`, `PATTERN`, `REFERENCE`, `LINE`, `DUP_SCALE`, `NONE`) — see
@@ -128,7 +143,10 @@ Tool labels: `TOOL` or `TOOL/MODE` (`EDIT/VERTEX`, `EDIT/CURVE`, `ADD/SQUARE`, `
 
 This is the operational reason this doc exists.
 
-1. **When investigating a reported bug, read the latest `_logs/session_*.log` FIRST**, before
+1. **When investigating a reported bug, read the latest session log FIRST** with `tools/log.ps1` (never a whole-file Read):
+   no args = the newest session with content; `-List` (lines / last `@` / `exit` / errs per session); `-Back N`;
+   `-Tail N`; `-Tag edit,undo` (matches under their `@` / `>> ctx`); `-Errors` (`[err] [warn] [refused] [slow]`, `[dbg:*]`,
+   any `refused`/`FAILED`, `[exit]`). Do this before
    speculative code reading. Reconstruct the user's actual tool/asset/layer sequence from the
    `>> ctx` lines and the surrounding `[area]` action lines — this is usually enough to narrow down
    which subsystem/call site to look at before opening a single source file.
@@ -257,7 +275,7 @@ f12 Body/Head/Shape 2
 retention pruning, enable/disable-resumes-same-file behavior, and verbose-mode gating
 (`verbose_line` no-ops unless both `_enabled` and `_verbose` are on), using
 `DebugLog.use_log_dir_for_test(dir)` (mirrors `Settings.use_config_for_test`) to redirect off the
-real hardcoded `_logs/` dir. `tests/unit/status_bar_test.gd` covers the "Verbose log" `CheckButton`
+real hardcoded `_logs/` dir (it also covers the lazy open, lazy ctx and `@` lines). `tests/unit/debug_log_sink_test.gd` covers the engine-error lines, `shell_busy_test.gd` `[slow]`, `session_log_controller_test.gd` `[exit]`. `tests/unit/status_bar_test.gd` covers (`[refused]`, the "Verbose log" `CheckButton`
 seeding/emit and the "Log to Clipboard" button; `tests/unit/selection_report_test.gd` and
 `tests/unit/element_paths_test.gd` cover the report text and path naming. `tests/framework/test_runner.gd` disables `DebugLog` by default
 (`DebugLog.set_enabled(false)` at the top of `_ready()`) so an ordinary tool-test suite exercising

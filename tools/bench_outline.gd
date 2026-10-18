@@ -39,6 +39,7 @@ func _canvas_ms(doc: AssetDocument, width: float, join: int) -> Dictionary:
 
 
 func _initialize() -> void:
+	DebugLog.sandbox("user://bench_logs")  # never write into the live _logs/
 	var args := OS.get_cmdline_user_args()
 	var width := 0.25
 	var min_ms := 0.0

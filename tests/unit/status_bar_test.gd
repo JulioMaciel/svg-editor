@@ -160,3 +160,17 @@ func test_selection_text_is_prefixed() -> void:
 	var b := _bar()
 	b.set_selection_text("3 shapes · 4.2×3.0")
 	assert_eq(b._selection.text, "selected  3 shapes · 4.2×3.0")
+
+
+func test_a_refusal_reaches_the_session_log_a_result_does_not() -> void:
+	const LogCapture := preload("res://tests/framework/log_capture.gd")
+	LogCapture.start()
+	var b := _bar()
+	b.set_action_error("Simplify: nothing to simplify")
+	b.set_action_result("Simplified 3 shape(s)")
+	b.set_action_error("")
+	var lines := LogCapture.lines("[refused]")
+	var all := LogCapture.text()
+	LogCapture.stop()
+	assert_eq(lines, PackedStringArray(["[refused] Simplify: nothing to simplify"]))
+	assert_false(all.contains("Simplified 3"))

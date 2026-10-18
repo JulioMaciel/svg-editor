@@ -25,6 +25,7 @@ var _status: StatusBar
 var _layers: LayersPanel
 var _sel_trail := ""  # the last `[sel]` line written: repeats are skipped
 var _sel_trail_queued := false  # coalesces a burst of selection changes into one `[sel]` line
+var _sink: DebugLogSink  # engine errors -> the log; installed by the shell as its first act
 
 
 func attach(ctx: ToolContext, saver: Autosaver, status: StatusBar, layers: LayersPanel) -> void:
@@ -147,3 +148,22 @@ func _tool_context_label() -> String:
 	elif id == ToolController.Id.ADD:
 		label += "/" + ShapeTypes.label(tools.add_tool().shape_type).to_upper()
 	return label
+
+
+## Routes the engine's own errors / warnings into the session log (`DebugLogSink`). Idempotent.
+func install_sink() -> void:
+	if _sink != null:
+		return
+	_sink = DebugLogSink.new()
+	OS.add_logger(_sink)
+
+
+func _exit_tree() -> void:
+	if _sink != null:
+		OS.remove_logger(_sink)
+		_sink = null
+
+
+## A clean quit: a session whose log has no `[exit]` line ended in a crash or a kill.
+func on_quit() -> void:
+	DebugLog.line("[exit] clean")

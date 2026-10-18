@@ -226,8 +226,11 @@ func set_action_result(text: String) -> void:
 
 
 ## `set_action_result` for a refusal or failure (a controller's `status_refusal`): warning colour, held
-## ERROR_HOLD_SEC, so a no-op never looks like a success.
+## ERROR_HOLD_SEC, so a no-op never looks like a success. Also a `[refused]` line in the session log (the safety net for
+## a refusal whose feature logs nothing of its own).
 func set_action_error(text: String) -> void:
+	if not text.is_empty():
+		DebugLog.line("[refused] " + text)
 	_show_result(text, ThemeProvider.COLOR_WARNING, ERROR_HOLD_SEC)
 
 
