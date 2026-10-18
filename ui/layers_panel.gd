@@ -174,7 +174,7 @@ signal shape_delete_requested(seed_id: int)
 ## ("Select Shape"). The shell also switches the toolbar's Edit mode to match.
 signal shape_select_kind_requested(seed_id: int, select_kind: int)
 ## Right-click "Add Outline" (`on` true) / "Remove Outline" (false) on a single shape row -- the live face outline
-## (SHAPE_OUTLINES.md), applied to every member of the shape; the shell re-filters through TopologyOps.outline_*_targets.
+## (SHAPE_OUTLINES.md), applied to every member of the shape; the shell re-filters through OutlineTargets.outline_*_targets.
 signal shape_outline_requested(seed_id: int, on: bool)
 ## The Outline page's Layer face for `layer_id`: the badge on a layer row or "Layer Outline..." in its menu. The face is
 ## where a layer's outline is added, updated, recoloured, copied, pasted and removed (a generated outline shape has no

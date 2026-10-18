@@ -129,9 +129,9 @@ build_exe.ps1                     # release -> build\svg-editor.exe (PCK embedde
   retries). Session = last `.svgart` path in Settings. `documents/` model, `features/` pure ops + tools,
   `ui/` panels, `tools/` CLIs and benches, `tests/`.
 - **Split-out helpers** (each a file of its own; `grep -n "^func "` the file, not the old monolith):
-  `TopologyOps` keeps the core (create/snap, delete cascades, shapes, compounds, queries, visibility); its other families are
-  `features/{z_order_ops,curve_edge_ops,outline_targets,hull_ops,vertex_edge_ops,shape_naming,layer_edit_ops,scale_ops}.gd`
-  (`ZOrderOps`, `CurveEdgeOps`, `OutlineTargets`, `HullOps`, `VertexEdgeOps`, `ShapeNaming`, `LayerEditOps`, `ScaleOps`).
+  `TopologyOps` keeps the core (snap, vertex create/connect, add/close shape, Line↔face conversion); its other families are
+  `features/{z_order_ops,curve_edge_ops,outline_targets,hull_ops,vertex_edge_ops,shape_naming,layer_edit_ops,scale_ops,shape_visibility,topology_delete,compound_ops,topology_queries,transform_ops,fill_loop}.gd`
+  (`ZOrderOps`, `CurveEdgeOps`, `OutlineTargets`, `HullOps`, `VertexEdgeOps`, `ShapeNaming`, `LayerEditOps`, `ScaleOps`, `ShapeVisibility`, `TopologyDelete`, `CompoundOps`, `TopologyQueries`, `TransformOps`, `FillLoop`).
   `CanvasView` delegates to `ui/canvas/` (`CanvasCamera` `_cam`, `CanvasPreviews` `previews`, `CanvasGhosts` `ghosts`,
   `CanvasPolyCache` `_polys`); `SvgSource` reads SVG markup off the clipboard / a file; `LayersPanel` to `ui/layers/` (`LayerRow`/`LayerShapeRow`/`LayerLineRow`/`LayersBoxOverlay`, and the
   friend menus `LayersShapeMenu`/`LayersLayerMenu`/`LayersLineMenu`, built `new(panel)`, emitting the panel's signals); the shell to

@@ -110,7 +110,7 @@ class Cache extends RefCounted:
 ## the panel so `plan()` and the readout can never disagree about what a strength means.
 ##
 ## Scaled by REF_PX_PER_CELL / px_per_cell, i.e. the tolerance is really a drift in EXPORT PIXELS
-## (0.16px .. 32px). That is the invariant `SvgToGrid`/`TopologyOps.scale_grid_up` already rely on --
+## (0.16px .. 32px). That is the invariant `SvgToGrid` already relies on --
 ## coordinates ×N with px_per_cell ÷N draws and bakes the same art -- so simplifying a ×16 converted
 ## asset now does exactly what simplifying its unscaled original would. In plain cells it did not:
 ## maga5_grid (1 px/cell) got 1/16 of the intended effect, 60% dropping ~10% of its vertices

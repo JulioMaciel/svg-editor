@@ -255,7 +255,7 @@ func expand() -> void:
 
 
 ## Layers shape-row menu "Add Outline" / "Remove Outline" on whole SHAPES (every member of a compound, so
-## CompoundOutline groups them): one undo step, re-filtered through the shared TopologyOps.outline_*_targets
+## CompoundOutline groups them): one undo step, re-filtered through the shared OutlineTargets.outline_*_targets
 ## predicates and refused before begin_change().
 func on_shapes_outline(seed_ids: Array[int], on: bool) -> void:
 	var seeds := OutlineTargets.outline_add_targets(_ctx.doc, seed_ids) if on else OutlineTargets.outline_remove_targets(_ctx.doc, seed_ids)

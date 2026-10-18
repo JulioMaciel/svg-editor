@@ -582,7 +582,7 @@ func test_tolerance_scales_inversely_with_px_per_cell() -> void:
 	assert_lt(absf(ShapeSimplify.tolerance_for(60.0, 32.0) - at_ref * 0.5), 0.0001)
 
 
-## The scale_grid_up / SvgToGrid bargain -- coordinates ×16, px_per_cell ÷16 draws and bakes the same
+## The SvgToGrid scaling bargain -- coordinates ×16, px_per_cell ÷16 draws and bakes the same
 ## art -- must simplify the same too. In plain cells a ×16 converted asset got 1/16 of the effect
 ## (maga5_grid at 60% dropped ~10% of its vertices, 2026-09-23).
 func test_a_scaled_up_copy_simplifies_exactly_like_its_original() -> void:

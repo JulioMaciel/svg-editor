@@ -3,7 +3,7 @@ extends Tool
 ## Creation tool: a click drops a ready-made shape (square by default; see ShapeTypes for the
 ## others) centered on the clicked cell (active layer, current fill; no outline -- outlines are set
 ## explicitly via the Layers panel's "Set Outline" action, never at creation time, see
-## TopologyOps.apply_outline_style), then emits `shape_added` (carrying the new face and the layer
+## the Outline page's Add Outline), then emits `shape_added` (carrying the new face and the layer
 ## it landed on) so the shell hands off to Vertex mode for immediate deforming AND selects the fresh
 ## shape in the Layers panel, which is what actually scopes canvas edit focus onto it.
 ## The active shape is chosen via set_shape_type, one call per dedicated Add-shape toolbar button;

@@ -13,7 +13,7 @@ extends RefCounted
 ##                                    the document at all.
 ##
 ## No outline state lives here — a shape's outline is set explicitly via the Layers panel's "Set
-## Outline" action (TopologyOps.apply_outline_style), never auto-linked at creation time, so there's
+## Outline" action (the Outline page's Add Outline), never auto-linked at creation time, so there's
 ## nothing for AddShapeTool/LineTool to read off this context anymore. See CLAUDE.md "Outline styles".
 
 signal model_changed
