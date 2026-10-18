@@ -4235,7 +4235,7 @@ func test_the_name_filter_shows_only_matches() -> void:
 	assert_eq(_shown_seeds(panel), [int(s["eye"])])
 	assert_null(_layer_row_for(panel, s["body"]))
 	assert_false(panel._expanded.has(s["head"]))
-	assert_eq(panel._filter_shown, 1)
+	assert_eq(panel._filt.shown, 1)
 	panel._view_bar.set_filter("")
 	assert_eq(_shown_seeds(panel).size(), 0)  # back to collapsed layers
 	assert_not_null(_layer_row_for(panel, s["body"]))

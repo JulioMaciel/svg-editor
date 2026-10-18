@@ -365,6 +365,7 @@ var _hover_card: LayersHoverCard
 
 func _init() -> void:
 	_hover_card = LayersHoverCard.new(self)
+	_filt = LayersFilter.new(self)
 	add_child(_view_bar)
 	_view_bar.changed.connect(_on_view_changed)
 	_view_bar.filter_changed.connect(_on_filter_changed)
@@ -619,8 +620,8 @@ func refresh(doc: AssetDocument, active_id: int, selected_faces: Array[int] = []
 	_pass_hits = {}
 	_icon_keys = {}
 	_icon_layers_of = {}
-	_filter_shown = 0
-	_match_memo = {}
+	_filt.shown = 0
+	_filt.memo = {}
 	var order := doc.layers.order()
 	order.reverse()  # show top layer first
 	_ui_order = order  # full flat order (top-level + sub-layers) -- drop-math/bottom-most checks stay tree-agnostic
@@ -834,9 +835,9 @@ func _refresh_layer_shapes(layer_id: int) -> Array:
 func _add_layer_row(layer_id: int, l: LayerData, show_all: bool = false) -> void:
 	# Name filter (LayersViewBar): a layer whose own name matches shows everything under it; any other
 	# layer shows only its matching descendants, and is left out when it has none.
-	var filtering := not _filter.is_empty() and not show_all
-	var unfiltered := not filtering or _matches(l.name)
-	if not unfiltered and not _layer_has_match(layer_id):
+	var filtering := not _filt.text.is_empty() and not show_all
+	var unfiltered := not filtering or _filt.matches(l.name)
+	if not unfiltered and not _filt.layer_has_match(layer_id):
 		return
 	var indent := _SUBLAYER_INDENT if l.parent_id != -1 else 0.0
 	var shapes := _refresh_layer_shapes(layer_id)
@@ -858,7 +859,7 @@ func _add_layer_row(layer_id: int, l: LayerData, show_all: bool = false) -> void
 	else:
 		_auto_expanded_layers.erase(layer_id)
 	# While a filter is on, every layer it shows is open (without touching the persisted `_expanded`).
-	var expanded: bool = _expanded.get(layer_id, false) or not _filter.is_empty()
+	var expanded: bool = _expanded.get(layer_id, false) or not _filt.text.is_empty()
 	# A layer with ONLY Lines (no faces, no sub-layers) still needs a clickable chevron -- without
 	# `lines` here, has_shapes would read false and the chevron would never respond to a click,
 	# permanently stranding its Line rows uncollapsible/unexpandable in the UI.
@@ -878,15 +879,15 @@ func _add_layer_row(layer_id: int, l: LayerData, show_all: bool = false) -> void
 	if not unfiltered:
 		var kept: Array[Dictionary] = []
 		for e in entries:
-			if _matches(_entry_name(layer_id, e)):
+			if _filt.matches(_filt.entry_name(layer_id, e)):
 				kept.append(e)
 		entries = kept
 		var kept_lines: Array[Dictionary] = []
 		for e in line_entries:
-			if _matches(_line_name(e)):
+			if _filt.matches(_filt.line_name(e)):
 				kept_lines.append(e)
 		line_entries = kept_lines
-	_filter_shown += entries.size() + line_entries.size()
+	_filt.shown += entries.size() + line_entries.size()
 	if _built_grid:
 		_add_tiles(layer_id, entries, line_entries, indent)
 	else:
@@ -895,63 +896,24 @@ func _add_layer_row(layer_id: int, l: LayerData, show_all: bool = false) -> void
 
 
 # --- Name filter (LayersViewBar) ----------------------------------------------------------------
-## The filter, trimmed and lower-cased -- "" = off. App-only, never persisted.
-var _filter := ""
-## Rows the last refresh() showed under the filter (shapes + Lines), for the `[layers] filter=` line.
-var _filter_shown := 0
-## One pass's "does this layer (or a sub-layer) hold a match" answers.
-var _match_memo: Dictionary[int, bool] = {}
+## The name filter (LayersViewBar): text, shown count, match memo.
+var _filt: LayersFilter
 
 
-func _matches(name: String) -> bool:
-	return _filter.is_empty() or name.to_lower().contains(_filter)
 
 
-## A shape entry's display name -- the row's own text (ElementPaths, the one naming rule).
-func _entry_name(layer_id: int, entry: Dictionary) -> String:
-	return ElementPaths.shape_display_name(_doc, layer_id, _doc.faces.get_face(int(entry["seed_id"])), entry["fallback_name"])
-
-
-func _line_name(entry: Dictionary) -> String:
-	var l := _doc.lines.get_line(int(entry["line_id"]))
-	return l.name if l != null and not l.name.is_empty() else String(entry["fallback_name"])
-
-
-## Whether layer `layer_id` -- its own shapes and Lines, or a sub-layer (by name or by content) -- holds
-## a filter match.
-func _layer_has_match(layer_id: int) -> bool:
-	if _match_memo.has(layer_id):
-		return _match_memo[layer_id]
-	var found := false
-	for e in _shape_entries(_refresh_layer_shapes(layer_id), 0.0):
-		if _matches(_entry_name(layer_id, e)):
-			found = true
-			break
-	if not found:
-		for e in _line_entries(layer_id):
-			if _matches(_line_name(e)):
-				found = true
-				break
-	if not found:
-		for sub_id in _doc.layers.children_of(layer_id):
-			var sl := _doc.layers.get_layer(sub_id)
-			if sl != null and (_matches(sl.name) or _layer_has_match(sub_id)):
-				found = true
-				break
-	_match_memo[layer_id] = found
-	return found
 
 
 ## The filter text changed: rebuild and log what it shows.
 func _on_filter_changed(text: String) -> void:
 	var f := text.strip_edges().to_lower()
-	if f == _filter:
+	if f == _filt.text:
 		return
-	_filter = f
+	_filt.text = f
 	if _doc == null:
 		return
 	_refresh_local()
-	DebugLog.line("[layers] filter=\"%s\" shown=%d" % [_filter, _filter_shown] if not _filter.is_empty() else "[layers] filter off")
+	DebugLog.line("[layers] filter=\"%s\" shown=%d" % [_filt.text, _filt.shown] if not _filt.text.is_empty() else "[layers] filter off")
 
 
 ## Expand all / Collapse all (LayersViewBar): every layer with anything under it opens, or all close.
