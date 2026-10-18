@@ -146,7 +146,7 @@ ring 0 first; each carries its own ring's fit tolerance. One region = one outlin
 tolerance and never finer than a quarter of the offset, so at 1x a rim of half a cell or less rounds a sharp
 90° corner off as a single **chamfer** 0.29 × the offset inside the true arc (a 5px rim at 16 px/cell: ~1.5px).
 `RegionBool.grow`/`shrink` take a `detail` factor that offsets in a `detail`-times scaled space (ring and
-offset multiplied, result divided back): the arc tolerance falls to 0.25/`detail`. `LayerOutline.arc_detail(tol)`
+offset multiplied, result divided back): the arc tolerance falls to 0.25/`detail`. `RegionBool.arc_detail(tol)`
 asks for a sag of a quarter of the fit tolerance (`1/tol`, capped at 1000). Only the Layer Outline uses it —
 `FaceOutline`'s own bands keep `detail` 1, so a lone face's outline is unchanged. This changed the default
 output of a layer whose art has sharp corners (rounder rim), the one place the new defaults differ from the old.

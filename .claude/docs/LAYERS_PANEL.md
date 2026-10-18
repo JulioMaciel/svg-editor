@@ -128,7 +128,7 @@ vertices) and every row of it lights, because those faces really are selected.
 
 **An outline is a badge on its shape's row, never a row of its own** (the per-shape Border was retired into the
 Outline, 2026-10-06; before that it had its own folded entry and lit its shape's row). An outlined shape's row
-(`ShapeItem.set_outline(width_cells)`, drawn by `LayerShapeRow._draw_outline_badge` in the slot the Border badge held) and
+(`ShapeItem.set_outline(width_cells)`, drawn by `ShapeItem._draw_outline_badge` in the slot the Border badge held) and
 tile show a badge, its tooltip reading "Outline: N u" (`f.outline_width`, grid units). The shape menu's
 **Add Outline** / **Remove Outline** (`OutlineTargets.outline_add_targets` / `outline_remove_targets`, the same predicates
 as the Outline page's buttons; every compound member takes it, an instance is refused) act on the whole

@@ -137,4 +137,4 @@ step and reaches the status line (`Make Hole: 'Name' …`).
 - Grow walks every ring (outer the keeper's way, holes the other way, by slot); the sides left close into cycles: the one winding like
   the keeper is the outline, the rest are holes (`plan.holes`), so a union around a gap is a holed shape, not a refusal. A hole that is
   still exactly a stored ring keeps that ring. `TOPOLOGY_OPS.md` "Grow".
-- Mirror works per ring (`ShapeMirror._plan_face`): keep-side holes are kept and imaged, replace-side holes dropped, axis-crossing holes spliced; an unplannable hole makes the face COMPLEX (skipped). `MIRROR.md` "Holes".
+- Mirror works per ring (`MirrorBuild._plan_face`): keep-side holes are kept and imaged, replace-side holes dropped, axis-crossing holes spliced; an unplannable hole makes the face COMPLEX (skipped). `MIRROR.md` "Holes".

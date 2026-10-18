@@ -117,7 +117,7 @@ build_exe.ps1                     # release -> build\svg-editor.exe (PCK embedde
 - **Symbol lookups** (definition / references / symbols in `.gd`): use the `LSP` tool before grepping. It is the project plugin
   `.claude/skills/godot-lsp` (`bridge.js` = stdio bridge to a headless Godot editor's LSP, started on the first `.gd` access, killed with
   the session, log `build/lsp_bridge.log`; `node .claude/skills/godot-lsp/smoke.js` to check). Diagnostics are off. Grep if it is unavailable.
-- Big files (`ui/canvas_view.gd`, `ui/layers_panel.gd`, `features/topology_ops.gd`, `main/editor_shell.gd`, `ui/canvas/canvas_poly_cache.gd`, the big
+- Big files (`ui/canvas_view.gd`, `ui/layers_panel.gd`, `main/editor_shell.gd`, `ui/canvas/canvas_poly_cache.gd`, the big
   `tests/unit/*_test.gd`, `.claude/docs/*.md`): `grep -n "func name"` then read a range. A `PreToolUse` hook
   (`.claude/hooks/read_guard.js`) denies a whole-file Read of a .gd/.md over 40 KB.
 - Keep outputs small (`head`, filtered test suites). Suggest `/clear` between features: all knowledge is in-repo.
@@ -132,10 +132,15 @@ build_exe.ps1                     # release -> build\svg-editor.exe (PCK embedde
   `TopologyOps` keeps the core (snap, vertex create/connect, add/close shape, Line↔face conversion); its other families are
   `features/{z_order_ops,curve_edge_ops,outline_targets,hull_ops,vertex_edge_ops,shape_naming,layer_edit_ops,scale_ops,shape_visibility,topology_delete,compound_ops,topology_queries,transform_ops,fill_loop}.gd`
   (`ZOrderOps`, `CurveEdgeOps`, `OutlineTargets`, `HullOps`, `VertexEdgeOps`, `ShapeNaming`, `LayerEditOps`, `ScaleOps`, `ShapeVisibility`, `TopologyDelete`, `CompoundOps`, `TopologyQueries`, `TransformOps`, `FillLoop`).
-  `CanvasView` delegates to `ui/canvas/` (`CanvasCamera` `_cam`, `CanvasPreviews` `previews`, `CanvasGhosts` `ghosts`,
-  `CanvasPolyCache` `_polys`); `SvgSource` reads SVG markup off the clipboard / a file; `LayersPanel` to `ui/layers/` (`LayerRow`/`LayerShapeRow`/`LayerLineRow`/`LayersBoxOverlay`, and the
-  friend menus `LayersShapeMenu`/`LayersLayerMenu`/`LayersLineMenu`, built `new(panel)`, emitting the panel's signals); the shell to
-  `SettingsController` + the pure `UiStateFilter`.
+  `EditTool` keeps lifecycle, hover, dispatch, the move gesture and pick; the rest is `EdgeChainSelect`, `EditMarquee` (statics), `MoveAlign` (`_align`) and
+  `CurveHandleGesture` (`edit.curve`), friends built `new(tool)`. `SvgSource` reads SVG markup off the clipboard / a file.
+  `CanvasView` delegates to `ui/canvas/`, each helper a var on the view: `CanvasCamera` `_cam`, `CanvasPreviews` `previews`, `CanvasGhosts` `ghosts`,
+  `CanvasPolyCache` `_polys`, `CanvasGuides` `guides`, `CanvasEditScope` `scope`, `CanvasHighlights` `highlights`, `CanvasInput` `input` (`_gui_input` forwards), `CanvasSvgPainter`
+  `svg_paint`, `CanvasBackdropPainter` / `CanvasFacePainter` (painters drawing through the view's `_ci`) and the `CanvasDraw` statics. `LayersPanel` delegates to `ui/layers/`
+  (`LayerRow`/`LayerShapeRow`/`LayerLineRow`/`LayersBoxOverlay`; friends built `new(panel)` that emit the panel's signals: the menus `LayersShapeMenu`/`LayersLayerMenu`/`LayersLineMenu`,
+  `LayersSelection` `sel`, `LayersKeyNav` `nav`, `LayersBoxSelect`, `LayersVisibility`, `LayersThumbs`, `LayersHoverCard`, `LayersFilter`, `LayerRowPool`; statics `LayersIdentity`).
+  The shell keeps hubs + wiring; its friends (`main/shell_*.gd`, built `new(shell)`): `ShellLayout` (widget tree), `ShellViewPrefs`, `ShellSvgImport`, `ShellDispatch`,
+  `ShellToolRouter`; plus `SettingsController` + the pure `UiStateFilter`.
 - **Edit-mode buttons** (Vertex/Edge/Face/Shape/Curve/Layer/**Outline**, key 0) are `ui/mode_bar.gd` (`ModeBar`), a flat strip docked
   on top of the canvas host, in `ToolBar.button_group()`, built in `_init()`. `editor_shell._refresh_tool_ui` must call BOTH
   `_toolbar.set_active` and `_mode_bar.set_active`; hidden for SVG docs (`_apply_document_kind` re-frames the canvas).

@@ -54,6 +54,7 @@ a cluster of `_on_*` handlers is a **controller Node** in `main/controllers/`, a
   `_wire_panels` / `_wire_assets`; `ShellLayout.build_draw_view` (`main/shell_layout.gd`, a friend) → one builder per column (`build_files_column`,
   `build_canvas_column`, `attach_context_pages`, `build_layers_column`, `build_textures_column`). A new
   controller adds its `attach_ui` in the column that hosts it and its signal wiring in `_wire_controllers`.
+- **Shell friends** (`main/shell_*.gd`, RefCounted built `new(shell)` as a member var, reading and assigning the shell's privates; not Nodes, no signals of their own): `ShellLayout` `_layout` (widget tree: file bar, columns, textures view, dialogs; keep the `attach_ui` order), `ShellViewPrefs` `_view_prefs` (persisted View settings, tile grid, Center View, tiling), `ShellSvgImport` `_svg_import` (Paste SVG / Paste as Grid / Open SVG / Trace result / new SVG asset; `PASTED_BASE`, `TRACED_BASE`), `ShellDispatch` `_dispatcher` (`build()` = the shortcut table), `ShellToolRouter` `_router` (`on_toolbar`, the `BTN_TO_*` tables, Add-shape / Dup+Scale hand-backs). A feature with its own state and panel is a controller; a slice of shell glue is a friend.
 - **Hubs stay in the shell**, explicit, synchronous and in the same order as before: `_after_model_change`,
   `_on_selection_changed`, `_refresh_tool_ui`, `_refresh_for_document`/`_apply_document_kind`, `_on_escape`,
   `_cancel_live_sessions`, `_close_op_pages`. A hub calls a controller's hook (`on_model_changed()`,
