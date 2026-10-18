@@ -355,6 +355,7 @@ func _init() -> void:
 	_box = LayersBoxSelect.new(self)
 	_vis = LayersVisibility.new(self)
 	_thumb = LayersThumbs.new(self)
+	_pool = LayerRowPool.new(self)
 	add_child(_view_bar)
 	_view_bar.changed.connect(_on_view_changed)
 	_view_bar.filter_changed.connect(_on_filter_changed)
@@ -416,7 +417,7 @@ func set_asset_key(key: String) -> void:
 	_thumb.cache.clear()  # another asset's shapes -- its ids mean nothing here
 	_thumb.scheduler.cancel_all()
 	_canvas_hover = {"kind": "", "id": -1}
-	_drop_all_rows()  # ...and nor do its rows: no hover, flash or rename carries over to a new asset
+	_pool.drop_all()  # ...and nor do its rows: no hover, flash or rename carries over to a new asset
 	_emit_panel_selection()
 
 
@@ -505,7 +506,7 @@ func _selected_single_row() -> PanelRow:
 ## Every LIVE row on screen, in on-screen order, with each grid layer's tiles (a TileFlow's children)
 ## flattened in place, row-major -- the order a shift-range walks. The ONE walk every "find the live
 ## row" helper uses, so the list and grid views share them. Never returns a row queued for deletion:
-## refresh() detaches what it drops before freeing it (`_commit_pass`), and the guard here keeps that
+## refresh() detaches what it drops before freeing it (`_pool.commit_pass`), and the guard here keeps that
 ## true for anything else -- a queued row would sit in `_list` until the frame ends, and a same-frame
 ## lookup (a menu action's refresh, then the shell's flash_shape_warning) would land on it.
 func _items() -> Array[Node]:
@@ -604,8 +605,8 @@ func refresh(doc: AssetDocument, active_id: int, selected_faces: Array[int] = []
 	_thumb.memo = {}
 	_built_grid = _view_bar.is_grid()
 	_thumb.cache.begin_pass(not _local_refresh)
-	_pass_nodes = {}
-	_pass_list = []
+	_pool.pass_nodes = {}
+	_pool.pass_list = []
 	_thumb.hits = {}
 	_thumb.icon_keys = {}
 	_thumb.icon_layers_of = {}
@@ -621,7 +622,7 @@ func refresh(doc: AssetDocument, active_id: int, selected_faces: Array[int] = []
 		if l == null:
 			continue
 		_add_layer_row(layer_id, l)
-	_commit_pass()
+	_pool.commit_pass()
 	_refresh_shapes_memo.clear()
 	_refresh_parts = {}
 	_thumb.memo = {}
@@ -856,7 +857,7 @@ func _add_layer_row(layer_id: int, l: LayerData, show_all: bool = false) -> void
 	row.set_indent(indent)
 	row.set_band(_layer_band(layer_id))
 	_thumb.fill_layer_icon(row, layer_id)
-	_pass_list.append(row)
+	_pool.pass_list.append(row)
 	if not expanded:
 		return
 	for sub_id in sub_layers:
@@ -940,7 +941,7 @@ func _shape_entries(shapes: Array, indent: float) -> Array[Dictionary]:
 func _add_shape_rows(layer_id: int, rows: Array[Dictionary]) -> void:
 	for i in rows.size():
 		var is_last := i == rows.size() - 1
-		_pass_list.append(_make_shape_row(layer_id, rows[i], is_last))
+		_pool.pass_list.append(_make_shape_row(layer_id, rows[i], is_last))
 
 
 ## `layer_id`'s Lines in panel order as `{"line_id", "fallback_name"}` -- "Line N" counts every Line of
@@ -961,7 +962,7 @@ func _line_entries(layer_id: int) -> Array[Dictionary]:
 func _add_tiles(layer_id: int, entries: Array[Dictionary], line_entries: Array[Dictionary], indent: float) -> void:
 	if entries.is_empty() and line_entries.is_empty():
 		return
-	var flow := _take("F:%d" % layer_id, _new_tile_flow) as TileFlow
+	var flow := _pool.take("F:%d" % layer_id, _new_tile_flow) as TileFlow
 	flow.configure(_view_bar.tile_size(), _view_bar.columns())
 	flow.set_margin_left(indent + _TILE_INDENT)
 	flow.set_band(_layer_band(layer_id))
@@ -970,9 +971,9 @@ func _add_tiles(layer_id: int, entries: Array[Dictionary], line_entries: Array[D
 		tiles.append(_make_shape_tile(layer_id, entry))
 	for entry in line_entries:
 		tiles.append(_make_line_tile(layer_id, int(entry["line_id"]), entry["fallback_name"]))
-	_sync_children(flow, tiles)
+	_pool.sync_children(flow, tiles)
 	_apply_extent(flow)
-	_pass_list.append(flow)
+	_pool.pass_list.append(flow)
 
 
 # --- Thumbnails: tiles, row icons, layer composites ---------------------------------------------
@@ -1087,86 +1088,17 @@ func _line_item_for(line_id: int) -> LineItem:
 	return null
 
 
-# --- Hover card (ShapeHoverCard) ----------------------------------------------------------------
-
-
 # --- Row reuse (reconcile) ----------------------------------------------------------------------
-## Every row, tile and TileFlow the last refresh() built, keyed by what it shows -- "L:<layer>" layer
-## row, "S:<seed>" shape row, "T:<seed>" shape tile, "N:<line>" Line row, "M:<line>" Line tile,
-## "F:<layer>" a layer's TileFlow. A refresh REUSES the node under the same key (re-filled, moved into place) instead of
-## freeing and rebuilding every row: cheaper per edit, no flicker, and a row's own transient state (a
-## hover, a warning flash, a rename in progress) survives. Signals are wired ONCE, when a node is
-## created, reading the node's CURRENT ids when they fire -- so a reused node that moved layers still
-## routes to the right shape. Only nodes no longer shown are freed, right away, so `_list` never holds
-## a stale row. See .claude/docs/LAYERS_PANEL.md "Grid view".
-var _nodes: Dictionary[String, Control] = {}
-var _pass_nodes: Dictionary[String, Control] = {}  # this pass's `_nodes`, swapped in by _commit_pass
-var _pass_list: Array[Control] = []  # this pass's `_list` children, in order
+## Row reuse (LayerRowPool): the nodes of the last pass, keyed by what they show.
+var _pool: LayerRowPool
 
 
-## The node `key` showed last pass, or a new one from `factory` (which also wires it). Each key is
-## taken at most once per pass -- a second take gets a fresh node under a distinct key.
-func _take(key: String, factory: Callable) -> Control:
-	var k := key
-	var n: Control = null
-	if _pass_nodes.has(k):
-		var i := 2
-		while _pass_nodes.has("%s#%d" % [key, i]):
-			i += 1
-		k = "%s#%d" % [key, i]
-	elif _nodes.has(k) and is_instance_valid(_nodes[k]):
-		n = _nodes[k]
-	if n == null:
-		n = factory.call()
-	_pass_nodes[k] = n
-	return n
 
-
-## Makes `parent`'s children exactly `wanted`, in order: reparents a node that moved (a tile whose
-## shape changed layer), moves the rest into place. Nodes not wanted anywhere are freed by
-## `_commit_pass`, not here.
-func _sync_children(parent: Node, wanted: Array[Control]) -> void:
-	for i in wanted.size():
-		var n := wanted[i]
-		if n.get_parent() != parent:
-			if n.get_parent() != null:
-				n.get_parent().remove_child(n)
-			parent.add_child(n)
-		if n.get_index() != i:
-			parent.move_child(n, i)
-
-
-## Ends a refresh pass: `_list` gets this pass's rows, and every node not shown any more is detached
-## and freed at once.
-func _commit_pass() -> void:
-	_sync_children(_list, _pass_list)
-	var kept: Dictionary[Control, bool] = {}
-	for k in _pass_nodes:
-		kept[_pass_nodes[k]] = true
-	for k in _nodes:
-		var n := _nodes[k]
-		if is_instance_valid(n) and not kept.has(n):
-			if n.get_parent() != null:
-				n.get_parent().remove_child(n)
-			n.queue_free()
-	_nodes = _pass_nodes
-	_pass_nodes = {}
-	_pass_list = []
 
 
 func _new_tile_flow() -> Control:
 	return TileFlow.new()
 
-
-## Detaches and frees every row -- the next refresh() builds all of them fresh.
-func _drop_all_rows() -> void:
-	for key: String in _nodes:
-		var c: Control = _nodes[key]
-		if is_instance_valid(c):
-			if c.get_parent() != null:
-				c.get_parent().remove_child(c)
-			c.queue_free()
-	_nodes = {}
 
 
 ## True if any of `shapes` (a layer's/sub-layer's own layer_shapes entries) is currently selected.
@@ -1184,9 +1116,9 @@ func _shape_selected(layer_id: int, shape: Dictionary) -> bool:
 	return _selected_shape_keys.has(_shape_key(layer_id, int(shape["seed_id"]))) or _highlight.lights(shape)
 
 
-## Layer `layer_id`'s row for this pass -- reused (see `_take`) and re-filled.
+## Layer `layer_id`'s row for this pass -- reused (see `_pool.take`) and re-filled.
 func _make_row(layer_id: int, l: LayerData, is_active: bool, has_shapes: bool, expanded: bool) -> LayerRow:
-	var row := _take("L:%d" % layer_id, _new_layer_row) as LayerRow
+	var row := _pool.take("L:%d" % layer_id, _new_layer_row) as LayerRow
 	row.setup(layer_id, l.name, l.visible, l.locked, is_active, l.color_tag, has_shapes, expanded,
 		l.component_master, l.instance_of != -1, l.instance_unlocked, l.side, l.side_v, l.side_r)
 	# A layer that HAS a Layer Outline says so on its own row, collapsed or not (the outline's shape rows are
@@ -1198,7 +1130,7 @@ func _make_row(layer_id: int, l: LayerData, is_active: bool, has_shapes: bool, e
 	return row
 
 
-## A new layer row, wired once -- every handler reads the row's CURRENT `layer_id` (see `_nodes`).
+## A new layer row, wired once -- every handler reads the row's CURRENT `layer_id` (see `_pool.nodes`).
 func _new_layer_row() -> Control:
 	var row := LayerRow.new()
 	row.selected.connect(func() -> void:
@@ -1244,7 +1176,7 @@ func flash_layer_warning(layer_id: int, text: String) -> void:
 
 
 func _make_shape_row(layer_id: int, item: Dictionary, is_last: bool = true) -> LayerShapeRow:
-	var row := _take("S:%d" % int(item["seed_id"]), func() -> Control: return _wire_shape_item(LayerShapeRow.new())) as LayerShapeRow
+	var row := _pool.take("S:%d" % int(item["seed_id"]), func() -> Control: return _wire_shape_item(LayerShapeRow.new())) as LayerShapeRow
 	_make_shape_item(row, layer_id, item)
 	row.set_indent(item["indent"])
 	row.set_band(_layer_band(layer_id))
@@ -1254,14 +1186,14 @@ func _make_shape_row(layer_id: int, item: Dictionary, is_last: bool = true) -> L
 
 
 func _make_shape_tile(layer_id: int, item: Dictionary) -> ShapeTile:
-	var tile := _take("T:%d" % int(item["seed_id"]), func() -> Control: return _wire_shape_item(ShapeTile.new())) as ShapeTile
+	var tile := _pool.take("T:%d" % int(item["seed_id"]), func() -> Control: return _wire_shape_item(ShapeTile.new())) as ShapeTile
 	_make_shape_item(tile, layer_id, item)
 	_apply_thumb(tile, tile.look, _thumb.shape_hit(tile.seed_id, _thumb.members_of(item), tile))
 	return tile
 
 
 func _make_line_tile(layer_id: int, line_id: int, fallback_name: String) -> LineTile:
-	var tile := _take("M:%d" % line_id, func() -> Control: return _wire_line_item(LineTile.new())) as LineTile
+	var tile := _pool.take("M:%d" % line_id, func() -> Control: return _wire_line_item(LineTile.new())) as LineTile
 	_make_line_item(tile, layer_id, line_id, fallback_name)
 	_apply_thumb(tile, tile.look, _thumb.line_hit(line_id, tile))
 	return tile
@@ -1307,7 +1239,7 @@ func _make_shape_item(row: ShapeItem, layer_id: int, item: Dictionary) -> void:
 
 
 ## Routes a new shape row's or tile's gestures, once -- every handler reads the item's CURRENT
-## `layer_id`/`seed_id` when it fires (see `_nodes`). Returns `row`.
+## `layer_id`/`seed_id` when it fires (see `_pool.nodes`). Returns `row`.
 func _wire_shape_item(row: ShapeItem) -> ShapeItem:
 	row.pressed.connect(func() -> void:
 		_hover_card.hide()
@@ -1364,11 +1296,11 @@ func _shape_key(layer_id: int, seed_id: int) -> String:
 ## needed, unlike _add_shape_rows.
 func _add_line_rows(layer_id: int, entries: Array[Dictionary], indent: float) -> void:
 	for entry in entries:
-		_pass_list.append(_make_line_row(layer_id, int(entry["line_id"]), indent, entry["fallback_name"]))
+		_pool.pass_list.append(_make_line_row(layer_id, int(entry["line_id"]), indent, entry["fallback_name"]))
 
 
 func _make_line_row(layer_id: int, line_id: int, indent: float, fallback_name: String) -> LayerLineRow:
-	var row := _take("N:%d" % line_id, func() -> Control: return _wire_line_item(LayerLineRow.new())) as LayerLineRow
+	var row := _pool.take("N:%d" % line_id, func() -> Control: return _wire_line_item(LayerLineRow.new())) as LayerLineRow
 	_make_line_item(row, layer_id, line_id, fallback_name)
 	row.set_indent(indent)
 	row.set_band(_layer_band(layer_id))
@@ -1576,7 +1508,7 @@ func _on_layer_row_multi_toggle(layer_id: int) -> void:
 	_deferred_refresh()
 
 
-## `refresh()` reuses rows (`_nodes`) but still frees the ones it no longer shows and moves or
+## `refresh()` reuses rows (`_pool.nodes`) but still frees the ones it no longer shows and moves or
 ## reparents the rest -- calling it synchronously from a row's own PRESS handler (see
 ## `PanelRow._gui_input`'s "grab-on-press" model) can still detach or free the very Control the
 ## engine's automatic drag-and-drop needs to stay alive (`Viewport.gui.mouse_focus`) long enough to

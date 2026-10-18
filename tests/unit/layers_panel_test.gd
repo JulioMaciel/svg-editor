@@ -4030,7 +4030,7 @@ func test_an_unmounted_panel_frees_its_view_bar() -> void:
 	assert_false(is_instance_valid(bar))
 
 
-# --- Row reuse (reconcile, see LayersPanel._nodes) -------------------------------------------------
+# --- Row reuse (reconcile, see LayersPanel._pool.nodes) -------------------------------------------------
 
 ## A refresh re-fills the rows it already has instead of freeing and rebuilding them.
 func test_a_refresh_reuses_rows_and_tiles() -> void:

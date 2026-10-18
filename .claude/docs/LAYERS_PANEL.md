@@ -490,7 +490,7 @@ so selection, shift-range, `update_selection`'s in-place highlight, preview alph
 `flash_shape_warning`, F2 rename and scroll-into-view serve both views unchanged.
 
 **Rows are reused, not rebuilt.** `refresh()` keys every row, tile and `TileFlow` by what it shows
-(`_nodes`: "L:<layer>", "S:<seed>", "T:<seed>", "N:<line>", "M:<line>", "F:<layer>"), re-fills the
+(`_pool.nodes`: "L:<layer>", "S:<seed>", "T:<seed>", "N:<line>", "M:<line>", "F:<layer>"), re-fills the
 node already showing it, moves it into place (reparenting a tile whose shape changed layer) and frees
 only what is no longer shown -- detached first, so `_list` never holds a stale row (a queued row used
 to sit AHEAD of its replacement until the frame ended, and a same-frame lookup -- a menu action's
@@ -572,7 +572,7 @@ a layer's shared scale); layers stay rows. Sizing is Cols = Auto (Size is the ta
 stretch to fill) or a fixed count (side follows width). The Layers dock is drag-resizable; its saved
 width is always re-clamped to the window. Leaf rows share `LayersLeaf` (shapes: `ShapeItem` +
 `_make_shape_item`; Lines: `LineItem` + `_make_line_item`); every panel walk goes through `_items()`,
-which never returns a queued-for-deletion row. Rows are reused across refreshes (`_nodes`), wired once,
+which never returns a queued-for-deletion row. Rows are reused across refreshes (`_pool.nodes`), wired once,
 reading their current ids. Every picture (tile, list icon, layer composite, hover card) is cached art
 from `ShapeThumbnail.Cache` (keyed on `FaceSignature` + paint + paint order) drawn by
 `ThumbnailPainter` on a contrast well -- never rebuilt for an unchanged shape, never re-fingerprinted
@@ -603,7 +603,7 @@ blob on the flat panel colour.
   Both fills run `PanelRow.BAND_BLEED` (1 px) past the bottom edge to cover `_list`'s 1 px separation, so
   rows of one band leave no stripe; the next sibling overpaints its own band at a change of depth.
 - **Pushed every pass** (`_add_layer_row`, `_make_shape_row`, `_make_line_row`, `_add_tiles`), because nodes
-  are reused through `_nodes`: a layer moved under or out of a parent is re-banded by its next refresh.
+  are reused through `_pool.nodes`: a layer moved under or out of a parent is re-banded by its next refresh.
   No wrapper node per layer (tests and `_items()` index `_list`'s children directly).
 - The selection / hover look (accent wash + stripe, white wash) draws on top of the band. App-only: no
   undo, no export, no Settings key, no toggle.
