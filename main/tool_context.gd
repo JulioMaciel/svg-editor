@@ -83,9 +83,10 @@ var selecting_for_move: bool = false  # true only for the instant EditTool.on_pr
 ## several of these handlers fire mid-press on a panel row's eye icon, where freeing the row kills
 ## the in-flight press (exactly what LayersService.refresh_deferred exists to avoid); and the resync pair
 ## would be pure waste, since none of these fields feed Shape Instance / Instance geometry.
-func record_change() -> void:
+## `label` names the step for Undo/Redo's status line ("Undid: Simplify"); optional, an unlabelled step reads "Undid last change".
+func record_change(label: String = "") -> void:
 	if history != null and doc != null:
-		history.push(make_entry())
+		history.push(make_entry(label))
 
 
 ## The restorable UI state right now (empty for a headless context), as stored in every history entry.
@@ -100,19 +101,19 @@ func apply_ui(ui: Dictionary) -> void:
 
 ## Push a pre-change undo entry. Call once, before the first mutation of an action; MUST be paired
 ## with end_change(). See record_change() for the metadata-only half of the contract.
-func begin_change() -> void:
-	record_change()
+func begin_change(label: String = "") -> void:
+	record_change(label)
 
 
 ## One history entry: the document snapshot plus whatever UI state the shell wants restored with it.
 ## Built here rather than in History so that class stays UI-free and its entries stay opaque. Public
 ## because EditorShell._undo/_redo need the same shape for the `current` state they hand to
 ## History.undo/redo, not just for the pushes that go through record_change().
-func make_entry() -> Dictionary:
+func make_entry(label: String = "") -> Dictionary:
 	var ui: Dictionary = {}
 	if ui_state_provider.is_valid():
 		ui = ui_state_provider.call()
-	return {"doc": doc.snapshot(), "ui": ui}
+	return {"doc": doc.snapshot(), "ui": ui, "label": label}
 
 
 ## Signal that the model changed: redraw the canvas and refresh dependent UI. Also re-derives every

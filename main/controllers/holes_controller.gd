@@ -7,6 +7,8 @@ extends Node
 ## The SVG kind's counterpart is `SvgTreeController.make_hole` / `release_holes`.
 
 signal status_message(text: String)
+## A refusal or failure: same channel as status_message, drawn in the warning colour and held longer.
+signal status_refusal(text: String)
 
 var _ctx: ToolContext
 var _toolbar: ToolBar
@@ -62,7 +64,7 @@ func make_hole_for(fids: Array[int]) -> void:
 	var rings: Array[PackedInt32Array] = []
 	for p in pairs:
 		rings.append(_ctx.doc.faces.get_face(int(p["inner"])).loop.duplicate())
-	_ctx.begin_change()
+	_ctx.begin_change("Make Hole")
 	var enclosers := FaceHoles.make(_ctx.doc, pairs)
 	_ctx.end_change()
 	_scope.select_shapes(enclosers)
@@ -95,7 +97,7 @@ func _release(touched: Array[Dictionary]) -> void:
 	for t in touched:
 		if not sources.has(int(t["face"])):
 			sources.append(int(t["face"]))
-	_ctx.begin_change()
+	_ctx.begin_change("Release Hole")
 	var made := FaceHoles.release(_ctx.doc, touched)
 	_ctx.end_change()
 	_scope.select_shapes(made)
@@ -106,7 +108,7 @@ func _release(touched: Array[Dictionary]) -> void:
 
 func _refuse(op: String, why: String) -> void:
 	DebugLog.line("[hole] %s refused: %s" % [op, why])
-	status_message.emit("%s Hole: %s" % [op.capitalize(), why])
+	status_refusal.emit("%s Hole: %s" % [op.capitalize(), why])
 
 
 func _names(fids: Array[int]) -> String:

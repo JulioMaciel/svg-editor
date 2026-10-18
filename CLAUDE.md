@@ -8,8 +8,8 @@ RimWorld-like, top-down 2D, grid/tile medieval-magic). Sibling of `C:/Users/User
   edges straight or QUAD/CUBIC bezier (`CURVES.md`). Fill/outline paint, multi-selection.
 - Every asset is an independent drawing (exact topology = source of truth), all stored in one file,
   `projects/library.svgartdb`.
-- Every edit auto-bakes a shared SDF/colour atlas into stronghold's assets folder (`ATLAS_EXPORT.md`).
-  No manual export, no `.svg` output. The editor never builds the game.
+- A shared SDF/colour atlas is baked into stronghold's assets folder on a MANUAL export only (status pill / Ctrl+E,
+  `ATLAS_EXPORT.md`) -- no background bake, no `.svg` output. The editor never builds the game.
 
 # Knowledge base
 
@@ -168,6 +168,12 @@ build_exe.ps1                     # release -> build\svg-editor.exe (PCK embedde
   for refusals, no-ops and app-only state. Live previews collapse via the rewind idiom
   (`RecolorSession.commit`). `UNDO.md`
 - **Check refusal BEFORE `begin_change()`** so a no-op never pushes a dead undo step.
+- **The status line is the one outcome channel** (user request, 2026-10-18): every command reports what it did through
+  `StatusBar.set_action_result`; a refusal or failure goes through `set_action_error` (a controller's `status_refusal`
+  signal -- warning colour, held longer) so a no-op never looks like a success. Undo / Redo name their step. A save
+  that fails says so there and retries on its own (`Autosaver.retry_failed`).
+- **Dock fields give the keyboard back** (2026-10-18): `FocusHandback` (Enter / Esc / slider release; a canvas press
+  too) so mode digits, WASD and Del work right after editing a field. New fields are covered automatically.
 - **Every toolbar action logs** (user rule, 2026-09-27): one compact `[tag]` line per action at baseline, id
   lists via `verbose_line`, `DebugLog` notation, agent-facing, no prose. A new toolbar feature adds its lines
   and its row in `SESSION_LOG.md` "Toolbar coverage".

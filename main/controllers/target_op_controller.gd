@@ -7,6 +7,8 @@ extends Node
 
 signal page_opening(panel: Control)  ## the dock holds one page: the shell closes the sibling op pages
 signal status_message(text: String)
+## A refusal or failure: same channel as status_message, drawn in the warning colour and held longer.
+signal status_refusal(text: String)
 
 var panel: TargetPickPanel
 var active_op := -1  ## the TargetOps.Op the open panel drives (-1 = closed)
@@ -230,12 +232,12 @@ func apply() -> void:
 	var p := plan_for(op)
 	var refusal := String(p["refusal"])
 	if refusal != "":
-		status_message.emit("%s: %s" % [String(TargetOps.spec(op)["title"]), refusal])
+		status_refusal.emit("%s: %s" % [String(TargetOps.spec(op)["title"]), refusal])
 		DebugLog.line("[%s] refused: %s" % [tag, refusal])
 		return
 	var verts_before := _ctx.selection.of_kind(SelectionModel.Kind.VERTEX)  # for the log: the result replaces the selection
 	close()
-	_ctx.begin_change()
+	_ctx.begin_change(String(TargetOps.spec(op)["title"]))
 	var keep := TargetOps.apply(_ctx.doc, p)
 	_ctx.end_change()
 	if keep == -1:

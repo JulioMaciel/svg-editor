@@ -9,6 +9,8 @@ extends Node
 
 signal page_opening(panel: Control)  ## the dock holds one page: the shell closes the sibling op pages
 signal status_message(text: String)
+## A refusal or failure: same channel as status_message, drawn in the warning colour and held longer.
+signal status_refusal(text: String)
 
 var panel: ShapeSubtractPanel
 var plan: Dictionary = {}  ## the pending ShapeSubtract plan -- the dict IS the pending state
@@ -281,7 +283,7 @@ func apply() -> void:
 	var p := _plan_for(picked)
 	if not bool(p.get("changed", false)):
 		var why: String = p.get("refusal", "")
-		status_message.emit("Subtract: " + (why if not why.is_empty() else "nothing to subtract"))
+		status_refusal.emit("Subtract: " + (why if not why.is_empty() else "nothing to subtract"))
 		DebugLog.line("[%s] refused: %s" % ["subtract-z" if z else "subtract",
 			why if not why.is_empty() else "nothing to subtract"])
 		close()
@@ -298,7 +300,7 @@ func apply() -> void:
 	# Close + disarm BEFORE the mutation: end_change() fires _after_model_change SYNCHRONOUSLY, and its own
 	# re-plan hook would otherwise rebuild a ghost over the geometry just committed.
 	close()
-	_ctx.begin_change()
+	_ctx.begin_change("Subtract Z" if z else "Subtract")
 	var res := ShapeSubtract.apply(_ctx.doc, p)
 	_ctx.end_change()
 	var new_fids: Array = res["faces"]

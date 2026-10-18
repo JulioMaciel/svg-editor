@@ -200,3 +200,63 @@ func test_delete_selected_on_a_face_only_selection_leaves_no_stray_geometry() ->
 	shell._commands.delete_selected()
 	assert_true(OrphanScan.is_clean(OrphanScan.scan(shell._doc)))
 	assert_true(shell._doc.edges.ids().is_empty())
+
+
+## --- outcome messages (status line) -----------------------------------------------------------------
+
+func test_delete_copy_duplicate_with_nothing_selected_refuse_loudly() -> void:
+	var shell := await _mount_shell()
+	var refused: Array[String] = []
+	shell._commands.status_refusal.connect(func(text: String) -> void: refused.append(text))
+	shell._selection.clear()
+	shell._commands.delete_selected()
+	shell._commands.copy_selection()
+	shell._commands.duplicate_selection()
+	assert_eq(refused.size(), 3)
+	assert_true(refused[0].begins_with("Delete"))
+	assert_true(refused[1].begins_with("Copy"))
+	assert_true(refused[2].begins_with("Duplicate"))
+
+
+func test_copy_paste_duplicate_report_what_they_did() -> void:
+	var shell := await _mount_shell()
+	var said: Array[String] = []
+	shell._commands.status_message.connect(func(text: String) -> void: said.append(text))
+	var layer_id: int = shell._doc.layers.order()[0]
+	var fid := TopologyOps.add_default_shape(shell._doc, Vector2i(8, 8), 2, layer_id, Color.RED)
+	shell._selection.select_only(SelectionModel.Kind.FACE, fid)
+	shell._commands.copy_selection()
+	shell._commands.paste()
+	shell._commands.duplicate_selection()
+	assert_eq(said, ["Copied 1 shape", "Pasted 1 shape", "Duplicated 1 shape"])
+
+
+func test_delete_reports_a_count() -> void:
+	var shell := await _mount_shell()
+	var said: Array[String] = []
+	shell._commands.status_message.connect(func(text: String) -> void: said.append(text))
+	var layer_id: int = shell._doc.layers.order()[0]
+	var fid := TopologyOps.add_default_shape(shell._doc, Vector2i(8, 8), 2, layer_id, Color.RED)
+	shell._selection.select_only(SelectionModel.Kind.FACE, fid)
+	shell._commands.delete_selected()
+	assert_eq(said, ["Deleted 1 item"])
+
+
+func test_undo_and_redo_name_the_step_on_the_status_line() -> void:
+	var shell := await _mount_shell()
+	var layer_id: int = shell._doc.layers.order()[0]
+	var fid := TopologyOps.add_default_shape(shell._doc, Vector2i(8, 8), 2, layer_id, Color.RED)
+	shell._selection.select_only(SelectionModel.Kind.FACE, fid)
+	shell._commands.delete_selected()
+	shell._undo()
+	assert_eq(shell._status._action_result.text, "Undid: Delete")
+	shell._redo()
+	assert_eq(shell._status._action_result.text, "Redid: Delete")
+
+
+func test_undo_with_nothing_to_undo_says_so() -> void:
+	var shell := await _mount_shell()
+	while shell._history.can_undo():
+		shell._undo()
+	shell._undo()
+	assert_eq(shell._status._action_result.text, "Nothing to undo")

@@ -91,7 +91,7 @@ func on_scroll(delta: int) -> void:
 func _commit() -> void:
 	if _target.is_empty():
 		return
-	ctx.begin_change()
+	ctx.begin_change("Duplicate begin_change() scale")
 	var new_ids := ScaleOps.commit_duplicate_scaled(ctx.doc, _target, _center, _radius, _shrink, _mode, ctx.dup_scale_free)
 	ctx.end_change()
 	var nv: Array = new_ids["vertices"]

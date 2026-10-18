@@ -161,7 +161,7 @@ func _commit_two_point(a: Vector2, b: Vector2) -> void:
 
 
 func _commit(pts: Array[Vector2]) -> void:
-	ctx.begin_change()
+	ctx.begin_change("Add line")
 	var lid := TopologyOps.add_line(ctx.doc, pts, ctx.active_layer, _width, ctx.line_default_color, ctx.line_default_join, ctx.line_default_cap)
 	ctx.end_change()
 	# Keep the freshly-drawn Line inside the Layers panel's edit-focus scope, if one is active --

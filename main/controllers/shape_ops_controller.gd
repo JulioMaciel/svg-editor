@@ -7,6 +7,8 @@ extends Node
 ## mode / selection change, so every handler re-checks its gate.
 
 signal status_message(text: String)
+## A refusal or failure: same channel as status_message, drawn in the warning colour and held longer.
+signal status_refusal(text: String)
 
 var _ctx: ToolContext
 var _toolbar: ToolBar
@@ -79,10 +81,10 @@ func mirror(dir: int) -> void:
 	var dir_name := DebugLog.enum_name(TransformOps.MirrorShapeDir.keys(), dir)
 	var why := ShapeMirror.refusal(_ctx.doc, target, dir)
 	if not why.is_empty():
-		status_message.emit("Mirror: " + why)
+		status_refusal.emit("Mirror: " + why)
 		DebugLog.line("[mirror] refused dir=%s: %s" % [dir_name, why])
 		return
-	_ctx.begin_change()
+	_ctx.begin_change("Mirror")
 	var res := ShapeMirror.mirror(_ctx.doc, target, dir)
 	_ctx.end_change()
 	_ctx.select_result(res)
@@ -138,7 +140,7 @@ func on_mirror_hovered(dir: int) -> void:
 	var p: Dictionary = _mirror_preview_cache[dir]
 	if not String(p["refusal"]).is_empty():
 		_clear_mirror_preview()
-		status_message.emit("Mirror: " + String(p["refusal"]))
+		status_refusal.emit("Mirror: " + String(p["refusal"]))
 		return
 	_ctx.canvas.ghosts.set_in_place(p["meshes"], p["colors"], p["indices"], p["ring_fids"],
 		p["hidden"], p["outlines"], PackedVector2Array(), PackedVector2Array())
@@ -163,7 +165,7 @@ func flip(axis: int) -> void:
 	var target := TopologyQueries.selection_target(_ctx.doc, _ctx.selection)
 	if target.is_empty():
 		return
-	_ctx.begin_change()
+	_ctx.begin_change("Flip")
 	TransformOps.flip_shape(_ctx.doc, target, axis)
 	_ctx.end_change()
 	var faces: Array = target.get("faces", [])
@@ -181,7 +183,7 @@ func mirror_edge_curves(dir: int) -> void:
 	var ids := _ctx.selection.of_kind(SelectionModel.Kind.EDGE)
 	if ids.size() < 2:
 		return
-	_ctx.begin_change()
+	_ctx.begin_change("Mirror Curves")
 	var touched := CurveEdgeOps.mirror_edge_curves(_ctx.doc, ids, dir)
 	_ctx.end_change()
 	DebugLog.line("[mirror-curve] dir=%s edges=%d" % [DebugLog.enum_name(TransformOps.MirrorShapeDir.keys(), dir), touched.size()])
@@ -203,7 +205,7 @@ func select_by_color() -> void:
 	var plan: Dictionary = SelectByColor.plan(_ctx.doc, faces)
 	var why: String = plan["refusal"]
 	if not why.is_empty():
-		status_message.emit("Select by Color: " + why)
+		status_refusal.emit("Select by Color: " + why)
 		DebugLog.line("[select-by-color] refused: " + why)
 		return
 	var colors := PackedStringArray()
@@ -212,7 +214,7 @@ func select_by_color() -> void:
 	var shapes: Array[int] = plan["shapes"]
 	var tag := ",".join(colors)
 	if shapes.is_empty():
-		status_message.emit("Select by Color: no other shape is painted %s" % tag)
+		status_refusal.emit("Select by Color: no other shape is painted %s" % tag)
 		DebugLog.line("[select-by-color] none colors=%s" % tag)
 		return
 	var ids: Dictionary = {"vertices": [], "edges": [], "faces": []}
@@ -232,7 +234,7 @@ func make_shape() -> void:
 	var ids := _ctx.selection.of_kind(SelectionModel.Kind.VERTEX)
 	if ids.size() < 3:
 		return
-	_ctx.begin_change()
+	_ctx.begin_change("Make Shape")
 	var fid := TopologyOps.make_shape_from_vertices(_ctx.doc, ids, _ctx.active_layer, _ctx.color)
 	_ctx.end_change()
 	_ctx.select_result(TopologyQueries.connected_component(_ctx.doc, SelectionModel.Kind.FACE, fid))
@@ -260,7 +262,7 @@ func split() -> void:
 	var fid := split_target()
 	if fid == -1:
 		return
-	_ctx.begin_change()
+	_ctx.begin_change("Split")
 	var nfid := VertexEdgeOps.split_face(_ctx.doc, fid, ids[0], ids[1])
 	_ctx.end_change()
 	var kept := TopologyQueries.shape_component(_ctx.doc, fid)

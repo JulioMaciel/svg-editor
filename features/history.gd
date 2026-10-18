@@ -41,6 +41,16 @@ func can_redo() -> bool:
 	return not _redo.is_empty()
 
 
+## The label of the step Undo / Redo would act on ("" = unlabelled or nothing to act on). The label lives on the entry
+## the step was recorded as; `undo` hands the same label on to the redo entry (the caller stamps it), so Redo names it too.
+func undo_label() -> String:
+	return "" if _undo.is_empty() else String(_undo.back().get("label", ""))
+
+
+func redo_label() -> String:
+	return "" if _redo.is_empty() else String(_redo.back().get("label", ""))
+
+
 ## Returns the entry to restore (before the last change); `current` goes onto the redo stack.
 ## Returns {} when there's nothing to undo.
 func undo(current: Dictionary) -> Dictionary:

@@ -81,3 +81,20 @@ func test_version_unchanged_by_a_refused_undo_or_redo() -> void:
 	h.undo({"a": 1})
 	h.redo({"a": 1})
 	assert_eq(h.version(), v)
+
+
+func test_labels_name_the_step_undo_and_redo_act_on() -> void:
+	var h := History.new()
+	assert_eq(h.undo_label(), "")
+	h.push({"label": "Simplify"})
+	h.push({"label": "Delete"})
+	assert_eq(h.undo_label(), "Delete")
+	h.undo({"label": "Delete"})  # the caller stamps the redo entry with the step's label
+	assert_eq(h.redo_label(), "Delete")
+	assert_eq(h.undo_label(), "Simplify")
+
+
+func test_an_unlabelled_entry_has_an_empty_label() -> void:
+	var h := History.new()
+	h.push({"v": 1})
+	assert_eq(h.undo_label(), "")

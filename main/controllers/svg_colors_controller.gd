@@ -10,6 +10,8 @@ extends Node
 signal page_opening  ## the Filter page shares the dock's page slot -- the shell closes it
 signal svg_changed  ## a repaint went through: the shell refreshes the SVG tree and status
 signal status_message(text: String)
+## A refusal or failure: same channel as status_message, drawn in the warning colour and held longer.
+signal status_refusal(text: String)
 
 var panel: SvgColorsPanel
 var scope_ids := PackedInt32Array()
@@ -70,7 +72,7 @@ func on_repaint_requested(assignments: Array[SvgColorSuggest.Assignment]) -> voi
 		return
 	var n := SvgColorSuggest.count_changes(_ctx.doc.svg, assignments)
 	if n == 0:
-		status_message.emit("Repaint: nothing to change")
+		status_refusal.emit("Repaint: nothing to change")
 		DebugLog.line("[svg-colors] refused: nothing to change")
 		return
 	_ctx.begin_change()

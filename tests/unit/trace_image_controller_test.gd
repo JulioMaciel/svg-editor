@@ -128,6 +128,7 @@ func test_the_clipboard_without_an_image_leaves_the_empty_state_and_says_so() ->
 	var c := _controller()
 	var said: Array[String] = []
 	c.status_message.connect(func(text: String) -> void: said.append(text))
+	c.status_refusal.connect(func(text: String) -> void: said.append(text))
 	c.open_with_clipboard(16)
 	assert_true(c.is_open())
 	assert_false(c.has_image())
@@ -147,6 +148,7 @@ func test_a_non_image_or_unreadable_file_is_refused_with_a_message() -> void:
 	var c := _controller()
 	var said: Array[String] = []
 	c.status_message.connect(func(text: String) -> void: said.append(text))
+	c.status_refusal.connect(func(text: String) -> void: said.append(text))
 	assert_false(c.load_path("user://not_an_image.svg"))
 	assert_false(c.load_path("user://svgedit_missing_image.png"))
 	assert_size(said, 2)
@@ -242,6 +244,7 @@ func test_accept_stays_off_for_a_refused_trace() -> void:
 	var c := _controller()
 	var said: Array[String] = []
 	c.status_message.connect(func(text: String) -> void: said.append(text))
+	c.status_refusal.connect(func(text: String) -> void: said.append(text))
 	c.open_image(_blank(), 16)
 	assert_true(await _await_until(func() -> bool: return not c.is_busy()))
 	assert_false(c.workspace.is_accept_enabled())

@@ -73,9 +73,6 @@ func build() -> Dictionary[StringName, Callable]:
 	d[ShortcutActions.MIRROR_CURVE_TOP_TO_BOTTOM] = func() -> void: _shell._shape_ops.mirror_edge_curves(TransformOps.MirrorShapeDir.TOP_TO_BOTTOM)
 	d[ShortcutActions.MIRROR_CURVE_BOTTOM_TO_TOP] = func() -> void: _shell._shape_ops.mirror_edge_curves(TransformOps.MirrorShapeDir.BOTTOM_TO_TOP)
 	d[ShortcutActions.TOOL_DUP_SCALE] = func() -> void: _shell._router.on_toolbar(ToolBar.Btn.DUP_SCALE)
-	# ColorBar's picker is permanently embedded/visible in the Paint column now (2026-08-10) -- there's
-	# nothing left to "open", so this action (still real/rebindable, see ShortcutActions) is inert.
-	d[ShortcutActions.TOOL_CHANGE_COLOR] = func() -> void: pass
 	d[ShortcutActions.VIEW_TILING] = _shell._view_prefs.toggle_tiling
 	d[ShortcutActions.VIEW_SHOW_VERTICES] = func() -> void: _shell._view_prefs.toggle_option(ViewOptionsPanel.Option.VERTICES)
 	d[ShortcutActions.VIEW_SHOW_EDGES] = func() -> void: _shell._view_prefs.toggle_option(ViewOptionsPanel.Option.EDGES)

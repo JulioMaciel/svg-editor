@@ -26,8 +26,13 @@ tests. A refused undo/redo (empty stack) is not a movement.
 ## Entry shape
 
 ```gdscript
-{"doc": AssetDocument.snapshot(), "ui": <restorable UI state>}
+{"doc": AssetDocument.snapshot(), "ui": <restorable UI state>, "label": "Simplify"}
 ```
+
+`"label"` is the step's name for the status line ("Undid: Simplify" / "Redid: Simplify"). `begin_change(label)` /
+`record_change(label)` take it; it is optional -- an unlabelled step reads "Undid last change". `_undo` stamps the
+REDO entry with the same label (`History.undo_label()` / `redo_label()` peek it first), so Redo names the step too.
+An empty stack says "Nothing to undo" / "Nothing to redo" (warning colour). New call sites should pass a label.
 
 `History` never looks inside an entry — they are opaque Dictionaries, so the class stays UI-free and
 unit-testable. `ToolContext.make_entry()` builds them.

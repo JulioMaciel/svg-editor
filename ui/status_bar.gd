@@ -207,6 +207,8 @@ func set_tiling(on: bool) -> void:
 
 
 const RESULT_HOLD_SEC := 4.0
+## A refusal or failure stays up longer, so it can be read before it clears.
+const ERROR_HOLD_SEC := 7.0
 
 
 ## Transient result line for a one-shot toolbar action ("Simplified 12 shape(s): 340 -> 120
@@ -217,14 +219,25 @@ const RESULT_HOLD_SEC := 4.0
 ## PanelRow.flash_warning uses. An empty string clears immediately. Guarded by
 ## `_action_result_token` so an earlier call's timer can never wipe out a later call's message.
 func set_action_result(text: String) -> void:
+	_show_result(text, ThemeProvider.COLOR_ACCENT, RESULT_HOLD_SEC)
+
+
+## `set_action_result` for a refusal or failure (a controller's `status_refusal`): warning colour, held
+## ERROR_HOLD_SEC, so a no-op never looks like a success.
+func set_action_error(text: String) -> void:
+	_show_result(text, ThemeProvider.COLOR_WARNING, ERROR_HOLD_SEC)
+
+
+func _show_result(text: String, color: Color, hold_sec: float) -> void:
 	_action_result_token += 1
 	var token := _action_result_token
 	_action_result.text = text
+	_action_result.add_theme_color_override(&"font_color", color)
 	if text.is_empty():
 		return
 	var tree := get_tree()
 	if tree != null:
-		tree.create_timer(RESULT_HOLD_SEC).timeout.connect(func() -> void:
+		tree.create_timer(hold_sec).timeout.connect(func() -> void:
 			if token == _action_result_token:
 				_action_result.text = "")
 

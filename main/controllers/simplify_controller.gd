@@ -7,6 +7,8 @@ extends Node
 
 signal page_opening(panel: Control)  ## the dock holds one page: the shell closes the sibling op pages
 signal status_message(text: String)
+## A refusal or failure: same channel as status_message, drawn in the warning colour and held longer.
+signal status_refusal(text: String)
 
 var panel: ShapeSimplifyPanel
 var plan: Dictionary = {}
@@ -176,14 +178,14 @@ func apply() -> void:
 		false)  # Apply never draws the ghost -- skip building it
 	if not bool(p.get("changed", false)):
 		var why: String = p.get("refusal", "")
-		status_message.emit("Simplify: " + (why if not why.is_empty() else "nothing to simplify"))
+		status_refusal.emit("Simplify: " + (why if not why.is_empty() else "nothing to simplify"))
 		DebugLog.line("[simplify] refused: %s" % (why if not why.is_empty() else "nothing to simplify"))
 		close()
 		return
 	var before := int(p["before"])
 	var after := int(p["after"])
 	close()
-	_ctx.begin_change()
+	_ctx.begin_change("Simplify")
 	var res := ShapeSimplify.apply(_ctx.doc, p)
 	_ctx.end_change()
 	var touched: Array = res["faces"]

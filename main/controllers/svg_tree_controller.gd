@@ -9,6 +9,8 @@ extends Node
 signal dirtied  ## an edit went through: the shell marks the document dirty for the autosaver
 signal status_refresh_requested
 signal status_message(text: String)
+## A refusal or failure: same channel as status_message, drawn in the warning colour and held longer.
+signal status_refusal(text: String)
 
 var panel: SvgTreePanel
 var _ctx: ToolContext
@@ -223,7 +225,7 @@ func release_holes(ids: PackedInt32Array) -> void:
 
 func _refuse_hole(op: String, why: String) -> void:
 	DebugLog.line("[svg-hole] %s refused: %s" % [op, why])
-	status_message.emit("%s Hole: %s" % [op.capitalize(), why])
+	status_refusal.emit("%s Hole: %s" % [op.capitalize(), why])
 
 
 ## Flattens a group: every descendant PATH becomes a direct child of the clicked group, in paint order,

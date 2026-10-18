@@ -98,3 +98,23 @@ func test_failed_write_keeps_dirty_for_retry() -> void:
 	s.flush()
 	assert_eq(_writes, 2)
 	assert_false(s.dirty)
+
+
+func test_a_failed_write_retries_by_itself_when_retry_is_on() -> void:
+	var s := _saver()
+	s.retry_failed = true
+	_write_ok = false
+	s.mark_dirty()
+	assert_true(await _await_until(func() -> bool: return _writes >= 2), "the failed write is retried without a new edit")
+	_write_ok = true
+	assert_true(await _await_until(func() -> bool: return not s.dirty))
+
+
+func test_a_failed_write_waits_for_the_next_edit_by_default() -> void:
+	var s := _saver()
+	_write_ok = false
+	s.mark_dirty()
+	await _await_until(func() -> bool: return _writes > 0)
+	await _await_frames(12)
+	assert_eq(_writes, 1)
+	assert_true(s.dirty)

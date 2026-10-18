@@ -182,7 +182,7 @@ func remove() -> void:
 	var face_ids := targets()
 	if not OutlineTargets.any_face_has_outline(_ctx.doc, face_ids):
 		return
-	_ctx.begin_change()
+	_ctx.begin_change("Remove Outline")
 	for fid in face_ids:
 		_ctx.doc.faces.clear_outline(fid)
 	_ctx.end_change()
@@ -214,7 +214,7 @@ func add() -> void:
 	if bare.is_empty():
 		return
 	edit.flush()
-	_ctx.begin_change()
+	_ctx.begin_change("Add Outline")
 	for fid in bare:
 		_stamp(fid)
 	_ctx.end_change()
@@ -231,11 +231,11 @@ func expand() -> void:
 	var p := OutlineExpand.plan(_ctx.doc, face_ids)
 	var why: String = p["refusal"]
 	if not why.is_empty():
-		_page.status_message.emit("Expand to Shapes: " + why)
+		_page.status_refusal.emit("Expand to Shapes: " + why)
 		DebugLog.line("[outline] expand refused: %s" % why)
 		return
 	edit.flush()
-	_ctx.begin_change()
+	_ctx.begin_change("Expand to Shapes")
 	var made := OutlineExpand.apply(_ctx.doc, p)
 	_ctx.end_change()
 	var sets := OutlineSilhouette.result_sets(_ctx.doc, made)
@@ -265,7 +265,7 @@ func on_shapes_outline(seed_ids: Array[int], on: bool) -> void:
 	for seed_id in seeds:
 		faces.append_array(OutlineTargets.outline_members(_ctx.doc, seed_id))
 	edit.flush()
-	_ctx.begin_change()
+	_ctx.begin_change("Outline")
 	for fid in faces:
 		if on:
 			_stamp(fid)

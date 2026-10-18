@@ -7,6 +7,8 @@ extends Node
 
 signal page_opening(panel: Control)  ## the dock holds one page: the shell closes the sibling op pages
 signal status_message(text: String)
+## A refusal or failure: same channel as status_message, drawn in the warning colour and held longer.
+signal status_refusal(text: String)
 
 var panel: FitCanvasPanel
 var plan: Dictionary = {}
@@ -122,7 +124,7 @@ func apply() -> void:
 	var p := FitCanvas.plan(_ctx.doc, panel.target_cells(), panel.strength(), panel.whole_cells())
 	if not bool(p.get("changed", false)):
 		var why: String = p.get("refusal", "")
-		status_message.emit("Fit Canvas: " + (why if not why.is_empty() else "already fits at this size"))
+		status_refusal.emit("Fit Canvas: " + (why if not why.is_empty() else "already fits at this size"))
 		DebugLog.line("[fit] refused: %s" % (why if not why.is_empty() else "already fits"))
 		close()
 		return
@@ -132,7 +134,7 @@ func apply() -> void:
 	var after_v := int(p["after_vertices"])
 	close()
 	var ui := _ctx.capture_ui()
-	_ctx.begin_change()
+	_ctx.begin_change("Fit Canvas")
 	var res := FitCanvas.apply(_ctx.doc, p)
 	if bool(res["applied"]):
 		_ctx.apply_ui(ui)

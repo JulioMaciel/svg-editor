@@ -6,6 +6,10 @@ extends Node
 ## now (Ctrl+S, doc swap, window close, delete-flows that must not lose the removal).
 
 var dirty := false
+## true = a failed write re-arms the debounce timer, so it retries on its own instead of waiting for the next
+## edit. Off by default: a saver that is only ever flushed by hand (the manual atlas export) must never start
+## writing by itself.
+var retry_failed := false
 
 var _timer := Timer.new()
 var _flush_action: Callable
@@ -39,3 +43,5 @@ func flush() -> void:
 	var ok: bool = await _flush_action.call()
 	if not ok:
 		dirty = true
+		if retry_failed:
+			_timer.start()

@@ -125,3 +125,16 @@ func test_log_to_clipboard_button_emits_request() -> void:
 	b.log_to_clipboard_requested.connect(func() -> void: seen.append(1))
 	b._log_to_clipboard.pressed.emit()
 	assert_eq(seen, [1])
+
+
+func test_action_error_uses_the_warning_colour_and_a_result_resets_it() -> void:
+	var b := _bar()
+	b.set_action_error("Simplify: nothing to simplify")
+	assert_eq(b._action_result.text, "Simplify: nothing to simplify")
+	assert_eq(b._action_result.get_theme_color(&"font_color"), ThemeProvider.COLOR_WARNING)
+	b.set_action_result("Simplified 3 shape(s)")
+	assert_eq(b._action_result.get_theme_color(&"font_color"), ThemeProvider.COLOR_ACCENT)
+
+
+func test_an_error_is_held_longer_than_a_result() -> void:
+	assert_true(StatusBar.ERROR_HOLD_SEC > StatusBar.RESULT_HOLD_SEC)

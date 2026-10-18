@@ -46,7 +46,7 @@ func on_scroll(delta: int) -> void:
 
 
 func on_pressed(cell: Vector2i, _additive: bool) -> void:
-	ctx.begin_change()
+	ctx.begin_change("Add shape")
 	var corners := ShapeTypes.grid_corners(shape_type, ctx.doc.tile_period, cell, _half, capsule_vertical)
 	var edge_curves: Array[Dictionary] = []
 	if shape_type == ShapeTypes.Type.CIRCLE:

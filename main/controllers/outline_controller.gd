@@ -8,6 +8,8 @@ extends Node
 
 signal page_opening(panel: Control)  ## the dock holds one page: the shell closes the sibling op pages
 signal status_message(text: String)
+## A refusal or failure: same channel as status_message, drawn in the warning colour and held longer.
+signal status_refusal(text: String)
 signal active_layer_requested(layer_id: int)  ## the shell's `_set_active_layer`, called synchronously
 signal layers_refresh_requested
 signal layers_deferred_refresh_requested  ## a badge click arrives mid-press on a row: never free the rows under it

@@ -26,6 +26,8 @@ func _init(owner: CanvasView) -> void:
 
 func button(mb: InputEventMouseButton) -> void:
 	_canvas._cursor_screen = mb.position
+	if mb.pressed and _canvas.is_inside_tree():
+		_canvas.get_viewport().gui_release_focus()  # a field edited in the dock must not keep the keyboard (FocusHandback)
 	if mb.button_index == MOUSE_BUTTON_MIDDLE:
 		if mb.pressed:
 			panning = true

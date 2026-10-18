@@ -14,6 +14,8 @@ signal opening
 ## Emitted after the workspace hid: the shell brings the toolbar back.
 signal closed
 signal status_message(text: String)
+## A refusal or failure: same channel as status_message, drawn in the warning colour and held longer.
+signal status_refusal(text: String)
 
 var bench: FocusBench
 var session: FocusSession
@@ -125,7 +127,7 @@ func open() -> void:
 	var doc := _ctx.doc
 	var why := refusal(doc)
 	if not why.is_empty():
-		status_message.emit("Focus Bench: " + why)
+		status_refusal.emit("Focus Bench: " + why)
 		DebugLog.line("[focus] refused: " + why)
 		return
 	opening.emit()
@@ -462,7 +464,7 @@ func accept(tab: int, action: int) -> void:
 		why = "nothing to do"
 	var name := FocusOps.tag(tab) + ("-" + _action_name(action) if action != FocusOps.Action.NONE else "")
 	if not why.is_empty():
-		status_message.emit("Focus %s: %s" % [FocusOps.title(tab), why])
+		status_refusal.emit("Focus %s: %s" % [FocusOps.title(tab), why])
 		DebugLog.line("[focus] %s refused: %s" % [name, why])
 		return
 	_ctx.begin_change()
@@ -665,7 +667,7 @@ func _on_face_picked(fid: int) -> void:
 		_mirror_selection()
 		return
 	if not session.focus.has(shape):
-		status_message.emit("Focus: Ctrl+click adds a shape from outside this step")
+		status_refusal.emit("Focus: Ctrl+click adds a shape from outside this step")
 		return
 	if tab == FocusOps.Tab.SELECT and Input.is_key_pressed(KEY_SHIFT):
 		session.toggle_mark(shape)
@@ -714,10 +716,10 @@ func toggle_corner(vid: int) -> void:
 	if session.verts.has(vid):
 		session.verts.erase(vid)
 	elif session.verts.size() >= 4:
-		status_message.emit("Focus Bridge: 4 corners are picked; click one to drop it")
+		status_refusal.emit("Focus Bridge: 4 corners are picked; click one to drop it")
 		return
 	elif not FocusOps.vertices_of(_doc, session.focus).has(vid):
-		status_message.emit("Focus Bridge: a corner must belong to a shape of this step")
+		status_refusal.emit("Focus Bridge: a corner must belong to a shape of this step")
 		return
 	else:
 		session.verts.append(vid)

@@ -104,7 +104,7 @@ func hide_at_cursor() -> void:
 	var lines: Array[int] = plan["lines"]
 	if shapes.is_empty() and lines.is_empty():
 		return
-	_ctx.record_change()
+	_ctx.record_change("Hide")
 	CanvasHide.apply(doc, plan)
 	doc.emit_changed()
 	dirtied.emit()
@@ -157,7 +157,7 @@ func _on_canvas_move_menu_action(id: int) -> void:
 	var selection := _ctx.selection
 	if selection.is_empty():
 		return
-	_ctx.begin_change()
+	_ctx.begin_change("Move to layer")
 	var target := _svc.move_target(id)
 	LayerEditOps.move_selection_to_layer(_ctx.doc, selection, target)
 	_ctx.end_change()

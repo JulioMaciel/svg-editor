@@ -120,6 +120,10 @@ var _texture_graph: TextureGraphEditor
 var _textures_dock: TexturePanel
 
 
+func _enter_tree() -> void:
+	FocusHandback.attach(get_tree())  # before the UI is built, so every field it adds is wired
+
+
 func _ready() -> void:
 	DebugLog.set_enabled(Settings.get_bool(SettingsKeys.SECTION_DEBUG, SettingsKeys.DEBUG_LOG_ENABLED, true))
 	DebugLog.set_verbose(Settings.get_bool(SettingsKeys.SECTION_DEBUG, SettingsKeys.DEBUG_VERBOSE_LOG_ENABLED, false))
@@ -264,8 +268,10 @@ func _wire_controllers() -> void:
 	_svg_colors.svg_changed.connect(_svg_tree.after_change)
 	_svg_tree.dirtied.connect(_mark_dirty)
 	_svg_tree.status_message.connect(_status.set_action_result)
+	_svg_tree.status_refusal.connect(_status.set_action_error)
 	_svg_tree.status_refresh_requested.connect(_refresh_status)
 	_svg_colors.status_message.connect(_status.set_action_result)
+	_svg_colors.status_refusal.connect(_status.set_action_error)
 	_grid_filter.page_opening.connect(_close_op_pages)
 	_grid_filter.edit_mode_requested.connect(func(mode: int) -> void: _tools.set_edit_mode(mode))
 	_grid_filter.layers_refresh_requested.connect(_layers_svc.refresh)
@@ -276,6 +282,7 @@ func _wire_controllers() -> void:
 	for op: Node in [_subtract, _simplify, _fit, _target_ops, _outline]:
 		op.page_opening.connect(_close_op_pages)
 		op.status_message.connect(_status.set_action_result)
+		op.status_refusal.connect(_status.set_action_error)
 	_settings.dirtied.connect(_mark_dirty)
 	_settings.status_refresh_requested.connect(_refresh_status)
 	_settings.fit_zoom_requested.connect(_window_state.fit_zoom)
@@ -284,12 +291,16 @@ func _wire_controllers() -> void:
 	_trace.apply_requested.connect(_svg_import.on_trace_applied)
 	_trace.opening.connect(_on_trace_opening)
 	_trace.status_message.connect(_status.set_action_result)
+	_trace.status_refusal.connect(_status.set_action_error)
 	_focus.opening.connect(_on_focus_opening)
 	_focus.closed.connect(_on_focus_closed)
 	_focus.status_message.connect(_status.set_action_result)
+	_focus.status_refusal.connect(_status.set_action_error)
 	_toolbar.focus_bench_requested.connect(_focus.open)
 	_shape_ops.status_message.connect(_status.set_action_result)
+	_shape_ops.status_refusal.connect(_status.set_action_error)
 	_holes.status_message.connect(_status.set_action_result)
+	_holes.status_refusal.connect(_status.set_action_error)
 	_outline.active_layer_requested.connect(_set_active_layer)
 	_outline.layers_refresh_requested.connect(_layers_svc.refresh)
 	_outline.layers_deferred_refresh_requested.connect(_layers_svc.refresh_deferred)
@@ -302,6 +313,8 @@ func _wire_controllers() -> void:
 	_ref.dirtied.connect(_mark_dirty)
 	_commands.svg_changed.connect(_svg_tree.after_change)
 	_commands.image_paste_requested.connect(_ref.paste_image)
+	_commands.status_message.connect(_status.set_action_result)
+	_commands.status_refusal.connect(_status.set_action_error)
 	_canvas_menus.dirtied.connect(_mark_dirty)
 	_canvas_menus.action_requested.connect(_run_action)
 	_canvas_menus.color_picked.connect(_paint.set_paint_color)
@@ -446,6 +459,7 @@ func _load_store() -> void:
 
 func _setup_autosave() -> void:
 	_doc_saver = Autosaver.new(_write_current, AUTOSAVE_DELAY_SEC)
+	_doc_saver.retry_failed = true  # a failed save keeps trying; the status line says so (_write_current)
 	add_child(_doc_saver)
 	_export_saver = Autosaver.new(_run_export, 1.0)  # delay unused -- flush() only ever called
 	add_child(_export_saver)  # explicitly (status bar click / Ctrl+E), never on a timer -- Timer
@@ -656,6 +670,7 @@ func _on_save_path(path: String) -> void:
 		DebugLog.line("[io] saved copy -> %s" % path)
 	else:
 		DebugLog.line("[io] save copy FAILED (%d) %s" % [err, path])
+		_status.set_action_error("Save a copy FAILED (error %d): %s" % [err, path.get_file()])
 
 
 ## Imports `path` as a brand-new store entry (never overwrites an existing one) and switches to it.
@@ -663,6 +678,7 @@ func _on_open_path(path: String) -> void:
 	var loaded := DocumentIO.open(path)
 	if loaded == null:
 		DebugLog.line("[io] import FAILED %s" % path)
+		_status.set_action_error("Import FAILED: %s is not a readable .svgart" % path.get_file())
 		return
 	var key := _mint_key(loaded, loaded.name if not loaded.name.is_empty() else "untitled")
 	_adopt_new_asset(loaded, key)
@@ -682,6 +698,7 @@ func _write_current() -> bool:
 		DebugLog.line("[io] saved %s" % _current_key)
 	else:
 		DebugLog.line("[io] save FAILED (%d) %s" % [err, _current_key])
+		_status.set_action_error("Save FAILED (error %d) -- retrying; your last edits are not on disk yet" % err)
 	return err == OK
 
 
@@ -884,24 +901,35 @@ func _on_canvas_face_pick_cancelled() -> void:
 
 func _undo() -> void:
 	if not _history.can_undo():
+		_status.set_action_error("Nothing to undo")
 		return
 	_cancel_live_sessions()  # BEFORE make_entry() -- see the function's own comment
-	var entry := _history.undo(_ctx.make_entry())
+	var label := _history.undo_label()
+	var entry := _history.undo(_ctx.make_entry(label))  # the redo entry carries the step's label
 	if entry.is_empty():
 		return
 	_restore_entry(entry)
-	DebugLog.line("[undo]")
+	_status.set_action_result(_history_step_text("Undid", label))
+	DebugLog.line("[undo] %s" % label)
 
 
 func _redo() -> void:
 	if not _history.can_redo():
+		_status.set_action_error("Nothing to redo")
 		return
 	_cancel_live_sessions()
-	var entry := _history.redo(_ctx.make_entry())
+	var label := _history.redo_label()
+	var entry := _history.redo(_ctx.make_entry(label))
 	if entry.is_empty():
 		return
 	_restore_entry(entry)
-	DebugLog.line("[redo]")
+	_status.set_action_result(_history_step_text("Redid", label))
+	DebugLog.line("[redo] %s" % label)
+
+
+## "Undid: Simplify" / "Undid last change" -- what Undo / Redo just did, for the status line.
+static func _history_step_text(verb: String, label: String) -> String:
+	return "%s: %s" % [verb, label] if not label.is_empty() else "%s last change" % verb
 
 
 ## Abandons anything live-previewed onto the CURRENT document before undo / redo replaces it wholesale, so no deferred

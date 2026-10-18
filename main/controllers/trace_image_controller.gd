@@ -14,6 +14,8 @@ extends Node
 ## Emitted before the workspace shows: the shell closes the dock pages and any armed canvas pick.
 signal opening
 signal status_message(text: String)
+## A refusal or failure: same channel as status_message, drawn in the warning colour and held longer.
+signal status_refusal(text: String)
 ## Accept: the traced tree and the px/cell it was built at; the shell stores it as the `<base>_svg` source and opens
 ## its grid conversion (`ShellSvgImport.land_as_grid`).
 signal apply_requested(tree: SvgTree, px_per_cell: int)
@@ -99,7 +101,7 @@ func open(px_per_cell: int) -> void:
 func open_with_clipboard(px_per_cell: int) -> void:
 	open(px_per_cell)
 	if not paste_clipboard() and _image == null:
-		status_message.emit("Trace Image: paste an image (Ctrl+V), drop a file or open one")
+		status_refusal.emit("Trace Image: paste an image (Ctrl+V), drop a file or open one")
 
 
 ## `open` + `set_image` (the headless seam: nothing reads the OS clipboard).
@@ -178,12 +180,12 @@ func paste_clipboard() -> bool:
 		return false
 	if not DisplayServer.clipboard_has_image():
 		DebugLog.line("[trace] paste: no image on the clipboard")
-		status_message.emit("Trace Image: the clipboard holds no image")
+		status_refusal.emit("Trace Image: the clipboard holds no image")
 		return false
 	var img: Image = DisplayServer.clipboard_get_image()
 	if img == null or img.is_empty():
 		DebugLog.line("[trace] paste: clipboard image unreadable")
-		status_message.emit("Trace Image: the clipboard image could not be read")
+		status_refusal.emit("Trace Image: the clipboard image could not be read")
 		return false
 	set_image(img, "clipboard")
 	return true
@@ -200,12 +202,12 @@ func open_file_dialog() -> void:
 func load_path(path: String) -> bool:
 	if not IMAGE_EXTENSIONS.has(path.get_extension().to_lower()):
 		DebugLog.line("[trace] file refused (not an image): %s" % path.get_file())
-		status_message.emit("Trace Image: %s is not a PNG, JPG, WebP, BMP or TGA image" % path.get_file())
+		status_refusal.emit("Trace Image: %s is not a PNG, JPG, WebP, BMP or TGA image" % path.get_file())
 		return false
 	var img := Image.new()
 	if img.load(path) != OK or img.is_empty():
 		DebugLog.line("[trace] file FAILED to load: %s" % path.get_file())
-		status_message.emit("Trace Image: could not read %s" % path.get_file())
+		status_refusal.emit("Trace Image: could not read %s" % path.get_file())
 		return false
 	Settings.set_string(SettingsKeys.SECTION_EDITOR, SettingsKeys.EDITOR_LAST_IMAGE_DIR, path.get_base_dir())
 	if not is_open():
@@ -332,7 +334,7 @@ func _show(res: Dictionary) -> void:
 			int(res["faces"]), int(res["ms"])])
 	else:
 		DebugLog.line("[trace] refused %s" % refusal)
-		status_message.emit("Trace Image: " + refusal)
+		status_refusal.emit("Trace Image: " + refusal)
 
 
 ## The pure job a worker (or a test, via `compute_now`) runs. Touches no node and no autoload.

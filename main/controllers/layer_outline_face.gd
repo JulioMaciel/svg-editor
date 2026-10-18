@@ -86,9 +86,9 @@ func apply_layers(ids: Array[int], recipe: OutlineRecipe, what: String) -> void:
 			DebugLog.line("[layers] layer outline L%d refused: %s" % [layer_id, why])
 	var skipped := "; ".join(refusals)
 	if plans.is_empty():
-		_page.status_message.emit("Layer Outline: " + skipped if not skipped.is_empty() else "Layer Outline: nothing to do")
+		_page.status_refusal.emit("Layer Outline: " + skipped if not skipped.is_empty() else "Layer Outline: nothing to do")
 		return
-	_ctx.begin_change()
+	_ctx.begin_change("Layer Outline")
 	for layer_id in plans:
 		LayerOutline.apply(doc, layer_id, plans[layer_id])
 	_ctx.end_change()
@@ -131,11 +131,11 @@ func rebuild(layer_id: int, recipe: OutlineRecipe, ready_plan: Dictionary = {}) 
 	var why: String = p["refusal"]
 	if not why.is_empty():
 		_page.op.layers.flash_layer_warning(layer_id, why)
-		_page.status_message.emit("Layer Outline: " + why)
+		_page.status_refusal.emit("Layer Outline: " + why)
 		DebugLog.line("[layers] layer outline L%d refused: %s" % [layer_id, why])
 		return
 	var had := LayerOutline.has_outline(doc, layer_id)
-	_ctx.begin_change()
+	_ctx.begin_change("Layer Outline")
 	LayerOutline.apply(doc, layer_id, p)
 	_ctx.end_change()
 	var primaries := LayerOutline.primaries_of(doc, layer_id)
@@ -160,7 +160,7 @@ func on_layer_remove_requested(layer_id: int) -> void:
 		return
 	if session.is_open() and session.layer_id == layer_id:
 		close()
-	_ctx.begin_change()
+	_ctx.begin_change("Remove Layer Outline")
 	var removed := LayerOutline.remove(doc, layer_id)
 	_ctx.end_change()
 	var sel := _ctx.selection
@@ -528,7 +528,7 @@ func on_apply() -> void:
 	if session.paint_only(doc):
 		var draft := session.draft.duplicate()
 		close()
-		_ctx.begin_change()
+		_ctx.begin_change("Recolor Layer Outline")
 		_recolor_rings(id, draft)
 		_ctx.end_change()
 		DebugLog.line("[outline] layer apply L%d: recolored" % id)
@@ -540,7 +540,7 @@ func on_apply() -> void:
 	var why: String = p["refusal"]
 	if not why.is_empty():
 		_show_refusal(id, session.draft, why)
-		_page.status_message.emit("Layer Outline: " + why)
+		_page.status_refusal.emit("Layer Outline: " + why)
 		DebugLog.line("[outline] layer apply L%d refused: %s" % [id, why])
 		return
 	var recipe := session.draft.duplicate()
@@ -580,12 +580,12 @@ func on_export() -> void:
 		var why: String = p["refusal"]
 		if not why.is_empty():
 			_show_refusal(id, session.draft, why)
-			_page.status_message.emit("Layer Outline: " + why)
+			_page.status_refusal.emit("Layer Outline: " + why)
 			DebugLog.line("[outline] layer export L%d refused: %s" % [id, why])
 			return
 	var draft := session.draft.duplicate()
 	close()
-	_ctx.begin_change()
+	_ctx.begin_change("Layer Outline to shapes")
 	if not as_is:
 		LayerOutline.apply(doc, id, p)
 	else:
@@ -609,7 +609,7 @@ func on_apply_selection() -> void:
 	var why: String = p["refusal"]
 	if not why.is_empty():
 		panel.set_report(why, true)
-		_page.status_message.emit("Outline Selection: " + why)
+		_page.status_refusal.emit("Outline Selection: " + why)
 		DebugLog.line("[outline] silhouette refused: %s" % why)
 		return
 	var recipe := session.draft.duplicate()
@@ -717,10 +717,10 @@ func on_wrap_picked(wrap: int) -> void:
 func _apply_selection(p: Dictionary, recipe: OutlineRecipe) -> void:
 	var why: String = p["refusal"]
 	if not why.is_empty():
-		_page.status_message.emit("Outline Selection: " + why)
+		_page.status_refusal.emit("Outline Selection: " + why)
 		DebugLog.line("[outline] silhouette refused: %s" % why)
 		return
-	_ctx.begin_change()
+	_ctx.begin_change("Outline Selection")
 	var made := OutlineSilhouette.apply(_ctx.doc, p)
 	_ctx.end_change()
 	_selection_recipe = recipe.duplicate()
@@ -740,7 +740,7 @@ func open_selection_page() -> void:
 	var source := selection_source()
 	var why := source.refusal(doc)
 	if not why.is_empty():
-		_page.status_message.emit("Outline Selection: " + why)
+		_page.status_refusal.emit("Outline Selection: " + why)
 		return
 	_page.page_opening.emit(panel)
 	close()  # a layer's page first: its draft, colour popup and ghost are not this one's

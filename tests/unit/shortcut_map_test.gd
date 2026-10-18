@@ -59,7 +59,6 @@ func test_defaults_have_no_cross_action_combo_collisions() -> void:
 func test_resolve_default_keys() -> void:
 	var sm := ShortcutMap.new()
 	assert_eq(sm.resolve(KEY_G), ShortcutActions.TOOL_PAINT)
-	assert_eq(sm.resolve(KEY_B), ShortcutActions.TOOL_CHANGE_COLOR)
 	assert_eq(sm.resolve(KEY_1), ShortcutActions.MODE_VERTEX)
 	assert_eq(sm.resolve(KEY_1 | KEY_MASK_ALT), ShortcutActions.VIEW_SHOW_VERTICES)  # Alt distinguishes it from MODE_VERTEX
 	assert_eq(sm.resolve(KEY_2 | KEY_MASK_ALT), ShortcutActions.VIEW_SHOW_EDGES)

@@ -14,7 +14,7 @@ extends RefCounted
 static func apply_flat(ctx: ToolContext, face_ids: Array[int]) -> void:
 	if face_ids.is_empty():
 		return
-	ctx.begin_change()
+	ctx.begin_change("Paint")
 	for fid in face_ids:
 		ctx.doc.faces.set_fill(fid, ctx.color)
 	ComponentOps.record_overrides(ctx.doc, face_ids, ctx.color)
@@ -29,7 +29,7 @@ static func apply_flat(ctx: ToolContext, face_ids: Array[int]) -> void:
 static func apply_gradient(ctx: ToolContext, face_ids: Array[int]) -> void:
 	if face_ids.is_empty():
 		return
-	ctx.begin_change()
+	ctx.begin_change("Gradient")
 	for fid in face_ids:
 		var f := ctx.doc.faces.get_face(fid)
 		if f == null:
@@ -54,7 +54,7 @@ static func apply_gradient(ctx: ToolContext, face_ids: Array[int]) -> void:
 static func apply_texture(ctx: ToolContext, face_ids: Array[int]) -> bool:
 	if face_ids.is_empty() or ctx.pattern_recipe == -1:
 		return false
-	ctx.begin_change()
+	ctx.begin_change("Paint texture")
 	for fid in face_ids:
 		ctx.doc.faces.set_pattern(fid, ctx.pattern_recipe)
 	ctx.end_change()
@@ -69,7 +69,7 @@ static func apply_texture(ctx: ToolContext, face_ids: Array[int]) -> bool:
 static func apply_vertex_color(ctx: ToolContext, vertex_ids: Array[int]) -> void:
 	if vertex_ids.is_empty():
 		return
-	ctx.begin_change()
+	ctx.begin_change("Vertex colour")
 	for vid in vertex_ids:
 		ctx.doc.vertices.set_color(vid, ctx.color)
 	ComponentOps.record_vertex_overrides(ctx.doc, vertex_ids, ctx.color)
@@ -82,7 +82,7 @@ static func apply_vertex_color(ctx: ToolContext, vertex_ids: Array[int]) -> void
 static func clear_vertex_color(ctx: ToolContext, vertex_ids: Array[int]) -> void:
 	if vertex_ids.is_empty():
 		return
-	ctx.begin_change()
+	ctx.begin_change("Clear vertex colour")
 	for vid in vertex_ids:
 		ctx.doc.vertices.clear_color(vid)
 	ComponentOps.clear_vertex_overrides(ctx.doc, vertex_ids)
