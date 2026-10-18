@@ -157,7 +157,7 @@ func scope() -> Array[int]:
 	for lid in _scope.layers.selected_layer_ids():
 		if not _ctx.doc.layers.has(lid):
 			continue
-		for fid in TopologyOps.layer_faces(_ctx.doc, lid):
+		for fid in TopologyQueries.layer_faces(_ctx.doc, lid):
 			if not seen.has(fid):
 				seen[fid] = true
 				picked.append(fid)

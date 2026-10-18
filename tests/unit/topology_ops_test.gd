@@ -216,7 +216,7 @@ func test_add_polygon_shape_applies_optional_edge_curves() -> void:
 	var edge_curves := ShapeTypes.circle_edge_curves(4)
 	var fid := TopologyOps.add_polygon_shape(doc, corners, layer, Color.RED, edge_curves)
 	assert_ne(fid, -1)
-	var eids := TopologyOps.boundary_edge_ids(doc, fid)
+	var eids := TopologyQueries.boundary_edge_ids(doc, fid)
 	assert_size(eids, 4)
 	for eid in eids:
 		assert_eq(doc.edges.get_edge(eid).curve, EdgeData.CurveKind.CUBIC)
@@ -232,7 +232,7 @@ func test_add_polygon_shape_applies_mixed_straight_and_cubic_edge_curves() -> vo
 	var edge_curves := ShapeTypes.capsule_edge_curves(4)
 	var fid := TopologyOps.add_polygon_shape(doc, corners, layer, Color.RED, edge_curves)
 	assert_ne(fid, -1)
-	var eids := TopologyOps.boundary_edge_ids(doc, fid)
+	var eids := TopologyQueries.boundary_edge_ids(doc, fid)
 	assert_size(eids, 6)
 	var straight_count := 0
 	var cubic_count := 0
@@ -332,7 +332,7 @@ func test_boundary_edge_ids_returns_loop_edges() -> void:
 	doc.tile_period = 32
 	var layer := doc.layers.order()[0]
 	var fid := TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, layer, Color.RED)
-	var boundary := TopologyOps.boundary_edge_ids(doc, fid)
+	var boundary := TopologyQueries.boundary_edge_ids(doc, fid)
 	assert_eq(boundary.size(), 4)
 	var all_edges := doc.edges.ids()
 	for eid in boundary:
@@ -341,16 +341,16 @@ func test_boundary_edge_ids_returns_loop_edges() -> void:
 
 func test_boundary_edge_ids_empty_for_unknown_face() -> void:
 	var doc := AssetDocument.new()
-	assert_eq(TopologyOps.boundary_edge_ids(doc, 999), [] as Array[int])
+	assert_eq(TopologyQueries.boundary_edge_ids(doc, 999), [] as Array[int])
 
 
 func test_face_owning_edge_returns_the_face() -> void:
 	var doc := AssetDocument.new()
 	var layer := doc.layers.order()[0]
 	var fid := TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, layer, Color.RED)
-	var boundary := TopologyOps.boundary_edge_ids(doc, fid)
+	var boundary := TopologyQueries.boundary_edge_ids(doc, fid)
 	for eid in boundary:
-		assert_eq(TopologyOps.face_owning_edge(doc, eid), fid)
+		assert_eq(TopologyQueries.face_owning_edge(doc, eid), fid)
 
 
 func test_face_owning_edge_minus_one_for_edge_with_no_face() -> void:
@@ -359,7 +359,7 @@ func test_face_owning_edge_minus_one_for_edge_with_no_face() -> void:
 	var v1 := doc.vertices.add(Vector2i(0, 0))
 	var v2 := doc.vertices.add(Vector2i(2, 0))
 	var eid := doc.edges.add(v1, v2, layer)
-	assert_eq(TopologyOps.face_owning_edge(doc, eid), -1)
+	assert_eq(TopologyQueries.face_owning_edge(doc, eid), -1)
 
 
 func test_layer_shapes_lists_one_row_per_face() -> void:
@@ -371,7 +371,7 @@ func test_layer_shapes_lists_one_row_per_face() -> void:
 	var tri_fid := TopologyOps.add_polygon_shape(doc, tri_corners, layer, Color.BLACK)
 	TopologyOps.add_default_shape(doc, Vector2i(40, 40), 4, other, Color.BLUE)  # noise, different layer
 
-	var shapes := TopologyOps.layer_shapes(doc, layer)
+	var shapes := TopologyQueries.layer_shapes(doc, layer)
 	assert_size(shapes, 2)
 	assert_eq(shapes[0]["seed_id"], fid)
 	assert_size(shapes[0]["edge_ids"], 4)
@@ -382,7 +382,7 @@ func test_layer_shapes_lists_one_row_per_face() -> void:
 func test_layer_shapes_empty_layer() -> void:
 	var doc := AssetDocument.new()
 	var layer := doc.layers.add("Empty")
-	assert_eq(TopologyOps.layer_shapes(doc, layer), [] as Array[Dictionary])
+	assert_eq(TopologyQueries.layer_shapes(doc, layer), [] as Array[Dictionary])
 
 
 func test_document_counts_separates_top_level_from_sub_layers() -> void:
@@ -409,9 +409,9 @@ func test_layer_of_edge_and_face_return_owning_layer() -> void:
 	var doc := AssetDocument.new()
 	var layer := doc.layers.order()[0]
 	var fid := TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, layer, Color.RED)
-	var eid := TopologyOps.boundary_edge_ids(doc, fid)[0]
-	assert_eq(TopologyOps.layer_of(doc, SelectionModel.Kind.FACE, fid), layer)
-	assert_eq(TopologyOps.layer_of(doc, SelectionModel.Kind.EDGE, eid), layer)
+	var eid := TopologyQueries.boundary_edge_ids(doc, fid)[0]
+	assert_eq(TopologyQueries.layer_of(doc, SelectionModel.Kind.FACE, fid), layer)
+	assert_eq(TopologyQueries.layer_of(doc, SelectionModel.Kind.EDGE, eid), layer)
 
 
 func test_layer_of_vertex_returns_minus_one() -> void:
@@ -419,7 +419,7 @@ func test_layer_of_vertex_returns_minus_one() -> void:
 	var layer := doc.layers.order()[0]
 	var fid := TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, layer, Color.RED)
 	var vid := doc.faces.get_face(fid).loop[0]
-	assert_eq(TopologyOps.layer_of(doc, SelectionModel.Kind.VERTEX, int(vid)), -1)
+	assert_eq(TopologyQueries.layer_of(doc, SelectionModel.Kind.VERTEX, int(vid)), -1)
 
 
 func test_layer_component_returns_only_that_layers_own_geometry() -> void:
@@ -429,7 +429,7 @@ func test_layer_component_returns_only_that_layers_own_geometry() -> void:
 	var fid := TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, layer, Color.RED)
 	TopologyOps.add_default_shape(doc, Vector2i(40, 40), 4, other, Color.BLUE)  # noise, different layer
 
-	var comp := TopologyOps.layer_component(doc, layer)
+	var comp := TopologyQueries.layer_component(doc, layer)
 	assert_eq(comp["faces"], [fid] as Array[int])
 	assert_size(comp["edges"], 4)
 	assert_size(comp["vertices"], 4)
@@ -442,8 +442,8 @@ func test_layer_component_sub_layer_is_scoped_to_its_own_members_only() -> void:
 	var sub := doc.layers.add_sub_layer(layer, "Group")
 	var sub_fid := TopologyOps.add_default_shape(doc, Vector2i(40, 40), 4, sub, Color.BLUE)
 
-	assert_eq(TopologyOps.layer_component(doc, layer)["faces"], [fid] as Array[int])
-	assert_eq(TopologyOps.layer_component(doc, sub)["faces"], [sub_fid] as Array[int])
+	assert_eq(TopologyQueries.layer_component(doc, layer)["faces"], [fid] as Array[int])
+	assert_eq(TopologyQueries.layer_component(doc, sub)["faces"], [sub_fid] as Array[int])
 
 
 ## Unlike layer_component, layer_tree_component folds a layer's sub-layers in (a group belongs to its
@@ -457,16 +457,16 @@ func test_layer_tree_component_includes_sub_layers_and_excludes_other_layers() -
 	var sub_fid := TopologyOps.add_default_shape(doc, Vector2i(40, 40), 4, sub, Color.BLUE)
 	var other_fid := TopologyOps.add_default_shape(doc, Vector2i(80, 80), 4, other, Color.GREEN)
 
-	var tree := TopologyOps.layer_tree_component(doc, layer)
+	var tree := TopologyQueries.layer_tree_component(doc, layer)
 	var verts: Array = tree["vertices"]
 	assert_size(verts, 8)  # own square + the sub-layer's, not the other layer's
-	assert_has_all(verts, TopologyOps.layer_component(doc, sub)["vertices"])
-	for v in TopologyOps.layer_component(doc, other)["vertices"]:
+	assert_has_all(verts, TopologyQueries.layer_component(doc, sub)["vertices"])
+	for v in TopologyQueries.layer_component(doc, other)["vertices"]:
 		assert_false(verts.has(int(v)))
 	assert_size(tree["edges"], 8)
 	assert_has_all(tree["faces"], [fid, sub_fid])
 	assert_false((tree["faces"] as Array).has(other_fid))
-	var sub_tree := TopologyOps.layer_tree_component(doc, sub)
+	var sub_tree := TopologyQueries.layer_tree_component(doc, sub)
 	assert_size(sub_tree["vertices"], 4)  # a sub-layer has no children of its own
 	assert_eq(sub_tree["faces"], [sub_fid] as Array[int])
 
@@ -475,7 +475,7 @@ func test_set_shape_hidden_cascades_to_boundary_edges() -> void:
 	var doc := AssetDocument.new()
 	var layer := doc.layers.order()[0]
 	var fid := TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, layer, Color.RED)
-	var boundary := TopologyOps.boundary_edge_ids(doc, fid)
+	var boundary := TopologyQueries.boundary_edge_ids(doc, fid)
 	ShapeVisibility.set_shape_hidden(doc, fid, true)
 	assert_true(doc.faces.get_face(fid).hidden)
 	for eid in boundary:
@@ -491,7 +491,7 @@ func test_connected_component_isolates_one_shape() -> void:
 	var layer := doc.layers.order()[0]
 	var f1 := TopologyOps.add_default_shape(doc, Vector2i(6, 6), 3, layer, Color.RED)
 	var f2 := TopologyOps.add_default_shape(doc, Vector2i(24, 24), 3, layer, Color.BLUE)
-	var comp := TopologyOps.connected_component(doc, SelectionModel.Kind.FACE, f1)
+	var comp := TopologyQueries.connected_component(doc, SelectionModel.Kind.FACE, f1)
 	assert_size(comp["vertices"], 4)
 	assert_size(comp["edges"], 4)
 	assert_size(comp["faces"], 1)
@@ -512,10 +512,10 @@ func test_shape_component_does_not_flood_into_touching_face() -> void:
 	var far := doc.vertices.add(Vector2i(12, 12))
 	var raw_eid := doc.edges.add(corner, far, layer)
 
-	var flooded := TopologyOps.connected_component(doc, SelectionModel.Kind.EDGE, raw_eid)
+	var flooded := TopologyQueries.connected_component(doc, SelectionModel.Kind.EDGE, raw_eid)
 	assert_has(flooded["faces"] as Array, f1)  # baseline: connected_component does flood here
 
-	var face_comp := TopologyOps.shape_component(doc, f1)
+	var face_comp := TopologyQueries.shape_component(doc, f1)
 	assert_has(face_comp["faces"] as Array, f1)
 	assert_false((face_comp["edges"] as Array).has(raw_eid))
 	assert_eq((face_comp["edges"] as Array).size(), 4)  # add_default_shape is always a 4-edge square
@@ -525,7 +525,7 @@ func test_delete_shape_removes_face_and_its_own_boundary_edges() -> void:
 	var doc := AssetDocument.new()
 	var layer := doc.layers.order()[0]
 	var f1 := TopologyOps.add_default_shape(doc, Vector2i(6, 6), 3, layer, Color.RED)
-	var edge_ids: Array = TopologyOps.boundary_edge_ids(doc, f1)
+	var edge_ids: Array = TopologyQueries.boundary_edge_ids(doc, f1)
 	var result := TopologyDelete.delete_shape(doc, f1)
 	assert_false(doc.faces.has(f1))
 	for eid in edge_ids:
@@ -558,8 +558,8 @@ func test_delete_shape_keeps_edge_still_used_by_neighboring_face() -> void:
 	doc.edges.add(v5, v4, layer)
 	doc.edges.add(v2, v5, layer)
 	var face_shape2 := doc.faces.add(PackedInt32Array([v1, v4, v5, v2]), layer, Color.BLUE)
-	assert_has(TopologyOps.boundary_edge_ids(doc, face_in) as Array, shared_eid)
-	assert_has(TopologyOps.boundary_edge_ids(doc, face_shape2) as Array, shared_eid)
+	assert_has(TopologyQueries.boundary_edge_ids(doc, face_in) as Array, shared_eid)
+	assert_has(TopologyQueries.boundary_edge_ids(doc, face_shape2) as Array, shared_eid)
 
 	var result := TopologyDelete.delete_shape(doc, face_shape2)
 
@@ -720,7 +720,7 @@ func test_edge_visible_false_when_every_face_it_bounds_is_on_a_hidden_layer() ->
 	var base := doc.layers.order()[0]
 	var hidden := doc.layers.add("Hidden")
 	var fid := TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, base, Color.RED)
-	var boundary := TopologyOps.boundary_edge_ids(doc, fid)
+	var boundary := TopologyQueries.boundary_edge_ids(doc, fid)
 	assert_true(ShapeVisibility.edge_visible(doc, boundary[0]))
 	doc.faces.set_layer(fid, hidden)   # face moves, edges deliberately left on the visible layer
 	doc.layers.set_visible(hidden, false)
@@ -732,7 +732,7 @@ func test_edge_visible_true_while_one_bounded_face_is_still_visible() -> void:
 	var doc := AssetDocument.new()
 	var base := doc.layers.order()[0]
 	var fid := TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, base, Color.RED)
-	var boundary := TopologyOps.boundary_edge_ids(doc, fid)
+	var boundary := TopologyQueries.boundary_edge_ids(doc, fid)
 	var shared := doc.faces.add(doc.faces.get_face(fid).loop.duplicate(), base, Color.BLUE)
 	doc.faces.set_hidden(shared, true)
 	assert_true(ShapeVisibility.edge_visible(doc, boundary[0]))
@@ -806,7 +806,7 @@ func test_line_edge_ids_walks_the_chain_without_wraparound() -> void:
 	var e12 := doc.edges.add(v1, v2, base)
 	var e23 := doc.edges.add(v2, v3, base)
 	var lid := doc.lines.add(PackedInt32Array([v1, v2, v3]), base)
-	var ids := TopologyOps.line_edge_ids(doc, lid)
+	var ids := TopologyQueries.line_edge_ids(doc, lid)
 	assert_eq(ids.size(), 2)
 	assert_has(ids, e12)
 	assert_has(ids, e23)
@@ -822,7 +822,7 @@ func test_faces_along_edge_finds_both_faces_sharing_one_edge() -> void:
 	var shared := doc.edges.add(v1, v2, layer)
 	var left := doc.faces.add(PackedInt32Array([v0, v1, v2, v3]), layer, Color.RED)
 	var right := doc.faces.add(PackedInt32Array([v2, v1, v0]), layer, Color.BLUE)
-	var owners := TopologyOps.faces_along_edge(doc, shared)
+	var owners := TopologyQueries.faces_along_edge(doc, shared)
 	assert_has_all(owners, [left, right])
 
 
@@ -843,7 +843,7 @@ func test_flip_shape_horizontal_reflects_positions_in_place() -> void:
 	for i in loop.size():
 		doc.edges.add(loop[i], loop[(i + 1) % loop.size()], layer)
 	var fid := doc.faces.add(loop, layer, Color.RED)
-	var target := TopologyOps.connected_component(doc, SelectionModel.Kind.FACE, fid)
+	var target := TopologyQueries.connected_component(doc, SelectionModel.Kind.FACE, fid)
 	var v_count := doc.vertices.size()
 	var e_count := doc.edges.size()
 	TopologyOps.flip_shape(doc, target, TopologyOps.FlipDir.HORIZONTAL)
@@ -873,7 +873,7 @@ func test_flip_shape_vertical_reflects_y() -> void:
 	for i in loop.size():
 		doc.edges.add(loop[i], loop[(i + 1) % loop.size()], layer)
 	var fid := doc.faces.add(loop, layer, Color.RED)
-	var target := TopologyOps.connected_component(doc, SelectionModel.Kind.FACE, fid)
+	var target := TopologyQueries.connected_component(doc, SelectionModel.Kind.FACE, fid)
 	TopologyOps.flip_shape(doc, target, TopologyOps.FlipDir.VERTICAL)
 	assert_eq(doc.vertices.get_pos(v_top), Vector2(5, 10))
 	assert_eq(doc.vertices.get_pos(v_ur), Vector2(10, 7))
@@ -904,7 +904,7 @@ func test_flip_shape_twice_is_identity() -> void:
 	var orig_positions: Dictionary[int, Vector2] = {}
 	for v in loop:
 		orig_positions[int(v)] = doc.vertices.get_pos(int(v))
-	var target := TopologyOps.connected_component(doc, SelectionModel.Kind.FACE, fid)
+	var target := TopologyQueries.connected_component(doc, SelectionModel.Kind.FACE, fid)
 	TopologyOps.flip_shape(doc, target, TopologyOps.FlipDir.HORIZONTAL)
 	TopologyOps.flip_shape(doc, target, TopologyOps.FlipDir.HORIZONTAL)
 	for v in loop:
@@ -932,7 +932,7 @@ func test_flip_shape_mirrors_face_gradient_axis() -> void:
 	g.p0 = Vector2(2, 5)
 	g.p1 = Vector2(8, 5)
 	doc.faces.set_gradient(fid, g)
-	var target := TopologyOps.connected_component(doc, SelectionModel.Kind.FACE, fid)
+	var target := TopologyQueries.connected_component(doc, SelectionModel.Kind.FACE, fid)
 	TopologyOps.flip_shape(doc, target, TopologyOps.FlipDir.HORIZONTAL)
 	# bbox x range 0..10 -> axis2 = 10, so (x, y) mirrors to (10 - x, y)
 	var flipped := doc.faces.get_face(fid).gradient
@@ -972,7 +972,7 @@ func test_flip_shape_mirrors_curve_control_offsets() -> void:
 	e.curve = EdgeData.CurveKind.QUAD
 	e.cp1 = Vector2(1.5, -2.0)
 	e.extra_cp1 = [Vector2(0.5, 0.5)]
-	var target := TopologyOps.connected_component(doc, SelectionModel.Kind.EDGE, eid)
+	var target := TopologyQueries.connected_component(doc, SelectionModel.Kind.EDGE, eid)
 	TopologyOps.flip_shape(doc, target, TopologyOps.FlipDir.HORIZONTAL)
 	assert_eq(doc.edges.get_edge(eid).cp1, Vector2(-1.5, -2.0))
 	assert_eq(doc.edges.get_edge(eid).extra_cp1, [Vector2(-0.5, 0.5)])
@@ -988,7 +988,7 @@ func test_flip_shape_on_a_faceless_edge_chain() -> void:
 	var vc := doc.vertices.add(Vector2i(10, 4))
 	var eid1 := doc.edges.add(va, vb, layer)
 	var eid2 := doc.edges.add(vb, vc, layer)
-	var target := TopologyOps.connected_component(doc, SelectionModel.Kind.EDGE, eid1)
+	var target := TopologyQueries.connected_component(doc, SelectionModel.Kind.EDGE, eid1)
 	assert_true(target["edges"].has(eid2))  # confirms the chain floods to both edges
 	TopologyOps.flip_shape(doc, target, TopologyOps.FlipDir.HORIZONTAL)
 	assert_eq(doc.vertices.get_pos(va), Vector2(10, 0))
@@ -1116,7 +1116,7 @@ func test_open_face_candidate_accepts_a_free_edge_and_refuses_a_component_master
 	var doc := AssetDocument.new()
 	var layer := doc.layers.order()[0]
 	var fid := TopologyOps.add_default_shape(doc, Vector2i(5, 5), 5, layer, Color.RED)
-	var eid := TopologyOps.boundary_edge_ids(doc, fid)[0]
+	var eid := TopologyQueries.boundary_edge_ids(doc, fid)[0]
 	assert_true(TopologyOps.open_face_candidate(doc, fid, eid))
 
 	doc.faces.get_face(fid).component_master = true
@@ -1225,7 +1225,7 @@ func test_layer_faces_folds_direct_sub_layers() -> void:
 	var sub := doc.layers.add_sub_layer(top, "Sub")
 	var f1 := TopologyOps.add_default_shape(doc, Vector2i(0, 0), 1, top, Color.RED)
 	var f2 := TopologyOps.add_default_shape(doc, Vector2i(4, 4), 1, sub, Color.BLUE)
-	var faces := TopologyOps.layer_faces(doc, top)
+	var faces := TopologyQueries.layer_faces(doc, top)
 	assert_true(faces.has(f1))
 	assert_true(faces.has(f2))
 
@@ -1246,7 +1246,7 @@ func _compound() -> Dictionary:
 
 func test_layer_shapes_has_one_row_per_compound() -> void:
 	var s := _compound()
-	var rows := TopologyOps.layer_shapes(s["doc"], s["base"])
+	var rows := TopologyQueries.layer_shapes(s["doc"], s["base"])
 	assert_eq(rows.size(), 2)
 	var row: Dictionary = rows[0] if int(rows[0]["seed_id"]) == s["primary"] else rows[1]
 	assert_eq(row["member_ids"], [s["primary"], s["part"]])
@@ -1266,15 +1266,15 @@ func test_compound_lookups() -> void:
 
 func test_connected_component_floods_across_part_links() -> void:
 	var s := _compound()
-	var comp := TopologyOps.connected_component(s["doc"], SelectionModel.Kind.FACE, s["part"])
+	var comp := TopologyQueries.connected_component(s["doc"], SelectionModel.Kind.FACE, s["part"])
 	assert_has_all(comp["faces"], [s["primary"], s["part"]])
 	assert_false((comp["faces"] as Array).has(s["other"]))
 
 
 func test_shape_component_of_a_primary_carries_its_parts_but_a_part_is_just_itself() -> void:
 	var s := _compound()
-	assert_eq(TopologyOps.shape_component(s["doc"], s["primary"])["faces"], [s["primary"], s["part"]])
-	assert_eq(TopologyOps.shape_component(s["doc"], s["part"])["faces"], [s["part"]])
+	assert_eq(TopologyQueries.shape_component(s["doc"], s["primary"])["faces"], [s["primary"], s["part"]])
+	assert_eq(TopologyQueries.shape_component(s["doc"], s["part"])["faces"], [s["part"]])
 
 
 func test_delete_shape_on_the_primary_deletes_every_part() -> void:
@@ -1307,7 +1307,7 @@ func test_delete_parts_hands_the_compound_to_the_largest_survivor() -> void:
 	assert_eq(doc.faces.get_face(s["part"]).part_of, big)
 	assert_eq(doc.faces.get_face(big).name, "Belt")
 	assert_eq(doc.faces.get_face(big).side, "left")
-	assert_eq(TopologyOps.layer_shapes(doc, s["base"]).size(), 2)  # the compound and `other`
+	assert_eq(TopologyQueries.layer_shapes(doc, s["base"]).size(), 2)  # the compound and `other`
 	assert_true(OrphanScan.is_clean(OrphanScan.scan(doc)))
 
 
@@ -1361,7 +1361,7 @@ func test_split_disconnected_compound_makes_one_shape_per_island() -> void:
 	assert_eq(doc.faces.get_face(b).part_of, b2)
 	assert_eq(doc.faces.get_face(b2).name, "belt_2")
 	assert_true(doc.faces.get_face(b2).layer_outline)
-	assert_eq(TopologyOps.layer_shapes(doc, layer).size(), 2)
+	assert_eq(TopologyQueries.layer_shapes(doc, layer).size(), 2)
 
 
 func test_promoting_a_compound_primary_moves_the_exclusion_with_it() -> void:
@@ -1417,7 +1417,7 @@ func test_connected_component_floods_a_compound_and_sorts_its_ids() -> void:
 	var other := TopologyOps.add_default_shape(doc, Vector2i(40, 40), 2, layer, Color.RED)
 	var part := TopologyOps.add_default_shape(doc, Vector2i(20, 20), 2, layer, Color.RED)
 	doc.faces.get_face(part).part_of = primary
-	var comp := TopologyOps.connected_component(doc, SelectionModel.Kind.FACE, part)
+	var comp := TopologyQueries.connected_component(doc, SelectionModel.Kind.FACE, part)
 	assert_eq(comp["faces"], [primary, part] as Array[int])
 	assert_false((comp["faces"] as Array).has(other))
 	var edges: Array[int] = comp["edges"]
@@ -1425,5 +1425,5 @@ func test_connected_component_floods_a_compound_and_sorts_its_ids() -> void:
 	sorted.sort()
 	assert_eq(edges, sorted)
 	assert_eq(edges.size(), 8)
-	assert_eq(comp, TopologyOps.connected_component_using(doc, SelectionModel.Kind.FACE, part,
+	assert_eq(comp, TopologyQueries.connected_component_using(doc, SelectionModel.Kind.FACE, part,
 		CompoundOps.parts_by_primary(doc)))

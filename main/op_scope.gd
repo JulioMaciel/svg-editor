@@ -84,7 +84,7 @@ static func plan_outcome(p: Dictionary) -> String:
 func select_shapes(fids: Array) -> void:
 	var ids: Dictionary = {"vertices": [], "edges": [], "faces": []}
 	for fid in fids:
-		var comp := TopologyOps.shape_component(ctx.doc, int(fid))
+		var comp := TopologyQueries.shape_component(ctx.doc, int(fid))
 		for v in comp["vertices"]:
 			(ids["vertices"] as Array).append(v)
 		for e in comp["edges"]:

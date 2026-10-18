@@ -28,13 +28,13 @@ static func copy_selection(doc: AssetDocument, selection: SelectionModel) -> Dic
 	# FaceBoundarySampler._edge_segment) on paste.
 	var edge_ids := selection.of_kind(SelectionModel.Kind.EDGE)
 	for lid in line_ids:
-		for eid in TopologyOps.line_edge_ids(doc, lid):
+		for eid in TopologyQueries.line_edge_ids(doc, lid):
 			if not edge_ids.has(eid):
 				edge_ids.append(eid)
 	return _build_blob(doc, vset.keys(), edge_ids, selection.of_kind(SelectionModel.Kind.FACE), line_ids)
 
 
-## Same blob shape as copy_selection, but built directly from a TopologyOps.connected_component-
+## Same blob shape as copy_selection, but built directly from a TopologyQueries.connected_component-
 ## shaped Dictionary (the whole shape unit -- every vertex/edge/face making it up -- not just
 ## whatever happens to be directly selected). Backs duplicating a single Layers-panel shape row (or
 ## a canvas Ctrl+D) regardless of the current SelectionModel state.

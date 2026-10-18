@@ -30,7 +30,7 @@ func test_toolbar_switch_from_shape_to_vertex_mode_selects_no_vertex() -> void:
 	var layer_id: int = shell._doc.layers.order()[0]
 	var fid := TopologyOps.add_default_shape(shell._doc, Vector2i(4, 4), 2, layer_id, Color.RED)
 	shell._on_toolbar(ToolBar.Btn.SHAPE)
-	var comp := TopologyOps.shape_component(shell._doc, fid)
+	var comp := TopologyQueries.shape_component(shell._doc, fid)
 	shell._selection.select_sets(PackedInt32Array(comp["vertices"]), PackedInt32Array(comp["edges"]),
 		PackedInt32Array(comp["faces"]), PackedInt32Array())
 	shell._on_toolbar(ToolBar.Btn.VERTEX)
@@ -238,7 +238,7 @@ func test_toolbar_switch_to_vertex_mode_focuses_the_clicked_shape_of_a_linked_cl
 	var layer_id: int = shell._doc.layers.order()[0]
 	var pair := _corner_pair(shell._doc, layer_id)
 	shell._on_toolbar(ToolBar.Btn.SHAPE)
-	var comp := TopologyOps.connected_component(shell._doc, SelectionModel.Kind.FACE, pair[1])
+	var comp := TopologyQueries.connected_component(shell._doc, SelectionModel.Kind.FACE, pair[1])
 	shell._selection.select_sets(PackedInt32Array(comp["vertices"]), PackedInt32Array(comp["edges"]),
 		PackedInt32Array(comp["faces"]), PackedInt32Array(), pair[1])
 	shell._on_toolbar(ToolBar.Btn.VERTEX)
@@ -473,7 +473,7 @@ func test_undo_cancels_a_live_recolor_preview_without_pushing() -> void:
 func test_undo_of_a_delete_restores_the_selection_and_edit_focus() -> void:
 	var shell := await _mount_shell()
 	var fid := _shape_in(shell)
-	var comp := TopologyOps.connected_component(shell._doc, SelectionModel.Kind.FACE, fid)
+	var comp := TopologyQueries.connected_component(shell._doc, SelectionModel.Kind.FACE, fid)
 	var focus: Array[int] = []
 	for v in comp["vertices"]:
 		focus.append(int(v))

@@ -91,7 +91,7 @@ static func delete_face(doc: AssetDocument, id: int) -> void:
 static func delete_faces(doc: AssetDocument, ids: Array[int]) -> void:
 	var candidates: Array[int] = []
 	for fid in ids:
-		candidates.append_array(TopologyOps.boundary_edge_ids(doc, fid))
+		candidates.append_array(TopologyQueries.boundary_edge_ids(doc, fid))
 	for fid in ids:
 		delete_face(doc, fid)
 	var seen: Dictionary[int, bool] = {}
@@ -99,7 +99,7 @@ static func delete_faces(doc: AssetDocument, ids: Array[int]) -> void:
 		if seen.has(eid):
 			continue
 		seen[eid] = true
-		if TopologyOps.edge_owned_by_any_face(doc, eid) or _edge_owned_by_any_line(doc, eid):
+		if TopologyQueries.edge_owned_by_any_face(doc, eid) or _edge_owned_by_any_line(doc, eid):
 			continue
 		delete_edge(doc, eid)
 
@@ -110,7 +110,7 @@ static func _edge_owned_by_any_line(doc: AssetDocument, eid: int) -> bool:
 	if e == null:
 		return false
 	for lid in doc.lines.using_vertex(e.a):
-		if TopologyOps.line_edge_ids(doc, lid).has(eid):
+		if TopologyQueries.line_edge_ids(doc, lid).has(eid):
 			return true
 	return false
 
@@ -143,14 +143,14 @@ static func delete_layer(doc: AssetDocument, layer_id: int) -> void:
 
 ## Deletes the Layers-panel-row shape at `seed_id` (see shape_component): the face itself, its own
 ## plus the boundary edges of ALL of those faces
-## EXCEPT one still claimed by another still-existing face's boundary (`TopologyOps.edge_owned_by_any_face`,
+## EXCEPT one still claimed by another still-existing face's boundary (`TopologyQueries.edge_owned_by_any_face`,
 ## checked AFTER this shape's own faces are already removed, so it only sees still-existing
 ## neighbors). Returns the ids actually
 ## removed ({"vertices","edges","faces"}; vertices via delete_edge/delete_face's own orphan-pruning,
 ## not deleted directly here) so a caller can reconcile selection state. Empty dict if seed_id
 ## doesn't resolve to anything.
 static func delete_shape(doc: AssetDocument, seed_id: int) -> Dictionary:
-	var comp := TopologyOps.shape_component(doc, seed_id)
+	var comp := TopologyQueries.shape_component(doc, seed_id)
 	var face_ids: Array = comp["faces"]
 	var candidate_edges: Array = (comp["edges"] as Array).duplicate()
 	var all_vertices: Array = (comp["vertices"] as Array).duplicate()
@@ -161,7 +161,7 @@ static func delete_shape(doc: AssetDocument, seed_id: int) -> Dictionary:
 	var deleted_edges: Array[int] = []
 	var seen: Dictionary[int, bool] = {}
 	for eid in candidate_edges:
-		if seen.has(int(eid)) or TopologyOps.edge_owned_by_any_face(doc, int(eid)):
+		if seen.has(int(eid)) or TopologyQueries.edge_owned_by_any_face(doc, int(eid)):
 			continue
 		seen[int(eid)] = true
 		delete_edge(doc, int(eid))
@@ -177,7 +177,7 @@ static func delete_shape(doc: AssetDocument, seed_id: int) -> Dictionary:
 static func delete_line(doc: AssetDocument, line_id: int) -> void:
 	if doc.lines.get_line(line_id) == null:
 		return
-	var edge_ids := TopologyOps.line_edge_ids(doc, line_id)
+	var edge_ids := TopologyQueries.line_edge_ids(doc, line_id)
 	doc.lines.remove(line_id)
 	for eid in edge_ids:
 		delete_edge(doc, eid)

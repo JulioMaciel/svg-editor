@@ -1625,7 +1625,7 @@ func _single_selected_shape() -> Array[int]:
 		return [-1, -1]
 	var anchor := _selection.face_anchor()
 	var seed_id: int = anchor if anchor != -1 else faces[0]
-	var comp := TopologyOps.connected_component(_doc, SelectionModel.Kind.FACE, seed_id)
+	var comp := TopologyQueries.connected_component(_doc, SelectionModel.Kind.FACE, seed_id)
 	var comp_faces: Dictionary[int, bool] = {}
 	for f in (comp["faces"] as Array[int]):
 		comp_faces[int(f)] = true

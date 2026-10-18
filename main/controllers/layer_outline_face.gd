@@ -114,7 +114,7 @@ func _select_shapes(primaries: Array[int]) -> void:
 	var es := PackedInt32Array()
 	var fs := PackedInt32Array()
 	for primary in primaries:
-		var comp := TopologyOps.shape_component(_ctx.doc, primary)
+		var comp := TopologyQueries.shape_component(_ctx.doc, primary)
 		vs.append_array(PackedInt32Array(comp["vertices"]))
 		es.append_array(PackedInt32Array(comp["edges"]))
 		fs.append_array(PackedInt32Array(comp["faces"]))

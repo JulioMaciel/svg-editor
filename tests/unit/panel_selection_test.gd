@@ -43,7 +43,7 @@ func _loops(doc: AssetDocument, fids: Array[int]) -> Array[int]:
 func _edges(doc: AssetDocument, fids: Array[int]) -> Array[int]:
 	var all: Array[int] = []
 	for fid in fids:
-		all.append_array(TopologyOps.boundary_edge_ids(doc, fid))
+		all.append_array(TopologyQueries.boundary_edge_ids(doc, fid))
 	return _sorted(all)
 
 

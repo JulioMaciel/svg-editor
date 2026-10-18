@@ -3,9 +3,9 @@ extends SceneTree
 ## linear"). For every asset in the REAL store, times the model-side work that one mouse-motion event
 ## costs while dragging -- run it before and after anything touching the draw or resync path:
 ##   pair    -- ToolContext.emit_live_change()'s Shape Instance / layer Instance resync
-##   bounds  -- TopologyOps.boundary_edge_ids over every face (CanvasView._draw_faces_and_edges)
+##   bounds  -- TopologyQueries.boundary_edge_ids over every face (CanvasView._draw_faces_and_edges)
 ##   points  -- edges.find_between per loop side over every face (ViewCurveSampler.ring_points)
-##   owning  -- TopologyOps.face_owning_edge once (EditTool._shape_edges_for, per motion event)
+##   owning  -- TopologyQueries.face_owning_edge once (EditTool._shape_edges_for, per motion event)
 ##   vlock   -- ShapeComponentOps.instance_locked_vertices once (CanvasView._draw_vertices)
 ##
 ## `model-fps` is the ceiling this work alone imposes, before any actual drawing. As of the 2026-09
@@ -36,7 +36,7 @@ func _initialize() -> void:
 		t0 = Time.get_ticks_usec()
 		for i in reps:
 			for fid in doc.faces.ids():
-				TopologyOps.boundary_edge_ids(doc, fid)
+				TopologyQueries.boundary_edge_ids(doc, fid)
 		var bounds := float(Time.get_ticks_usec() - t0) / float(reps)
 
 		t0 = Time.get_ticks_usec()
@@ -51,7 +51,7 @@ func _initialize() -> void:
 		var any_edge: int = doc.edges.ids()[0] if doc.edges.size() > 0 else -1
 		t0 = Time.get_ticks_usec()
 		for i in reps:
-			TopologyOps.face_owning_edge(doc, any_edge)
+			TopologyQueries.face_owning_edge(doc, any_edge)
 		var owning := float(Time.get_ticks_usec() - t0) / float(reps)
 
 		t0 = Time.get_ticks_usec()

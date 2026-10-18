@@ -4,7 +4,7 @@ extends RefCounted
 ## the commit (in place or as a scaled duplicate). Pure statics over a document. .claude/docs/FIT_CANVAS.md, .claude/docs/MOVE_LANDING.md
 
 ## Every vertex/edge/face in the document -- the scope a Scale step falls back to when nothing is
-## selected. Same result shape as `TopologyOps.selection_target`/`TopologyOps.connected_component` ("vertices"/"edges"/
+## selected. Same result shape as `TopologyQueries.selection_target`/`TopologyQueries.connected_component` ("vertices"/"edges"/
 ## "faces" arrays of ids).
 static func whole_document_target(doc: AssetDocument) -> Dictionary:
 	var vertices: Array[int] = doc.vertices.ids()
@@ -299,7 +299,7 @@ static func preview_scaled_geometry(doc: AssetDocument, target: Dictionary, cent
 		if f == null:
 			continue
 		out_faces.append(_scaled_face_points(doc, f, snapped, factor))
-		for eid in TopologyOps.boundary_edge_ids(doc, fid):
+		for eid in TopologyQueries.boundary_edge_ids(doc, fid):
 			covered[eid] = true
 	var out_edges: Array[PackedVector2Array] = []
 	var edges: Array = target.get("edges", [])

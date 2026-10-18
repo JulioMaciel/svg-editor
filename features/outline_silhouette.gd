@@ -71,7 +71,7 @@ static func result_sets(doc: AssetDocument, primaries: Array[int]) -> Dictionary
 	var es := PackedInt32Array()
 	var fs := PackedInt32Array()
 	for primary in primaries:
-		var comp := TopologyOps.shape_component(doc, primary)
+		var comp := TopologyQueries.shape_component(doc, primary)
 		vs.append_array(PackedInt32Array(comp["vertices"]))
 		es.append_array(PackedInt32Array(comp["edges"]))
 		fs.append_array(PackedInt32Array(comp["faces"]))

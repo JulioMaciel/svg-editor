@@ -286,7 +286,7 @@ func test_enclosed_cutter_cuts_a_real_hole() -> void:
 	assert_lt(absf(absf(PolyMath.signed_area(hole)) - 4.0), 1e-6, "the hole is the cutter's own 2x2")
 	assert_lt(absf(_union_area(doc, news) - 32.0), 1e-3)  # 36 minus the 2x2 cut
 	_assert_no_overlap(doc, news, [cutter] as Array[int])
-	assert_eq(TopologyOps.layer_shapes(doc, layer).size(), 2)  # the holed shape and the cutter
+	assert_eq(TopologyQueries.layer_shapes(doc, layer).size(), 2)  # the holed shape and the cutter
 	assert_true(OrphanScan.is_clean(OrphanScan.scan(doc)))
 
 
@@ -374,7 +374,7 @@ func test_a_compound_members_holed_piece_stays_in_its_compound() -> void:
 	var nf := doc.faces.get_face(int((res["faces"] as Array)[0]))
 	assert_eq(nf.holes.size(), 1)
 	assert_ne(nf.part_of, -1, "the piece stays a part of the compound")
-	assert_eq(TopologyOps.layer_shapes(doc, layer).size(), 2)  # the compound and the cutter
+	assert_eq(TopologyQueries.layer_shapes(doc, layer).size(), 2)  # the compound and the cutter
 
 
 ## A compound takes part as ONE shape (.claude/docs/COMPOUND_SHAPES.md). As a target each outline is
@@ -412,7 +412,7 @@ func test_a_compound_is_trimmed_and_stays_one_shape() -> void:
 	# it merges into the part (CompoundMerge), which as the larger survivor had taken over as primary.
 	assert_eq(int(res["merged"]), 1)
 	assert_empty(res["faces"] as Array)
-	assert_eq(TopologyOps.layer_shapes(doc, layer).size(), 2)  # the shape and the cutter
+	assert_eq(TopologyQueries.layer_shapes(doc, layer).size(), 2)  # the shape and the cutter
 	assert_lt(absf(_union_area(doc, [part] as Array[int]) - 30.0), 1e-3)  # 32 minus the 2x1 notch
 	_assert_no_overlap(doc, [part] as Array[int], [cutter] as Array[int])
 
@@ -428,7 +428,7 @@ func test_a_cut_that_leaves_a_compound_in_islands_splits_it_into_shapes() -> voi
 	assert_true(p["refusal"].is_empty())
 	ShapeSubtract.apply(doc, p)
 	var names: Array[String] = []
-	for s in TopologyOps.layer_shapes(doc, layer):
+	for s in TopologyQueries.layer_shapes(doc, layer):
 		var seed := int(s["seed_id"])
 		if seed == cutter:
 			continue
@@ -471,7 +471,7 @@ func test_a_trim_that_opens_the_hole_merges_the_seam_away() -> void:
 	assert_true(CompoundOps.find_parts(doc, news[0]).is_empty())
 	assert_lt(absf(_union_area(doc, news) - 78.0), 1e-3)  # 84 minus the 2x3 channel
 	_assert_no_overlap(doc, news, [cutter] as Array[int])
-	assert_eq(TopologyOps.layer_shapes(doc, layer).size(), 2)  # the frame and the cutter
+	assert_eq(TopologyQueries.layer_shapes(doc, layer).size(), 2)  # the frame and the cutter
 	assert_true(OrphanScan.is_clean(OrphanScan.scan(doc)))
 
 

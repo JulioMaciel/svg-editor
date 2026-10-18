@@ -240,7 +240,7 @@ func apply() -> void:
 	_ctx.end_change()
 	if keep == -1:
 		return  # a stale plan: end_change() already resynced, nothing to select
-	_ctx.select_result(TopologyOps.shape_component(_ctx.doc, keep))
+	_ctx.select_result(TopologyQueries.shape_component(_ctx.doc, keep))
 	var others: Array[int] = []
 	others.assign(p["others"])
 	var raw: Dictionary = p["raw"]

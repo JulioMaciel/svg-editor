@@ -343,7 +343,7 @@ layer-level Component **master**'s tree is fine.
 `add_shape_instance(doc, master_fid)` always creates the new face on `master.layer`, with a default
 anchor from `_default_instance_anchor` (master's own current bbox top-left + `(1,1)`, same as the
 layer version's). `resync_shape_instances(doc)` mints/prunes the instance's own vertices (from
-`master.loop`) and edges (from `TopologyOps.boundary_edge_ids(doc, master_fid)`), transforms them
+`master.loop`) and edges (from `TopologyQueries.boundary_edge_ids(doc, master_fid)`), transforms them
 through the same translation-invariant-local-coordinate-then-anchor rule as the layer version (see
 "Moving an instance" above), and rebuilds the instance's own `loop` through the vertex map. Hooked
 into `ToolContext.end_change()`/`emit_live_change()` as the FIRST resync call, ahead of `ComponentOps.resync_instances`.

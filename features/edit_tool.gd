@@ -42,7 +42,7 @@ var _move_shape_instances: Dictionary[int, Vector2] = {}  # instance face id -> 
 # the new offset anyway).
 var _move_layer_instances: Dictionary[int, Vector2] = {}  # same, for layer-level Component Instances
 var _align_candidates: Array[int] = []
-var _align_own_shape: Dictionary[int, bool] = {}  # vertex ids TopologyOps.connected_component floods
+var _align_own_shape: Dictionary[int, bool] = {}  # vertex ids TopologyQueries.connected_component floods
 # to from any dragged vertex -- "same shape as what's being dragged" for the guide-color split
 var _align_cand_xs := PackedFloat64Array()  # Layer mode only: the candidate x/y coordinates
 var _align_cand_ys := PackedFloat64Array()  # BboxAlign matches against -- every candidate vertex's
@@ -121,8 +121,8 @@ func on_hover(cell: Vector2i) -> void:
 	# hovers over the same spot preview correctly.
 	if (unit() == Mode.SHAPE or unit() == Mode.LAYER) and hit["kind"] != Picker.NONE:
 		ctx.canvas.clear_hover()
-		var hover_comp := _visible_only(TopologyOps.connected_component(ctx.doc, hit["kind"], hit["id"])) if unit() == Mode.SHAPE \
-			else TopologyOps.layer_component(ctx.doc, TopologyOps.layer_of(ctx.doc, hit["kind"], hit["id"]))
+		var hover_comp := _visible_only(TopologyQueries.connected_component(ctx.doc, hit["kind"], hit["id"])) if unit() == Mode.SHAPE \
+			else TopologyQueries.layer_component(ctx.doc, TopologyQueries.layer_of(ctx.doc, hit["kind"], hit["id"]))
 		ctx.canvas.set_hover_preview(hover_comp)
 	else:
 		ctx.canvas.clear_hover_preview()
@@ -962,7 +962,7 @@ func _drag_handle() -> void:
 
 
 ## Magnet-snaps a dragged curve handle's raw (already decimal-grid-snapped) position toward another
-## handle's x and/or y within the shared shape (see TopologyOps.boundary_edge_ids) -- "of their
+## handle's x and/or y within the shared shape (see TopologyQueries.boundary_edge_ids) -- "of their
 ## kind" means only other curve handle points, on the same edge or a sibling boundary edge, never a
 ## vertex or a different shape's handle. Feeds the
 ## match to the canvas's handle-alignment guide overlay every call, same "Figma dashed guide line"
@@ -988,14 +988,14 @@ func _apply_handle_alignment(raw: Vector2) -> Vector2:
 	return res["point"]
 
 
-## The edge set making up `edge_id`'s own "shape" (same unit TopologyOps.shape_component/
+## The edge set making up `edge_id`'s own "shape" (same unit TopologyQueries.shape_component/
 ## layer_shapes use) -- its owning face's whole boundary_edge_ids (every edge is always part of
 ## some face's loop by construction; falls back to just itself for a malformed/orphan edge).
 func _shape_edges_for(edge_id: int) -> Array[int]:
-	var fid := TopologyOps.face_owning_edge(ctx.doc, edge_id)
+	var fid := TopologyQueries.face_owning_edge(ctx.doc, edge_id)
 	if fid == -1:
 		return [edge_id]
-	return TopologyOps.boundary_edge_ids(ctx.doc, fid)
+	return TopologyQueries.boundary_edge_ids(ctx.doc, fid)
 
 
 ## Public wrapper for the shell's right-click arrange menu: selects `kind`/`id` like a plain click
@@ -1007,8 +1007,8 @@ func ensure_selected(kind: int, id: int) -> void:
 
 func _select_target(kind: int, id: int, additive: bool) -> void:
 	if unit() == Mode.SHAPE or unit() == Mode.LAYER:
-		var comp := _visible_only(TopologyOps.connected_component(ctx.doc, kind, id)) if unit() == Mode.SHAPE \
-			else TopologyOps.layer_component(ctx.doc, TopologyOps.layer_of(ctx.doc, kind, id))
+		var comp := _visible_only(TopologyQueries.connected_component(ctx.doc, kind, id)) if unit() == Mode.SHAPE \
+			else TopologyQueries.layer_component(ctx.doc, TopologyQueries.layer_of(ctx.doc, kind, id))
 		if not additive and _component_fully_selected(comp):
 			return  # the whole clicked shape (not just the one picked primitive) is already part of
 			# the (possibly multi-shape) selection -- keep it intact for drag
@@ -1036,7 +1036,7 @@ func _picked_face(kind: int, id: int) -> int:
 	if kind == SelectionModel.Kind.FACE:
 		return id
 	if kind == SelectionModel.Kind.EDGE:
-		return TopologyOps.face_owning_edge(ctx.doc, id)
+		return TopologyQueries.face_owning_edge(ctx.doc, id)
 	return -1
 
 
@@ -1130,11 +1130,11 @@ func _snapshot_move_box() -> void:
 			_move_bbox_min = _move_bbox_min.min(p)
 			_move_bbox_max = _move_bbox_max.max(p)
 	for eid in ctx.selection.of_kind(SelectionModel.Kind.EDGE):
-		var lid := TopologyOps.layer_of(ctx.doc, SelectionModel.Kind.EDGE, eid)
+		var lid := TopologyQueries.layer_of(ctx.doc, SelectionModel.Kind.EDGE, eid)
 		if lid != -1:
 			_move_layers[lid] = true
 	for fid in ctx.selection.of_kind(SelectionModel.Kind.FACE):
-		var lid := TopologyOps.layer_of(ctx.doc, SelectionModel.Kind.FACE, fid)
+		var lid := TopologyQueries.layer_of(ctx.doc, SelectionModel.Kind.FACE, fid)
 		if lid != -1:
 			_move_layers[lid] = true
 
@@ -1147,7 +1147,7 @@ func _snapshot_move_box() -> void:
 ## instead (_layer_vertex_ids) -- a one-off deviation from every other is_in_edit_scope caller's
 ## semantics, scoped only to this feature. Snapshotted once at MOVE-gesture start, mirroring
 ## _move_vertices/_orig_pos's own snapshot convention. Also snapshots _align_own_shape -- every
-## vertex TopologyOps.connected_component floods to from a dragged vertex (shared edges/faces, same
+## vertex TopologyQueries.connected_component floods to from a dragged vertex (shared edges/faces, same
 ## "shape" flood Shape mode itself selects with) -- so a match can be told apart as "the dragged
 ## shape's own other geometry" vs. "a different shape entirely" for the guide-color split.
 ## Gathers this MOVE gesture's candidates if the press deferred them (`_align_pending`).
@@ -1174,7 +1174,7 @@ func _gather_align_candidates() -> void:
 	for vid in _move_vertices:
 		if _align_own_shape.has(vid):
 			continue
-		var comp := TopologyOps.connected_component_using(ctx.doc, SelectionModel.Kind.VERTEX, vid, parts)
+		var comp := TopologyQueries.connected_component_using(ctx.doc, SelectionModel.Kind.VERTEX, vid, parts)
 		for v in comp["vertices"]:
 			_align_own_shape[int(v)] = true
 	# Only the scope's own vertices are walked, never the whole document: with a Layers-panel focus
@@ -1237,7 +1237,7 @@ func _gather_align_candidates_layer(moving: Dictionary[int, bool]) -> void:
 		var lo := Vector2.ZERO
 		var hi := Vector2.ZERO
 		var any := false
-		for v in TopologyOps.layer_component(ctx.doc, lid)["vertices"]:
+		for v in TopologyQueries.layer_component(ctx.doc, lid)["vertices"]:
 			var vid := int(v)
 			if moving.has(vid) or seen.has(vid) or not ctx.canvas.vertex_visible(vid):
 				continue
@@ -1346,7 +1346,7 @@ func _box_shapes(end: Vector2) -> void:
 			continue
 		if seen.has(vid) or not _in_rect(ctx.doc.vertices.get_pos(vid), _press_world, end):
 			continue
-		var comp := TopologyOps.connected_component_using(ctx.doc, SelectionModel.Kind.VERTEX, vid, parts)
+		var comp := TopologyQueries.connected_component_using(ctx.doc, SelectionModel.Kind.VERTEX, vid, parts)
 		for v in comp["vertices"]:
 			seen[int(v)] = true
 			hit_v[int(v)] = true
@@ -1386,7 +1386,7 @@ func _box_layers(end: Vector2) -> void:
 	var le := PackedInt32Array()
 	var lf := PackedInt32Array()
 	for lid in layer_ids:
-		var comp := TopologyOps.layer_component(ctx.doc, int(lid))
+		var comp := TopologyQueries.layer_component(ctx.doc, int(lid))
 		lv.append_array(PackedInt32Array(comp["vertices"]))
 		le.append_array(PackedInt32Array(comp["edges"]))
 		lf.append_array(PackedInt32Array(comp["faces"]))
@@ -1400,7 +1400,7 @@ func _loop_in_rect(loop: PackedInt32Array, a: Vector2, b: Vector2) -> bool:
 	return not loop.is_empty()
 
 
-## TopologyOps.connected_component floods across shared vertices/edges with no visibility check of
+## TopologyQueries.connected_component floods across shared vertices/edges with no visibility check of
 ## its own, so a hidden shape (or one on a hidden layer/sub-layer) touching a visible one rides
 ## along for free -- both Shape mode's box-select and its plain click (_select_target) flood a seed
 ## into a whole component and must filter the result before it ever reaches ctx.selection. Edges/

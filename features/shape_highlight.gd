@@ -27,7 +27,7 @@ func _init(doc: AssetDocument, faces: Dictionary, edges: Dictionary, verts: Dict
 	_lines = lines
 
 
-## Whether the selection lights `shape` -- a `TopologyOps.layer_shapes` entry (`seed_id`, `member_ids`, `edge_ids`).
+## Whether the selection lights `shape` -- a `TopologyQueries.layer_shapes` entry (`seed_id`, `member_ids`, `edge_ids`).
 func lights(shape: Dictionary) -> bool:
 	var seed_id: int = shape["seed_id"]
 	var members: Array = shape.get("member_ids", [seed_id])  # every outline of a compound lights its one row
@@ -101,12 +101,12 @@ func _vertex_picked(vid: int) -> bool:
 
 ## `_vertex_picked`'s edge twin: no face held whole runs along `eid`, and no selected Line has it in its chain.
 func _edge_picked(eid: int) -> bool:
-	for fid in TopologyOps.faces_along_edge(_doc, eid):
+	for fid in TopologyQueries.faces_along_edge(_doc, eid):
 		if _held_whole(fid):
 			return false
 	var e := _doc.edges.get_edge(eid)
 	if e != null:
 		for lid in _doc.lines.using_vertex(e.a):
-			if _lines.has(lid) and TopologyOps.line_edge_ids(_doc, lid).has(eid):
+			if _lines.has(lid) and TopologyQueries.line_edge_ids(_doc, lid).has(eid):
 				return false
 	return true

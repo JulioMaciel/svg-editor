@@ -119,7 +119,7 @@ func test_hidden_shape_edge_not_picked() -> void:
 
 ## Bug: a vertex owned ONLY by a fully-hidden shape's own edges/faces was always pickable
 ## regardless (nearest_vertex had no visibility check at all, unlike nearest_edge/topmost_face) --
-## so Shape mode's vertex-first flood (TopologyOps.connected_component) could select an entirely
+## so Shape mode's vertex-first flood (TopologyQueries.connected_component) could select an entirely
 ## invisible shape just by clicking its corner. ShapeVisibility.set_shape_hidden hides both the face
 ## and its boundary edges, same as the Layers panel's eye toggle does.
 func test_hidden_shape_vertex_not_picked() -> void:

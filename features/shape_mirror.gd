@@ -68,7 +68,7 @@ static func axis_for(doc: AssetDocument, target: Dictionary, dir: int) -> Dictio
 	return _axis(doc, _scope(doc, target), dir)
 
 
-## Mirrors `target` (a `TopologyOps.selection_target`-shaped dict) in direction `dir`. Returns the
+## Mirrors `target` (a `TopologyQueries.selection_target`-shaped dict) in direction `dir`. Returns the
 ## resulting geometry for re-selection ({vertices, edges, faces}), the axis, and what happened:
 ## spliced / paired / copied / removed / skipped_complex / skipped_ineligible / self_crossing counts,
 ## plus `copy_source` (new face id -> the face it copies). A refused call mutates nothing and

@@ -1,7 +1,7 @@
 class_name DuplicateScaleTool
 extends Tool
 ## Click a face/edge/vertex selection, then this tool duplicates its whole connected shape (see
-## TopologyOps.connected_component) as a live preview scaled around the shape's own center —
+## TopologyQueries.connected_component) as a live preview scaled around the shape's own center —
 ## default 1 grid unit smaller. Scroll adjusts the shrink amount, positive shrinks / negative grows
 ## bigger than the original (Alt+scroll = 0.1-unit decimal steps); right-click toggles between
 ## Uniform (scale-from-center) and Inset (true inward/outward offset — see
@@ -144,9 +144,9 @@ func set_free(v: bool) -> void:
 	_refresh_preview()
 
 
-## Unions the connected "shape" (TopologyOps.connected_component) reachable from every currently
+## Unions the connected "shape" (TopologyQueries.connected_component) reachable from every currently
 ## selected vertex/edge/face into one combined target, so a multi-entity selection spanning several
 ## shapes duplicates all of them together rather than just the first seed found. Empty Dictionary if
 ## nothing is selected.
 func _resolve_target() -> Dictionary:
-	return TopologyOps.selection_target(ctx.doc, ctx.selection)
+	return TopologyQueries.selection_target(ctx.doc, ctx.selection)

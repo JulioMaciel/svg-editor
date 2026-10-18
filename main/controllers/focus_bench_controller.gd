@@ -282,7 +282,7 @@ func _mirror_selection() -> void:
 	var edges := PackedInt32Array()
 	var verts := PackedInt32Array()
 	for id in session.focus:
-		var comp := TopologyOps.shape_component(_doc, id)
+		var comp := TopologyQueries.shape_component(_doc, id)
 		for f in comp["faces"]:
 			faces.append(int(f))
 		for e in comp["edges"]:

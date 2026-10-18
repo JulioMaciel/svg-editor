@@ -383,7 +383,7 @@ static func _rewire_split_boundary_edge(doc: AssetDocument, old_v: int, keep_v: 
 	if eid == -1:
 		TopologyOps.connect_vertices(doc, new_v, keep_v, layer)
 		return
-	if not TopologyOps.edge_owned_by_any_face(doc, eid):
+	if not TopologyQueries.edge_owned_by_any_face(doc, eid):
 		# Only the endpoint that IS old_v moves, so the edge keeps its own a/b roles: a CUBIC edge
 		# anchors cp1 to `a` and cp2 to `b`, so writing a fixed (new_v, keep_v) order would re-anchor
 		# both handles to the opposite ends whenever the edge happened to be stored the other way
@@ -407,7 +407,7 @@ static func _rewire_split_boundary_edge(doc: AssetDocument, old_v: int, keep_v: 
 ## originals: the two halves must end up sharing NO vertex or edge at all, same reasoning
 ## every minted shape gets fresh vertices rather than reusing a coincident one. Sharing
 ## would otherwise mean the two halves silently act as one shape again -- Shape-mode's click-select
-## floods through any shared vertex (`TopologyOps.connected_component`), and dragging one half's cut
+## floods through any shared vertex (`TopologyQueries.connected_component`), and dragging one half's cut
 ## corner would drag the other's too. The two chord edges (the original `a`-`b`, and the new pair's
 ## own copy) end up exactly coincident, an ordinary instance of the "coincident-but-topologically-
 ## unlinked edges" state `CurveMatch` already exists to reconcile (see `.claude/docs/CURVES.md`) --

@@ -155,7 +155,7 @@ func test_shape_mode_click_on_shared_vertex_reselects_whole_touching_shape() -> 
 
 	edit.set_mode(EditTool.Mode.SHAPE)
 	# Narrow prior selection of shape A only -- e.g. the Layers panel selecting just that row.
-	var comp_a := TopologyOps.shape_component(doc, fid_a)
+	var comp_a := TopologyQueries.shape_component(doc, fid_a)
 	for v in comp_a["vertices"]:
 		sel.add(SelectionModel.Kind.VERTEX, int(v))
 	for e in comp_a["edges"]:
@@ -314,7 +314,7 @@ func test_dragging_one_vertex_of_focused_shape_keeps_siblings_in_scope() -> void
 	var canvas: CanvasView = s["canvas"]
 	var layer := doc.layers.order()[0]
 	var fid := TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, layer, Color.RED)
-	var comp := TopologyOps.connected_component(doc, SelectionModel.Kind.FACE, fid)
+	var comp := TopologyQueries.connected_component(doc, SelectionModel.Kind.FACE, fid)
 	var verts: Array[int] = []
 	for v in comp["vertices"]:
 		verts.append(int(v))
@@ -352,7 +352,7 @@ func test_inserted_vertex_on_focused_shape_stays_in_scope_after_deselect() -> vo
 
 
 func _layer_vertices(doc: AssetDocument, fid: int) -> Array[int]:
-	var comp := TopologyOps.connected_component(doc, SelectionModel.Kind.FACE, fid)
+	var comp := TopologyQueries.connected_component(doc, SelectionModel.Kind.FACE, fid)
 	var verts: Array[int] = []
 	for v in comp["vertices"]:
 		verts.append(int(v))
@@ -509,7 +509,7 @@ func test_shape_mode_hover_previews_whole_component_not_just_picked_edge() -> vo
 	var canvas: CanvasView = s["canvas"]
 	edit.set_mode(EditTool.Mode.SHAPE)
 	var fid := TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, doc.layers.order()[0], Color.RED)
-	var comp := TopologyOps.connected_component(doc, SelectionModel.Kind.FACE, fid)
+	var comp := TopologyQueries.connected_component(doc, SelectionModel.Kind.FACE, fid)
 	# Hover the top edge's midpoint (8,4) -- picker priority would pick just this edge.
 	canvas.set_cursor_for_test(canvas.view_cell_to_screen(Vector2i(8, 4)))
 	edit.on_hover(Vector2i(8, 4))
@@ -757,7 +757,7 @@ func test_edge_mode_box_select_skips_hidden_edges() -> void:
 	edit.set_mode(EditTool.Mode.EDGE)
 	var layer := doc.layers.order()[0]
 	var fid := TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, layer, Color.RED)
-	for eid in TopologyOps.boundary_edge_ids(doc, fid):
+	for eid in TopologyQueries.boundary_edge_ids(doc, fid):
 		doc.edges.set_hidden(eid, true)
 	canvas.set_cursor_for_test(canvas.view_cell_to_screen(Vector2i(0, 0)))
 	edit.on_pressed(Vector2i(0, 0), false)
@@ -2096,7 +2096,7 @@ func test_layer_drag_snaps_to_another_layers_vertex_despite_panel_focus() -> voi
 	var v0 := int(doc.faces.get_face(fid).loop[0])
 	var layer_b := doc.layers.add()
 	doc.edges.add(doc.vertices.add(Vector2(20.2, -50)), doc.vertices.add(Vector2(20.2, 50)), layer_b)
-	var focus: Array[int] = TopologyOps.layer_tree_component(doc, layer_a)["vertices"]
+	var focus: Array[int] = TopologyQueries.layer_tree_component(doc, layer_a)["vertices"]
 	canvas.set_edit_focus(focus)  # as a Layers-panel row click does
 	canvas.set_cursor_for_test(canvas.view_cell_to_screen(Vector2i(8, 8)))
 	edit.on_pressed(Vector2i(8, 8), false)
@@ -2350,7 +2350,7 @@ func test_dragging_partial_layer_instance_selection_moves_via_offset() -> void:
 	var inst := ComponentOps.add_instance(doc, master)  # default anchor = bbox min (6,6) + (1,1) = (7,7)
 	var inst_root_fid: int = doc.faces.ids_in_layer(inst)[0]
 	edit.set_mode(EditTool.Mode.LAYER)
-	var comp := TopologyOps.layer_component(doc, inst)  # just the root's own face, not the sub
+	var comp := TopologyQueries.layer_component(doc, inst)  # just the root's own face, not the sub
 	for v in comp["vertices"]:
 		sel.add(SelectionModel.Kind.VERTEX, int(v))
 	for e in comp["edges"]:

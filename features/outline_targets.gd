@@ -58,7 +58,7 @@ static func outline_members(doc: AssetDocument, seed_id: int) -> Array[int]:
 	if seed_face == null or seed_face.layer_outline:
 		return [] as Array[int]
 	var members: Array[int] = []
-	members.assign(TopologyOps.shape_component(doc, seed_id)["faces"])
+	members.assign(TopologyQueries.shape_component(doc, seed_id)["faces"])
 	return outline_candidate_faces(doc, members)
 
 

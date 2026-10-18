@@ -389,7 +389,7 @@ func test_on_line_move_to_layer_requested_moves_line_and_chain_edges() -> void:
 	var target := shell._doc.layers.add("Target")
 	shell._shape_rows.on_line_move_to_layer(lid, target)
 	assert_eq(shell._doc.lines.get_line(lid).layer, target)
-	for eid in TopologyOps.line_edge_ids(shell._doc, lid):
+	for eid in TopologyQueries.line_edge_ids(shell._doc, lid):
 		assert_eq(shell._doc.edges.get_edge(eid).layer, target)
 
 
@@ -402,7 +402,7 @@ func test_on_line_move_to_new_layer_mints_it_and_is_one_undo_step() -> void:
 	var created: int = shell._doc.layers.order().back()
 	assert_ne(created, s["layer_id"])
 	assert_eq(shell._doc.lines.get_line(lid).layer, created)
-	for eid in TopologyOps.line_edge_ids(shell._doc, lid):
+	for eid in TopologyQueries.line_edge_ids(shell._doc, lid):
 		assert_eq(shell._doc.edges.get_edge(eid).layer, created)
 	shell._undo()
 	assert_false(shell._doc.layers.has(created))
@@ -456,7 +456,7 @@ func test_on_shape_open_path_requested_creates_a_line_and_selects_it() -> void:
 	var shell := await _mount_shell()
 	var layer_id: int = shell._doc.layers.order()[0]
 	var fid := TopologyOps.add_default_shape(shell._doc, Vector2i(8, 8), 4, layer_id, Color.RED)
-	var eid := TopologyOps.boundary_edge_ids(shell._doc, fid)[0]
+	var eid := TopologyQueries.boundary_edge_ids(shell._doc, fid)[0]
 	shell._shape_rows.on_shape_open_path(fid, eid)
 	assert_null(shell._doc.faces.get_face(fid))
 	assert_eq(shell._doc.lines.count(), 1)

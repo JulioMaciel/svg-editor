@@ -1427,14 +1427,14 @@ func test_picking_a_layers_art_in_outline_mode_retargets_the_layer_face() -> voi
 	_enter_outline(shell)
 	_flip_outline(shell, OutlineScopeSwitch.Scope.LAYER)
 	assert_eq(shell._outline.layer_face.session.layer_id, a)
-	var comp := TopologyOps.layer_component(shell._doc, b)
+	var comp := TopologyQueries.layer_component(shell._doc, b)
 	shell._selection.select_sets(PackedInt32Array(comp["vertices"]), PackedInt32Array(comp["edges"]),
 		PackedInt32Array(comp["faces"]), PackedInt32Array())
 	assert_eq(shell._active_layer, b)
 	assert_eq(shell._outline.layer_face.session.layer_id, b)
 	assert_true(shell._outline.layer_face.panel.context_label().text.begins_with("belt"))
 	# Art from two layers leaves the active layer alone.
-	var comp_a := TopologyOps.layer_component(shell._doc, a)
+	var comp_a := TopologyQueries.layer_component(shell._doc, a)
 	shell._selection.select_sets(PackedInt32Array(comp["vertices"] + comp_a["vertices"]), PackedInt32Array(comp["edges"] + comp_a["edges"]),
 		PackedInt32Array(comp["faces"] + comp_a["faces"]), PackedInt32Array())
 	assert_eq(shell._active_layer, b)

@@ -434,6 +434,6 @@ static func _drop_strays(doc: AssetDocument, old_loop: PackedInt32Array) -> void
 	var n := old_loop.size()
 	for i in n:
 		var eid := doc.edges.find_between(int(old_loop[i]), int(old_loop[(i + 1) % n]))
-		if eid != -1 and TopologyOps.faces_along_edge(doc, eid).is_empty() \
+		if eid != -1 and TopologyQueries.faces_along_edge(doc, eid).is_empty() \
 				and ShapeVisibility.line_owning_edge(doc, eid) == -1:
 			TopologyDelete.delete_edge(doc, eid)

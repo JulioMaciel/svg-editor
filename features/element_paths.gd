@@ -93,7 +93,7 @@ func line_path(line_id: int) -> String:
 	return "%s/%s" % [layer_path(_doc, l.layer), shown]
 
 
-## 1-based row position of `seed_id` among `layer_id`'s shape rows (TopologyOps.layer_shapes_using
+## 1-based row position of `seed_id` among `layer_id`'s shape rows (TopologyQueries.layer_shapes_using
 ## order, the same walk LayersPanel._add_shape_rows numbers "Shape N" by). 0 if not a row.
 func _shape_position(layer_id: int, seed_id: int) -> int:
 	if not _shape_index.has(layer_id):
@@ -102,7 +102,7 @@ func _shape_position(layer_id: int, seed_id: int) -> int:
 			_parts_built = true
 		var idx: Dictionary = {}
 		var n := 0
-		for shape in TopologyOps.layer_shapes_using(_doc, layer_id, _parts):
+		for shape in TopologyQueries.layer_shapes_using(_doc, layer_id, _parts):
 			n += 1
 			idx[int(shape["seed_id"])] = n
 		_shape_index[layer_id] = idx

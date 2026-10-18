@@ -149,7 +149,7 @@ func test_an_enclosed_gap_is_a_hole_of_the_piece() -> void:
 	var made := OutlineSilhouette.apply(doc, OutlineSilhouette.plan(doc, OutlineSource.of_faces(doc, bars), r))
 	assert_eq(made.size(), 1, "one connected piece is one shape")
 	assert_eq(doc.faces.get_face(made[0]).holes.size(), 1, "the gap is a hole ring")
-	assert_eq(TopologyOps.shape_component(doc, made[0])["faces"].size(), 1, "no touching parts")
+	assert_eq(TopologyQueries.shape_component(doc, made[0])["faces"].size(), 1, "no touching parts")
 
 
 func test_a_lines_only_source_goes_to_the_back_of_its_layer() -> void:

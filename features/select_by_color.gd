@@ -29,7 +29,7 @@ static func refusal(doc: AssetDocument, selected: Array[int]) -> String:
 
 ## {"refusal": String, "colors": Dictionary[int, Color] (rgba32 -> colour), "shapes": Array[int]} -- `shapes` are the
 ## PRIMARY face ids of the visible, not-yet-selected shapes to add (each brings its parts, see
-## TopologyOps.shape_component). A shape matches when ANY of its faces is solid and painted a seed colour. A
+## TopologyQueries.shape_component). A shape matches when ANY of its faces is solid and painted a seed colour. A
 ## non-empty `refusal` means nothing to do; an empty `shapes` with no refusal means no other shape shares it.
 static func plan(doc: AssetDocument, selected: Array[int]) -> Dictionary:
 	var out: Dictionary = {"refusal": refusal(doc, selected), "colors": {} as Dictionary[int, Color], "shapes": [] as Array[int]}

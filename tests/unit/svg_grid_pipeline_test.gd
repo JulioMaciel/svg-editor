@@ -137,7 +137,7 @@ func test_every_hole_the_grid_can_hold_stays_a_ring() -> void:
 	assert_eq(f.holes.size(), 3)
 	assert_eq(f.part_of, -1)
 	assert_gt(f.fill.a, 0.0, "no transparent face is ever minted")
-	assert_eq(TopologyOps.layer_shapes(doc, doc.layers.order()[0]).size(), 1)  # ONE shape row
+	assert_eq(TopologyQueries.layer_shapes(doc, doc.layers.order()[0]).size(), 1)  # ONE shape row
 	assert_false(_covered(doc, Vector2(10.0, 10.0) * scale), "the real hole stays open")
 	assert_false(_covered(doc, Vector2(20.15, 30.15) * scale), "the small hole stays open")
 	assert_false(_covered(doc, Vector2(25.05, 30.05) * scale), "the speck stays open")

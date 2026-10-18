@@ -10,7 +10,7 @@ func test_copy_paste_selection_same_doc_mints_fresh_ids() -> void:
 	var orig_loop := doc.faces.get_face(fid).loop
 	var sel := SelectionModel.new()
 	sel.add(SelectionModel.Kind.FACE, fid)
-	for eid in TopologyOps.boundary_edge_ids(doc, fid):
+	for eid in TopologyQueries.boundary_edge_ids(doc, fid):
 		sel.add(SelectionModel.Kind.EDGE, eid)
 
 	var blob := ClipboardOps.copy_selection(doc, sel)
@@ -115,7 +115,7 @@ func test_copy_paste_selection_cross_document() -> void:
 	var orig_loop := doc_a.faces.get_face(fid).loop
 	var sel := SelectionModel.new()
 	sel.add(SelectionModel.Kind.FACE, fid)
-	for eid in TopologyOps.boundary_edge_ids(doc_a, fid):
+	for eid in TopologyQueries.boundary_edge_ids(doc_a, fid):
 		sel.add(SelectionModel.Kind.EDGE, eid)
 	var blob := ClipboardOps.copy_selection(doc_a, sel)
 
@@ -172,7 +172,7 @@ func test_copy_component_duplicates_whole_shape() -> void:
 	var layer := doc.layers.order()[0]
 	var fid := TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, layer, Color.RED)
 	var orig_loop := doc.faces.get_face(fid).loop
-	var comp := TopologyOps.connected_component(doc, SelectionModel.Kind.FACE, fid)
+	var comp := TopologyQueries.connected_component(doc, SelectionModel.Kind.FACE, fid)
 
 	var blob := ClipboardOps.copy_component(doc, comp)
 	assert_eq(blob["kind"], "selection")
@@ -269,7 +269,7 @@ func test_copy_selection_of_only_a_face_carries_no_lines() -> void:
 	var fid := TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, layer, Color.RED)
 	var sel := SelectionModel.new()
 	sel.add(SelectionModel.Kind.FACE, fid)
-	for eid in TopologyOps.boundary_edge_ids(doc, fid):
+	for eid in TopologyQueries.boundary_edge_ids(doc, fid):
 		sel.add(SelectionModel.Kind.EDGE, eid)
 	var blob := ClipboardOps.copy_selection(doc, sel)
 	assert_empty(blob.get("lines", []))
@@ -283,7 +283,7 @@ func test_paste_selection_relinks_part_of_to_the_pasted_primary() -> void:
 	var primary := TopologyOps.add_default_shape(doc, Vector2i(8, 8), 2, layer, Color.RED)
 	var part := TopologyOps.add_default_shape(doc, Vector2i(20, 8), 2, layer, Color.RED)
 	doc.faces.get_face(part).part_of = primary
-	var blob := ClipboardOps.copy_component(doc, TopologyOps.shape_component(doc, primary))
+	var blob := ClipboardOps.copy_component(doc, TopologyQueries.shape_component(doc, primary))
 	var new_ids := ClipboardOps.paste_selection(doc, blob, layer)
 	var new_faces: Array = new_ids["faces"]
 	assert_size(new_faces, 2)
@@ -296,7 +296,7 @@ func test_paste_selection_drops_part_of_when_the_primary_is_not_in_the_copy() ->
 	var primary := TopologyOps.add_default_shape(doc, Vector2i(8, 8), 2, layer, Color.RED)
 	var part := TopologyOps.add_default_shape(doc, Vector2i(20, 8), 2, layer, Color.RED)
 	doc.faces.get_face(part).part_of = primary
-	var blob := ClipboardOps.copy_component(doc, TopologyOps.shape_component(doc, part))
+	var blob := ClipboardOps.copy_component(doc, TopologyQueries.shape_component(doc, part))
 	var new_ids := ClipboardOps.paste_selection(doc, blob, layer)
 	assert_eq(doc.faces.get_face(int((new_ids["faces"] as Array)[0])).part_of, -1)
 
@@ -305,7 +305,7 @@ func test_copy_paste_carries_hole_rings_onto_fresh_vertices() -> void:
 	var doc := AssetDocument.new()
 	var layer := doc.layers.order()[0]
 	var d := preload("res://tests/framework/holes_fixture.gd").donut(doc, layer, Vector2i(0, 0), 10, 3)
-	var blob := ClipboardOps.copy_component(doc, TopologyOps.shape_component(doc, int(d["face"])))
+	var blob := ClipboardOps.copy_component(doc, TopologyQueries.shape_component(doc, int(d["face"])))
 	var new_ids := ClipboardOps.paste_selection(doc, blob, layer)
 	var nf := doc.faces.get_face(int(new_ids["faces"][0]))
 	assert_size(nf.holes, 1)

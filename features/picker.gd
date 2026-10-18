@@ -10,7 +10,7 @@ extends RefCounted
 ## so a shape whose face was moved to a hidden layer must not stay clickable through boundary edges
 ## left behind on a visible one), and a vertex is pickable while any owning edge/face is, since
 ## vertices are shared/layer-agnostic — a vertex owned ONLY by hidden/locked geometry must never be
-## picked, or Shape mode's vertex-first flood (TopologyOps.connected_component) would select a fully
+## picked, or Shape mode's vertex-first flood (TopologyQueries.connected_component) would select a fully
 ## invisible shape just because it shares a corner with visible geometry nearby (a locked "Group" is
 ## just a locked sub-layer, see CLAUDE.md "Groups are sub-layers" — covered by the same layer-lock
 ## check, no separate group check needed). View params (pan/zoom/cell_px) are passed in so it stays

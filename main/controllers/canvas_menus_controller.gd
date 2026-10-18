@@ -190,11 +190,11 @@ func _selected_layer_ids() -> Array[int]:
 	var doc := _ctx.doc
 	var owned: Dictionary[int, bool] = {}
 	for eid in _ctx.selection.of_kind(SelectionModel.Kind.EDGE):
-		var lid := TopologyOps.layer_of(doc, SelectionModel.Kind.EDGE, eid)
+		var lid := TopologyQueries.layer_of(doc, SelectionModel.Kind.EDGE, eid)
 		if lid != -1:
 			owned[lid] = true
 	for fid in _ctx.selection.of_kind(SelectionModel.Kind.FACE):
-		var lid := TopologyOps.layer_of(doc, SelectionModel.Kind.FACE, fid)
+		var lid := TopologyQueries.layer_of(doc, SelectionModel.Kind.FACE, fid)
 		if lid != -1:
 			owned[lid] = true
 	var out: Array[int] = []

@@ -44,7 +44,7 @@ func _lit(doc: AssetDocument, layer: int, faces: PackedInt32Array, edges: Packed
 		lines: PackedInt32Array = PackedInt32Array()) -> Array[int]:
 	var highlight := ShapeHighlight.new(doc, _id_set(faces), _id_set(edges), _id_set(verts), _id_set(lines))
 	var out: Array[int] = []
-	for shape in TopologyOps.layer_shapes(doc, layer):
+	for shape in TopologyQueries.layer_shapes(doc, layer):
 		if highlight.lights(shape):
 			out.append(int(shape["seed_id"]))
 	out.sort()
@@ -104,14 +104,14 @@ func test_two_shapes_selected_whole_both_light() -> void:
 	assert_false(_lit(doc, layer, r["faces"], r["edges"], r["vertices"]).has(c))
 
 
-## A Shape-mode canvas click floods every linked shape in (TopologyOps.connected_component), so the selection
+## A Shape-mode canvas click floods every linked shape in (TopologyQueries.connected_component), so the selection
 ## really does hold the neighbour's face -- and its row lights for that reason.
 func test_a_neighbour_whose_face_is_selected_lights() -> void:
 	var doc := AssetDocument.new()
 	var layer := doc.layers.order()[0]
 	var a := _square(doc, layer, 0.0, 0.0)
 	var b := _square(doc, layer, 4.0, 4.0)
-	var comp := TopologyOps.connected_component(doc, SelectionModel.Kind.FACE, a)
+	var comp := TopologyQueries.connected_component(doc, SelectionModel.Kind.FACE, a)
 	var lit := _lit(doc, layer, PackedInt32Array(comp["faces"]), PackedInt32Array(comp["edges"]),
 		PackedInt32Array(comp["vertices"]))
 	assert_eq(lit, [a, b])
@@ -238,7 +238,7 @@ func test_a_vertex_on_a_hole_ring_lights_its_shape_and_a_whole_face_selection_do
 	var doc := AssetDocument.new()
 	var layer: int = doc.layers.order()[0]
 	var d := preload("res://tests/framework/holes_fixture.gd").donut(doc, layer, Vector2i(0, 0), 10, 3)
-	var shape := {"seed_id": int(d["face"]), "member_ids": [int(d["face"])], "edge_ids": TopologyOps.boundary_edge_ids(doc, int(d["face"]))}
+	var shape := {"seed_id": int(d["face"]), "member_ids": [int(d["face"])], "edge_ids": TopologyQueries.boundary_edge_ids(doc, int(d["face"]))}
 	var hole_v: int = (d["hole"] as PackedInt32Array)[0]
 	var lone := ShapeHighlight.new(doc, {}, {}, {hole_v: true}, {})
 	assert_true(lone.lights(shape))

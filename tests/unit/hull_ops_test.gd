@@ -67,7 +67,7 @@ func test_hull_faces_preserves_outward_bows_between_two_circles_but_bridges_stay
 	assert_eq(nf.loop.size(), 6)
 	var curved := 0
 	var straight := 0
-	for eid in TopologyOps.boundary_edge_ids(doc, nfid):
+	for eid in TopologyQueries.boundary_edge_ids(doc, nfid):
 		if doc.edges.get_edge(eid).is_curved():
 			curved += 1
 		else:

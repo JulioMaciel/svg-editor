@@ -23,7 +23,7 @@ static func edge_visible(doc: AssetDocument, eid: int) -> bool:
 	var e := doc.edges.get_edge(eid)
 	if e == null or e.hidden or not doc.layers.is_visible(e.layer):
 		return false
-	var owners := TopologyOps.faces_along_edge(doc, eid)
+	var owners := TopologyQueries.faces_along_edge(doc, eid)
 	if owners.is_empty():
 		# A Line's chain edges bound no face either (.claude/docs/LINES.md) -- if this edge belongs
 		# to one, its visibility answers from the LINE's own hidden flag/layer, the same "an edge
@@ -84,7 +84,7 @@ static func vertex_visible(doc: AssetDocument, vid: int) -> bool:
 ## outline stays, or vice versa).
 static func set_shape_hidden(doc: AssetDocument, seed_id: int, hidden: bool) -> void:
 	doc.faces.set_hidden(seed_id, hidden)
-	for eid in TopologyOps.boundary_edge_ids(doc, seed_id):
+	for eid in TopologyQueries.boundary_edge_ids(doc, seed_id):
 		doc.edges.set_hidden(eid, hidden)
 	# A compound primary's row hides the WHOLE shape -- each part, via the
 	# same function (a part has part_of set, so this never recurses further).

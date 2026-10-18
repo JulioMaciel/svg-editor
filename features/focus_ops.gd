@@ -5,7 +5,7 @@ extends RefCounted
 ## running the SAME pair on the live document, so the two cannot drift. Each tab wraps its tool's own planner (TargetOps,
 ## ShapeSimplify, ShapeSubtract, OutlineExpand, TopologyOps); a missing pick is GUIDANCE (`guide`), not a refusal.
 ##
-## Shapes travel as PRIMARY face ids ("shape ids"); a tool that wants faces gets every member (`TopologyOps.shape_component`).
+## Shapes travel as PRIMARY face ids ("shape ids"); a tool that wants faces gets every member (`TopologyQueries.shape_component`).
 
 enum Tab { SELECT, SIMPLIFY, HULL, GROW, BRIDGE, SUBTRACT, OUTLINE }
 ## What the Select / Outline tabs do (the other tabs have exactly one action).
@@ -145,7 +145,7 @@ static func _live(doc: AssetDocument, ids: Array) -> Array[int]:
 static func faces_of(doc: AssetDocument, ids: Array[int]) -> Array[int]:
 	var out: Array[int] = []
 	for id in ids:
-		for fid in TopologyOps.shape_component(doc, id)["faces"]:
+		for fid in TopologyQueries.shape_component(doc, id)["faces"]:
 			if not out.has(int(fid)):
 				out.append(int(fid))
 	return out

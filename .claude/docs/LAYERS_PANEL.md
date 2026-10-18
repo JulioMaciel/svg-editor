@@ -66,8 +66,8 @@ hook, alpha ×0.6) to read as computed rather than hand-typed.
 `features/panel_selection.gd`) into two things:
 
 - **Edit focus** (`CanvasView.set_edit_focus`), independent of the mode: a shape via
-  `TopologyOps.shape_component` (the shape itself -- primary + parts -- never its linked cluster), a Line via
-  its chain, a layer via `TopologyOps.layer_tree_component` (folds in that layer's own sub-layers). Focus is a
+  `TopologyQueries.shape_component` (the shape itself -- primary + parts -- never its linked cluster), a Line via
+  its chain, a layer via `TopologyQueries.layer_tree_component` (folds in that layer's own sub-layers). Focus is a
   *scope*, not a selection: it decides which vertex handles draw, which edges the Edge/Curve wireframe draws
   and what EditTool may touch, and an EMPTY focus means "no restriction at all" — which is exactly why a
   selected layer emitting nothing was a bug (Vertex mode kept showing every layer's handles).
@@ -84,7 +84,7 @@ hook, alpha ×0.6) to read as computed rather than hand-typed.
 | Shape | everything (today's whole-row pick) | everything | everything + Lines |
 | Layer | `layer_component` of its layer | same | `layer_component` of it + each sub-layer |
 
-"Own" is `TopologyOps.shape_component`, never the flooded component (a flood through a shared vertex
+"Own" is `TopologyQueries.shape_component`, never the flooded component (a flood through a shared vertex
 dragged neighbours along). Vertex/Edge picks select ALL the row's handles, so a
 drag or nudge moves them all — asked for; click one handle to single it out.
 

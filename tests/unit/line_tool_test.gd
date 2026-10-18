@@ -163,7 +163,7 @@ func test_finish_keeps_new_line_in_scope_when_another_shape_focused() -> void:
 	var canvas: CanvasView = s["canvas"]
 	var layer := doc.layers.order()[0]
 	var other_fid := TopologyOps.add_default_shape(doc, Vector2i(20, 20), 4, layer, Color.RED)
-	var comp := TopologyOps.connected_component(doc, SelectionModel.Kind.FACE, other_fid)
+	var comp := TopologyQueries.connected_component(doc, SelectionModel.Kind.FACE, other_fid)
 	var other_verts: Array[int] = []
 	for v in comp["vertices"]:
 		other_verts.append(int(v))

@@ -195,7 +195,7 @@ func _breakdown(seeds: Array[int], tool: EditTool) -> void:
 			_shell._canvas._ensure_selection_highlight(),
 		"layers data only": func() -> void:
 			for lid in _shell._doc.layers.order():
-				TopologyOps.layer_shapes(_shell._doc, lid),
+				TopologyQueries.layer_shapes(_shell._doc, lid),
 		"layers update_selection": func() -> void:
 			_shell._layers.update_selection(_shell._selection.of_kind(SelectionModel.Kind.FACE), [], [], []),
 	}
@@ -224,7 +224,7 @@ func _layer_seed_pairs(doc: AssetDocument) -> Array[Vector2i]:
 	for lid in doc.layers.order():
 		if not doc.layers.is_visible(lid):
 			continue
-		for shape in TopologyOps.layer_shapes(doc, lid):
+		for shape in TopologyQueries.layer_shapes(doc, lid):
 			var fid: int = shape["seed_id"]
 			var f := doc.faces.get_face(fid)
 			if f != null and not f.hidden:

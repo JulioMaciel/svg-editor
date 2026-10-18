@@ -16,7 +16,7 @@ func _layer(doc: AssetDocument) -> int:
 func test_boundary_edges_cover_both_rings() -> void:
 	var doc := _doc()
 	var d := Fx.donut(doc, _layer(doc), Vector2i(0, 0), 10, 3)
-	assert_size(TopologyOps.boundary_edge_ids(doc, int(d["face"])), 8)
+	assert_size(TopologyQueries.boundary_edge_ids(doc, int(d["face"])), 8)
 
 
 func test_faces_along_edge_finds_the_face_from_a_hole_edge() -> void:
@@ -24,16 +24,16 @@ func test_faces_along_edge_finds_the_face_from_a_hole_edge() -> void:
 	var d := Fx.donut(doc, _layer(doc), Vector2i(0, 0), 10, 3)
 	var hole: PackedInt32Array = d["hole"]
 	var eid := doc.edges.find_between(hole[0], hole[1])
-	assert_eq(TopologyOps.faces_along_edge(doc, eid), [int(d["face"])])
+	assert_eq(TopologyQueries.faces_along_edge(doc, eid), [int(d["face"])])
 
 
 func test_shape_component_and_flood_carry_the_hole_vertices() -> void:
 	var doc := _doc()
 	var d := Fx.donut(doc, _layer(doc), Vector2i(0, 0), 10, 3)
-	var comp := TopologyOps.shape_component(doc, int(d["face"]))
+	var comp := TopologyQueries.shape_component(doc, int(d["face"]))
 	assert_size(comp["vertices"], 8)
 	assert_size(comp["edges"], 8)
-	var flood := TopologyOps.connected_component(doc, SelectionModel.Kind.FACE, int(d["face"]))
+	var flood := TopologyQueries.connected_component(doc, SelectionModel.Kind.FACE, int(d["face"]))
 	assert_size(flood["vertices"], 8)
 	assert_size(flood["edges"], 8)
 
@@ -129,7 +129,7 @@ func test_flip_shape_reverses_every_ring() -> void:
 	var doc := _doc()
 	var d := Fx.donut(doc, _layer(doc), Vector2i(0, 0), 10, 3)
 	var before_hole: PackedInt32Array = (d["hole"] as PackedInt32Array).duplicate()
-	TopologyOps.flip_shape(doc, TopologyOps.shape_component(doc, int(d["face"])), TopologyOps.FlipDir.HORIZONTAL)
+	TopologyOps.flip_shape(doc, TopologyQueries.shape_component(doc, int(d["face"])), TopologyOps.FlipDir.HORIZONTAL)
 	var f := doc.faces.get_face(int(d["face"]))
 	var expected := before_hole.duplicate()
 	expected.reverse()
@@ -168,7 +168,7 @@ func test_simplify_and_mirror_take_a_holed_face() -> void:
 	var d := Fx.donut(doc, _layer(doc), Vector2i(0, 0), 10, 3)
 	var fid := int(d["face"])
 	assert_eq(ShapeSimplify.refusal(doc, [fid] as Array[int]), "")  # Simplify reduces every ring (SIMPLIFY.md)
-	var target := TopologyOps.shape_component(doc, fid)
+	var target := TopologyQueries.shape_component(doc, fid)
 	assert_eq(ShapeMirror.refusal(doc, target, TopologyOps.MirrorShapeDir.LEFT_TO_RIGHT), "")  # Mirror images every ring (MIRROR.md)
 	assert_ne(CompoundOps.holed_refusal(doc, fid), "")
 

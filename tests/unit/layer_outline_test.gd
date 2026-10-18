@@ -145,7 +145,7 @@ func test_separate_pieces_each_get_their_own_outline_shape() -> void:
 	assert_eq(names, ["outline", "outline_2", "outline_3", "outline_4", "outline_5"] as Array[String])
 	assert_eq(LayerOutline.outline_faces(doc, layer).size(), 5)
 	# One Layers-panel row per outline shape, next to the 5 art rows.
-	assert_eq(TopologyOps.layer_shapes(doc, layer).size(), 10)
+	assert_eq(TopologyQueries.layer_shapes(doc, layer).size(), 10)
 	# Every outline sits behind every art face.
 	var order := doc.faces.ids_in_layer(layer)
 	assert_eq(order.slice(order.size() - 5), arts)
@@ -241,7 +241,7 @@ func test_an_enclosed_gap_wider_than_twice_the_width_is_a_hole_of_the_outline() 
 	# The ~4.125² silhouette minus the gap shrunk by the 1px rim on every side (~1.875²), give or take
 	# the 0.01 snap.
 	assert_lt(absf(_outline_area(doc, layer) - (4.125 * 4.125 - 1.875 * 1.875)), 0.1)
-	assert_eq(TopologyOps.layer_shapes(doc, layer).filter(
+	assert_eq(TopologyQueries.layer_shapes(doc, layer).filter(
 		func(r: Dictionary) -> bool: return int(r["seed_id"]) == primary).size(), 1)
 
 
@@ -400,7 +400,7 @@ func test_a_curved_shape_gets_an_even_curved_rim() -> void:
 	var f := doc.faces.get_face(primary)
 	assert_lt(f.loop.size(), 20)  # refit to a handful of cubics, not hundreds of samples
 	var curved := false
-	for eid in TopologyOps.boundary_edge_ids(doc, primary):
+	for eid in TopologyQueries.boundary_edge_ids(doc, primary):
 		if doc.edges.get_edge(eid).is_curved():
 			curved = true
 	assert_true(curved)
@@ -546,7 +546,7 @@ func test_an_outline_around_a_gap_keeps_its_hole_inside_the_outer_ring() -> void
 # --- recipe parameters (.claude/docs/LAYER_OUTLINES.md "Recipe") -------------------
 
 func _has_curved_edge(doc: AssetDocument, primary: int) -> bool:
-	for eid in TopologyOps.boundary_edge_ids(doc, primary):
+	for eid in TopologyQueries.boundary_edge_ids(doc, primary):
 		if doc.edges.get_edge(eid).is_curved():
 			return true
 	return false

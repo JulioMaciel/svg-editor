@@ -17,7 +17,7 @@ static func reorder_shape(doc: AssetDocument, layer_id: int, seed_id: int, targe
 		return
 	var has_seed := false
 	var has_target := false
-	for shape in TopologyOps.layer_shapes(doc, layer_id):
+	for shape in TopologyQueries.layer_shapes(doc, layer_id):
 		var sid := int(shape["seed_id"])
 		has_seed = has_seed or sid == seed_id
 		has_target = has_target or sid == target_seed_id
@@ -55,7 +55,7 @@ static func reorder_shape(doc: AssetDocument, layer_id: int, seed_id: int, targe
 
 static func _unit_face_set(doc: AssetDocument, seed_id: int) -> Dictionary[int, bool]:
 	var out: Dictionary[int, bool] = {}
-	for fid in TopologyOps.shape_component(doc, seed_id)["faces"]:
+	for fid in TopologyQueries.shape_component(doc, seed_id)["faces"]:
 		out[int(fid)] = true
 	return out
 
@@ -86,7 +86,7 @@ static func _reorder_selection(doc: AssetDocument, face_ids: Array[int], edge_id
 	var touched: Dictionary[int, bool] = {}
 	for fid in face_ids:
 		face_op.call(fid)
-		for eid in TopologyOps.boundary_edge_ids(doc, fid):
+		for eid in TopologyQueries.boundary_edge_ids(doc, fid):
 			if not touched.has(eid):
 				edge_op.call(eid)
 				touched[eid] = true

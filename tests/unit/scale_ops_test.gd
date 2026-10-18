@@ -8,7 +8,7 @@ func test_scale_target_scales_about_bbox_center_and_snaps_to_decimal_grid() -> v
 	var v1 := doc.vertices.add(Vector2i(0, 0))
 	var v2 := doc.vertices.add(Vector2i(10, 0))
 	var eid := doc.edges.add(v1, v2, layer)
-	var target := TopologyOps.connected_component(doc, SelectionModel.Kind.EDGE, eid)
+	var target := TopologyQueries.connected_component(doc, SelectionModel.Kind.EDGE, eid)
 	assert_true(ScaleOps.scale_target(doc, target, 0.5))
 	# bbox center (5, 0) -- v1 moves to 5 + (0-5)*0.5 = 2.5, v2 to 5 + (10-5)*0.5 = 7.5
 	assert_eq(doc.vertices.get_pos(v1), Vector2(2.5, 0))
@@ -27,7 +27,7 @@ func test_scale_target_scales_curve_control_offsets_and_extras() -> void:
 	e.cp2 = Vector2(-1.0, 2.0)
 	e.extra_cp1 = [Vector2(0.5, 0.5)]
 	e.extra_cp2 = [Vector2(-0.5, 0.5)]
-	var target := TopologyOps.connected_component(doc, SelectionModel.Kind.EDGE, eid)
+	var target := TopologyQueries.connected_component(doc, SelectionModel.Kind.EDGE, eid)
 	ScaleOps.scale_target(doc, target, 0.5)
 	assert_eq(doc.edges.get_edge(eid).cp1, Vector2(0.5, 1.0))
 	assert_eq(doc.edges.get_edge(eid).cp2, Vector2(-0.5, 1.0))
@@ -51,7 +51,7 @@ func test_scale_target_scales_face_gradient_axis_center_relative() -> void:
 	g.p0 = Vector2(2, 5)
 	g.p1 = Vector2(8, 5)
 	doc.faces.set_gradient(fid, g)
-	var target := TopologyOps.connected_component(doc, SelectionModel.Kind.FACE, fid)
+	var target := TopologyQueries.connected_component(doc, SelectionModel.Kind.FACE, fid)
 	ScaleOps.scale_target(doc, target, 0.5)
 	# bbox center (5, 5) -- p0 moves to 5 + (2-5)*0.5 = 3.5, p1 to 5 + (8-5)*0.5 = 6.5
 	var scaled := doc.faces.get_face(fid).gradient
@@ -167,13 +167,13 @@ func test_commit_duplicate_scaled_uniform_scales_positions_and_carries_curve_and
 	var doc := AssetDocument.new()
 	var layer := doc.layers.order()[0]
 	var fid := TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, layer, Color.RED)
-	var eid: int = TopologyOps.boundary_edge_ids(doc, fid)[0]
+	var eid: int = TopologyQueries.boundary_edge_ids(doc, fid)[0]
 	var e := doc.edges.get_edge(eid)
 	e.curve = EdgeData.CurveKind.QUAD
 	e.cp1 = Vector2(0.0, -1.0)
 	var g := FaceGradient.make_default(FaceGradient.Kind.LINEAR, [], Rect2(Vector2.ZERO, Vector2(2, 2)))
 	doc.faces.set_gradient(fid, g)
-	var comp := TopologyOps.connected_component(doc, SelectionModel.Kind.FACE, fid)
+	var comp := TopologyQueries.connected_component(doc, SelectionModel.Kind.FACE, fid)
 	var cr := ScaleOps.centroid_and_radius(doc, comp["vertices"])
 	var center: Vector2 = cr["center"]
 	var radius: float = cr["radius"]
@@ -205,7 +205,7 @@ func test_commit_duplicate_scaled_scales_outline_width_by_the_same_factor() -> v
 	var layer := doc.layers.order()[0]
 	var fid := TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, layer, Color.RED)
 	doc.faces.set_outline(fid, 2.0, Color.BLUE, FaceData.OutlineAlign.CENTER, FaceData.OutlineJoin.MITER)
-	var comp := TopologyOps.connected_component(doc, SelectionModel.Kind.FACE, fid)
+	var comp := TopologyQueries.connected_component(doc, SelectionModel.Kind.FACE, fid)
 	var cr := ScaleOps.centroid_and_radius(doc, comp["vertices"])
 	var center: Vector2 = cr["center"]
 	var radius: float = cr["radius"]
@@ -225,7 +225,7 @@ func test_commit_duplicate_scaled_names_copy_named_faces_with_incremental_suffix
 	var layer := doc.layers.order()[0]
 	var fid := TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, layer, Color.RED)
 	doc.faces.get_face(fid).name = "Chair"
-	var comp := TopologyOps.connected_component(doc, SelectionModel.Kind.FACE, fid)
+	var comp := TopologyQueries.connected_component(doc, SelectionModel.Kind.FACE, fid)
 	var cr := ScaleOps.centroid_and_radius(doc, comp["vertices"])
 	var new_ids := ScaleOps.commit_duplicate_scaled(doc, comp, cr["center"], cr["radius"], 1.0, ScaleOps.ScaleMode.UNIFORM)
 	var new_faces: Array = new_ids["faces"]
@@ -238,7 +238,7 @@ func test_commit_duplicate_scaled_names_bump_existing_counter_not_stack_suffixes
 	var layer := doc.layers.order()[0]
 	var fid := TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, layer, Color.RED)
 	doc.faces.get_face(fid).name = "Chair_2"
-	var comp := TopologyOps.connected_component(doc, SelectionModel.Kind.FACE, fid)
+	var comp := TopologyQueries.connected_component(doc, SelectionModel.Kind.FACE, fid)
 	var cr := ScaleOps.centroid_and_radius(doc, comp["vertices"])
 	var new_ids := ScaleOps.commit_duplicate_scaled(doc, comp, cr["center"], cr["radius"], 1.0, ScaleOps.ScaleMode.UNIFORM)
 	var new_faces: Array = new_ids["faces"]
@@ -250,7 +250,7 @@ func test_commit_duplicate_scaled_leaves_unnamed_face_unnamed() -> void:
 	var doc := AssetDocument.new()
 	var layer := doc.layers.order()[0]
 	var fid := TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, layer, Color.RED)
-	var comp := TopologyOps.connected_component(doc, SelectionModel.Kind.FACE, fid)
+	var comp := TopologyQueries.connected_component(doc, SelectionModel.Kind.FACE, fid)
 	var cr := ScaleOps.centroid_and_radius(doc, comp["vertices"])
 	var new_ids := ScaleOps.commit_duplicate_scaled(doc, comp, cr["center"], cr["radius"], 1.0, ScaleOps.ScaleMode.UNIFORM)
 	var new_faces: Array = new_ids["faces"]
@@ -263,7 +263,7 @@ func test_commit_duplicate_scaled_carries_side_tag_verbatim() -> void:
 	var layer := doc.layers.order()[0]
 	var fid := TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, layer, Color.RED)
 	doc.faces.set_side(fid, "left")
-	var comp := TopologyOps.connected_component(doc, SelectionModel.Kind.FACE, fid)
+	var comp := TopologyQueries.connected_component(doc, SelectionModel.Kind.FACE, fid)
 	var cr := ScaleOps.centroid_and_radius(doc, comp["vertices"])
 	var new_ids := ScaleOps.commit_duplicate_scaled(doc, comp, cr["center"], cr["radius"], 1.0, ScaleOps.ScaleMode.UNIFORM)
 	var new_faces: Array = new_ids["faces"]
@@ -277,7 +277,7 @@ func test_commit_duplicate_scaled_carries_side_v_and_side_r_verbatim() -> void:
 	var fid := TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, layer, Color.RED)
 	doc.faces.set_side_v(fid, "top")
 	doc.faces.set_side_r(fid, "inner")
-	var comp := TopologyOps.connected_component(doc, SelectionModel.Kind.FACE, fid)
+	var comp := TopologyQueries.connected_component(doc, SelectionModel.Kind.FACE, fid)
 	var cr := ScaleOps.centroid_and_radius(doc, comp["vertices"])
 	var new_ids := ScaleOps.commit_duplicate_scaled(doc, comp, cr["center"], cr["radius"], 1.0, ScaleOps.ScaleMode.UNIFORM)
 	var new_faces: Array = new_ids["faces"]
@@ -289,7 +289,7 @@ func test_commit_duplicate_scaled_negative_shrink_grows_bigger_than_original() -
 	var doc := AssetDocument.new()
 	var layer := doc.layers.order()[0]
 	var fid := TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, layer, Color.RED)
-	var comp := TopologyOps.connected_component(doc, SelectionModel.Kind.FACE, fid)
+	var comp := TopologyQueries.connected_component(doc, SelectionModel.Kind.FACE, fid)
 	var cr := ScaleOps.centroid_and_radius(doc, comp["vertices"])
 	var center: Vector2 = cr["center"]
 	var radius: float = cr["radius"]
@@ -320,7 +320,7 @@ func test_commit_duplicate_scaled_shares_vertices_across_multiple_faces() -> voi
 	doc.edges.add(v4, v5, layer)
 	doc.edges.add(v5, v2, layer)
 	var fB := doc.faces.add(PackedInt32Array([v1, v4, v5, v2]), layer, Color.BLUE)
-	var comp := TopologyOps.connected_component(doc, SelectionModel.Kind.FACE, fA)
+	var comp := TopologyQueries.connected_component(doc, SelectionModel.Kind.FACE, fA)
 	var comp_faces: Array = comp["faces"]
 	assert_size(comp["vertices"], 6)
 	assert_size(comp["edges"], 7)
@@ -337,7 +337,7 @@ func test_preview_scaled_geometry_inset_shrinks_square_by_distance() -> void:
 	var doc := AssetDocument.new()
 	var layer := doc.layers.order()[0]
 	var fid := TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, layer, Color.RED)
-	var comp := TopologyOps.connected_component(doc, SelectionModel.Kind.FACE, fid)
+	var comp := TopologyQueries.connected_component(doc, SelectionModel.Kind.FACE, fid)
 	var cr := ScaleOps.centroid_and_radius(doc, comp["vertices"])
 	var geo := ScaleOps.preview_scaled_geometry(doc, comp, cr["center"], cr["radius"], 1.0, ScaleOps.ScaleMode.INSET)
 	var faces: Array = geo["faces"]
@@ -355,12 +355,12 @@ func test_preview_scaled_geometry_bows_curved_face_boundary() -> void:
 	var doc := AssetDocument.new()
 	var layer := doc.layers.order()[0]
 	var fid := TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, layer, Color.RED)
-	var eid: int = TopologyOps.boundary_edge_ids(doc, fid)[0]
+	var eid: int = TopologyQueries.boundary_edge_ids(doc, fid)[0]
 	var e := doc.edges.get_edge(eid)
 	e.curve = EdgeData.CurveKind.QUAD
 	e.cp1 = Vector2(0.0, -1.0)
 	doc.curved_faces = true
-	var comp := TopologyOps.connected_component(doc, SelectionModel.Kind.FACE, fid)
+	var comp := TopologyQueries.connected_component(doc, SelectionModel.Kind.FACE, fid)
 	var cr := ScaleOps.centroid_and_radius(doc, comp["vertices"])
 	var geo := ScaleOps.preview_scaled_geometry(doc, comp, cr["center"], cr["radius"], 1.0, ScaleOps.ScaleMode.UNIFORM)
 	var faces: Array = geo["faces"]
@@ -406,7 +406,7 @@ func test_preview_scaled_geometry_matches_commit_snap_mode() -> void:
 	var doc := AssetDocument.new()
 	var layer := doc.layers.order()[0]
 	var fid := TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, layer, Color.RED)
-	var comp := TopologyOps.connected_component(doc, SelectionModel.Kind.FACE, fid)
+	var comp := TopologyQueries.connected_component(doc, SelectionModel.Kind.FACE, fid)
 	var cr := ScaleOps.centroid_and_radius(doc, comp["vertices"])
 	var center: Vector2 = cr["center"]
 	var radius: float = cr["radius"]
@@ -424,7 +424,7 @@ func test_preview_scaled_geometry_matches_commit_free_mode() -> void:
 	var doc := AssetDocument.new()
 	var layer := doc.layers.order()[0]
 	var fid := TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, layer, Color.RED)
-	var comp := TopologyOps.connected_component(doc, SelectionModel.Kind.FACE, fid)
+	var comp := TopologyQueries.connected_component(doc, SelectionModel.Kind.FACE, fid)
 	var cr := ScaleOps.centroid_and_radius(doc, comp["vertices"])
 	var center: Vector2 = cr["center"]
 	var radius: float = cr["radius"]

@@ -37,7 +37,7 @@ cost ~21.6ms/frame on a 251-vertex/251-edge asset — single-digit FPS while dra
 and are now fixed; the same trap is easy to re-introduce. (1) **`EdgeStore.find_between` is O(1)**,
 backed by an endpoint-pair index (`_by_pair`, canonical `{min,max}` → ids in insertion order; a pair
 maps to an ARRAY because coincident duplicate edges are an expected state, see `.claude/docs/CURVES
-.md`'s Match Vertices). It used to scan every edge, and both `TopologyOps.boundary_edge_ids` and
+.md`'s Match Vertices). It used to scan every edge, and both `TopologyQueries.boundary_edge_ids` and
 `ViewCurveSampler.ring_points` call it once per face loop side per frame. **Never write
 `EdgeData.a`/`.b` directly — use `EdgeStore.set_endpoints`**, or the index is stranded (only
 `VertexEdgeOps.merge_vertices` ever needed to). (2) **Whole-document sweeps get a batched form**:

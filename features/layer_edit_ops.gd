@@ -3,7 +3,7 @@ extends RefCounted
 ## Layer-level edits over a document: duplicate a layer, merge one down, move shapes / Lines / layers between layers,
 ## rename a shape and wrap members in a group. Pure statics. .claude/docs/LAYERS_PANEL.md, .claude/docs/NAME_UNIQUENESS.md
 
-## Maps `seed_id` (a `TopologyOps.shape_component`-shaped `comp`'s own face seed) to its duplicate
+## Maps `seed_id` (a `TopologyQueries.shape_component`-shaped `comp`'s own face seed) to its duplicate
 ## inside `new_ids` -- the `{"vertices","edges","faces"}` Dictionary `ClipboardOps.paste_selection`
 ## returns. Relies on `comp`/`new_ids` sharing the same index order (paste_selection rebuilds each
 ## array in exactly the order `ClipboardOps._build_blob` read it from `comp`), so `seed_id`'s
@@ -185,7 +185,7 @@ static func move_selection_to_layer(doc: AssetDocument, selection: SelectionMode
 		if f != null and f.layer != target_layer:
 			_clear_layer_outline(doc, fid)
 		doc.faces.set_layer(fid, target_layer)
-		for eid in TopologyOps.boundary_edge_ids(doc, fid):
+		for eid in TopologyQueries.boundary_edge_ids(doc, fid):
 			doc.edges.set_layer(eid, target_layer)
 		ShapeNaming.dedupe_shape_name_after_layer_change(doc, fid, target_layer)
 
@@ -195,7 +195,7 @@ static func set_shape_name(doc: AssetDocument, seed_id: int, new_name: String) -
 	doc.faces.set_name(seed_id, new_name)
 
 
-## Moves a Layers-panel shape row (see TopologyOps.shape_component) to a different layer -- the drag-a-shape-row-
+## Moves a Layers-panel shape row (see TopologyQueries.shape_component) to a different layer -- the drag-a-shape-row-
 ## onto-a-different-layer-row counterpart to move_selection_to_layer, scoped to one shape unit instead
 ## of the raw canvas selection; also how create_group reassigns members onto a "Group"
 ## sub-layer (see CLAUDE.md "Groups are sub-layers").
@@ -204,7 +204,7 @@ static func move_shape_to_layer(doc: AssetDocument, seed_id: int, target_layer: 
 	var f := doc.faces.get_face(seed_id)
 	if f == null or f.layer == target_layer:
 		return false
-	var comp := TopologyOps.shape_component(doc, seed_id)
+	var comp := TopologyQueries.shape_component(doc, seed_id)
 	for fid in comp["faces"]:
 		doc.faces.set_layer(int(fid), target_layer)
 	for eid in comp["edges"]:
@@ -234,7 +234,7 @@ static func move_line_to_layer(doc: AssetDocument, line_id: int, target_layer: i
 	if l == null or l.layer == target_layer:
 		return false
 	doc.lines.set_layer(line_id, target_layer)
-	for eid in TopologyOps.line_edge_ids(doc, line_id):
+	for eid in TopologyQueries.line_edge_ids(doc, line_id):
 		doc.edges.set_layer(eid, target_layer)
 	return true
 

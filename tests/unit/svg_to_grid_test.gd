@@ -514,7 +514,7 @@ func test_a_node_with_two_outlines_becomes_two_separate_shapes() -> void:
 		names.append(doc.faces.get_face(fid).name)
 	names.sort()
 	assert_eq(names, ["face", "face_2"] as Array[String])
-	assert_eq(TopologyOps.layer_shapes(doc, doc.layers.order()[0]).size(), 2)
+	assert_eq(TopologyQueries.layer_shapes(doc, doc.layers.order()[0]).size(), 2)
 
 
 ## A path with one holed outline and one plain outline is two shapes: the holed face carries its ring, the
@@ -526,7 +526,7 @@ func test_only_the_holed_outline_carries_a_hole() -> void:
 	n.subpaths.append(_hole_ring(Vector2(5.0, 5.0), 10.0))
 	n.subpaths.append(_square(Vector2(30.0, 0.0), 4.0))
 	var doc: AssetDocument = SvgToGrid.convert(src)["doc"]
-	assert_eq(TopologyOps.layer_shapes(doc, doc.layers.order()[0]).size(), 2)
+	assert_eq(TopologyQueries.layer_shapes(doc, doc.layers.order()[0]).size(), 2)
 	var holes: Array[int] = []
 	for fid in doc.faces.ids():
 		assert_eq(doc.faces.get_face(fid).part_of, -1)

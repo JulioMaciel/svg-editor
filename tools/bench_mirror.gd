@@ -19,7 +19,7 @@ func _initialize() -> void:
 			continue
 		var whole := ScaleOps.whole_document_target(doc)
 		var biggest := _biggest_shape(doc)
-		var shape := TopologyOps.connected_component(doc, SelectionModel.Kind.FACE, biggest)
+		var shape := TopologyQueries.connected_component(doc, SelectionModel.Kind.FACE, biggest)
 		var t_shape := _time_preview(doc, shape)
 		var t_whole := _time_preview(doc, whole)
 		var t0 := Time.get_ticks_usec()

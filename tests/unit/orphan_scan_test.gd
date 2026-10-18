@@ -13,7 +13,7 @@ func _doc_with_stranded_ring() -> Dictionary:
 	var ring_verts: Array[int] = []
 	for v in doc.faces.get_face(ring).loop:
 		ring_verts.append(int(v))
-	var ring_edges := TopologyOps.boundary_edge_ids(doc, ring)
+	var ring_edges := TopologyQueries.boundary_edge_ids(doc, ring)
 	TopologyDelete.delete_face(doc, ring)
 	return {"doc": doc, "shape": fid, "layer": layer, "verts": ring_verts, "edges": ring_edges}
 
@@ -103,7 +103,7 @@ func test_an_svg_document_scans_empty() -> void:
 func test_clear_removes_exactly_the_stray_geometry() -> void:
 	var s := _doc_with_stranded_ring()
 	var doc: AssetDocument = s["doc"]
-	var shape_edges := TopologyOps.boundary_edge_ids(doc, s["shape"]).size()
+	var shape_edges := TopologyQueries.boundary_edge_ids(doc, s["shape"]).size()
 	var removed := OrphanScan.clear(doc)
 	assert_eq((removed["edges"] as Array).size(), 4)
 	assert_eq((removed["vertices"] as Array).size(), 4)
@@ -134,7 +134,7 @@ func test_delete_faces_strands_no_stray_geometry() -> void:
 	var layer := doc.layers.order()[0]
 	var keep := TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, layer, Color.RED)
 	var gone := TopologyOps.add_default_shape(doc, Vector2i(24, 8), 4, layer, Color.RED)
-	var kept_edges := TopologyOps.boundary_edge_ids(doc, keep)
+	var kept_edges := TopologyQueries.boundary_edge_ids(doc, keep)
 	TopologyDelete.delete_faces(doc, [gone] as Array[int])
 	assert_null(doc.faces.get_face(gone))
 	assert_true(OrphanScan.is_clean(OrphanScan.scan(doc)))

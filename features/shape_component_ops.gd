@@ -298,7 +298,7 @@ static func _resync_one_shape_instance(doc: AssetDocument, instance_fid: int) ->
 	var master_vertex_ids: Array[int] = []
 	for v in master.loop:
 		master_vertex_ids.append(int(v))
-	var master_edge_ids := TopologyOps.boundary_edge_ids(doc, inst.instance_of)
+	var master_edge_ids := TopologyQueries.boundary_edge_ids(doc, inst.instance_of)
 
 	_prune_stale(doc, inst, master_vertex_ids, master_edge_ids)
 

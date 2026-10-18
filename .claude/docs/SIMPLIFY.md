@@ -473,10 +473,10 @@ the three can never disagree about what is being simplified:
 
 - the raw FACE selection, which already holds a whole layer after a canvas Layer-mode click, a
   Layer-mode layer row click (`PanelSelection.resolve`) or a layer row's "Select All"
-  (`TopologyOps.layer_component`);
+  (`TopologyQueries.layer_component`);
 - **else, in Layer mode only**, the Layers panel's own layer-row picks
   (`LayersPanel.selected_layer_ids()`), expanded to every face on each layer and its sub-layers
-  (`TopologyOps.layer_faces`, deduped) — a pick whose selection was cleared since still scopes.
+  (`TopologyQueries.layer_faces`, deduped) — a pick whose selection was cleared since still scopes.
   Outside Layer mode the panel's layer picks are ignored, so a stale layer row can never widen a
   Face/Shape pick.
 

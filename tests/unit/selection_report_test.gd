@@ -166,7 +166,7 @@ func test_shape_mode_groups_parts_and_omits_implied_ids() -> void:
 	var part := TopologyOps.add_default_shape(_doc, Vector2i(6, 4), 1, _head, Color.RED)
 	_doc.faces.get_face(part).part_of = _eye
 	var sel := SelectionModel.new()
-	var comp := TopologyOps.connected_component(_doc, SelectionModel.Kind.FACE, _eye)
+	var comp := TopologyQueries.connected_component(_doc, SelectionModel.Kind.FACE, _eye)
 	sel.select_sets(PackedInt32Array(comp["vertices"]), PackedInt32Array(comp["edges"]), PackedInt32Array(comp["faces"]), PackedInt32Array())
 	var lines := _lines(_report(sel, EditTool.Mode.SHAPE))
 	assert_eq(lines.slice(1), PackedStringArray(["shapes 1:", "f%d parts=f%d Body/Head/Eye[left]" % [_eye, part]]))
@@ -260,7 +260,7 @@ func test_trail_lists_the_mode_unit_then_stray_kinds() -> void:
 func test_trail_shape_mode_lists_primaries_only() -> void:
 	var part := TopologyOps.add_default_shape(_doc, Vector2i(6, 4), 1, _head, Color.RED)
 	_doc.faces.get_face(part).part_of = _eye
-	var comp := TopologyOps.connected_component(_doc, SelectionModel.Kind.FACE, _eye)
+	var comp := TopologyQueries.connected_component(_doc, SelectionModel.Kind.FACE, _eye)
 	var sel := SelectionModel.new()
 	sel.select_sets(PackedInt32Array(comp["vertices"]), PackedInt32Array(comp["edges"]), PackedInt32Array(comp["faces"]), PackedInt32Array())
 	assert_eq(SelectionReport.trail(_doc, sel, EditTool.Mode.SHAPE), "f%d" % _eye)

@@ -75,7 +75,7 @@ func on_select_kind(seed_ids: Array[int], select_kind: int) -> void:
 	var ce := PackedInt32Array()
 	var cf := PackedInt32Array()
 	for seed_id in seed_ids:
-		var comp := TopologyOps.connected_component(_ctx.doc, SelectionModel.Kind.FACE, seed_id)
+		var comp := TopologyQueries.connected_component(_ctx.doc, SelectionModel.Kind.FACE, seed_id)
 		cv.append_array(PackedInt32Array(comp["vertices"]))
 		ce.append_array(PackedInt32Array(comp["edges"]))
 		cf.append_array(PackedInt32Array(comp["faces"]))
@@ -258,7 +258,7 @@ func on_group(layer_id: int, member_ids: Array[int]) -> void:
 	_svc.refresh()
 
 
-## Each row's own shape unit (`TopologyOps.shape_component`, its Outline included) onto its own layer, whatever the
+## Each row's own shape unit (`TopologyQueries.shape_component`, its Outline included) onto its own layer, whatever the
 ## canvas selection is; a lone left / right name cue flips the copy and names it with the opposite term (CLAUDE.md,
 ## "Directional duplicate naming"). ONE undo step, every copy selected.
 func on_duplicate(seed_ids: Array[int]) -> void:
@@ -266,7 +266,7 @@ func on_duplicate(seed_ids: Array[int]) -> void:
 	for seed_id in seed_ids:
 		if _ctx.doc.faces.get_face(seed_id) == null:
 			continue
-		var comp := TopologyOps.shape_component(_ctx.doc, seed_id)  # every outline of a compound, seed first (mapped_new_seed relies on it)
+		var comp := TopologyQueries.shape_component(_ctx.doc, seed_id)  # every outline of a compound, seed first (mapped_new_seed relies on it)
 		var blob := ClipboardOps.copy_component(_ctx.doc, comp)
 		if not blob.is_empty():
 			units[seed_id] = {"comp": comp, "blob": blob}
@@ -301,7 +301,7 @@ func on_delete(seed_ids: Array[int]) -> void:
 		if not ShapeComponentOps.find_shape_instances(_ctx.doc, seed_id).is_empty():
 			_layers.flash_shape_warning(seed_id, "Delete or detach its instances first")
 			continue
-		var comp := TopologyOps.shape_component(_ctx.doc, seed_id)
+		var comp := TopologyQueries.shape_component(_ctx.doc, seed_id)
 		if not ((comp["edges"] as Array).is_empty() and (comp["faces"] as Array).is_empty()):
 			doomed.append(seed_id)
 	if doomed.is_empty():
@@ -330,7 +330,7 @@ func on_lines_delete(line_ids: Array[int]) -> void:
 	for line_id in line_ids:
 		var l := _ctx.doc.lines.get_line(line_id)
 		if l != null:
-			doomed.append({"id": line_id, "chain": l.chain.duplicate(), "edges": TopologyOps.line_edge_ids(_ctx.doc, line_id)})
+			doomed.append({"id": line_id, "chain": l.chain.duplicate(), "edges": TopologyQueries.line_edge_ids(_ctx.doc, line_id)})
 	if doomed.is_empty():
 		return
 	_ctx.begin_change()

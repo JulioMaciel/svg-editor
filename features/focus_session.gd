@@ -158,7 +158,7 @@ func sync(doc: AssetDocument, adopt: Array[int] = []) -> void:
 func keep_faces(doc: AssetDocument) -> PackedInt32Array:
 	var out := PackedInt32Array()
 	for id in focus:
-		for fid in TopologyOps.shape_component(doc, id)["faces"]:
+		for fid in TopologyQueries.shape_component(doc, id)["faces"]:
 			out.append(int(fid))
 	return out
 

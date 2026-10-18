@@ -1047,9 +1047,9 @@ func test_is_in_edit_scope_edge_and_face_restricted_by_focus() -> void:
 	var layer_b := doc.layers.add()
 	var fid_a := TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, layer_a, Color.RED)
 	var fid_b := TopologyOps.add_default_shape(doc, Vector2i(24, 24), 4, layer_b, Color.RED)
-	var eid_a: int = TopologyOps.boundary_edge_ids(doc, fid_a)[0]
-	var eid_b: int = TopologyOps.boundary_edge_ids(doc, fid_b)[0]
-	var comp_a := TopologyOps.connected_component(doc, SelectionModel.Kind.FACE, fid_a)
+	var eid_a: int = TopologyQueries.boundary_edge_ids(doc, fid_a)[0]
+	var eid_b: int = TopologyQueries.boundary_edge_ids(doc, fid_b)[0]
+	var comp_a := TopologyQueries.connected_component(doc, SelectionModel.Kind.FACE, fid_a)
 	var verts_a: Array[int] = []
 	for v in comp_a["vertices"]:
 		verts_a.append(int(v))
@@ -1068,8 +1068,8 @@ func test_is_in_edit_scope_focused_shape_excludes_sibling_on_same_layer() -> voi
 	var layer_id := doc.layers.order()[0]
 	var fid_a := TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, layer_id, Color.RED)
 	var fid_b := TopologyOps.add_default_shape(doc, Vector2i(24, 24), 4, layer_id, Color.RED)
-	var eid_b: int = TopologyOps.boundary_edge_ids(doc, fid_b)[0]
-	var comp := TopologyOps.connected_component(doc, SelectionModel.Kind.FACE, fid_a)
+	var eid_b: int = TopologyQueries.boundary_edge_ids(doc, fid_b)[0]
+	var comp := TopologyQueries.connected_component(doc, SelectionModel.Kind.FACE, fid_a)
 	var verts: Array[int] = []
 	for v in comp["vertices"]:
 		verts.append(int(v))
@@ -1088,7 +1088,7 @@ func test_is_in_edit_scope_real_selection_shows_even_outside_focus() -> void:
 	var layer_b := doc.layers.add()
 	var fid_a := TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, layer_a, Color.RED)
 	var fid_b := TopologyOps.add_default_shape(doc, Vector2i(24, 24), 4, layer_b, Color.RED)
-	var comp_a := TopologyOps.connected_component(doc, SelectionModel.Kind.FACE, fid_a)
+	var comp_a := TopologyQueries.connected_component(doc, SelectionModel.Kind.FACE, fid_a)
 	var verts_a: Array[int] = []
 	for v in comp_a["vertices"]:
 		verts_a.append(int(v))
@@ -1106,8 +1106,8 @@ func test_is_in_edit_scope_selecting_one_edge_of_focused_shape_keeps_siblings_in
 	c.set_document(doc)
 	var layer_id := doc.layers.order()[0]
 	var fid := TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, layer_id, Color.RED)
-	var boundary: Array[int] = TopologyOps.boundary_edge_ids(doc, fid)
-	var comp := TopologyOps.connected_component(doc, SelectionModel.Kind.FACE, fid)
+	var boundary: Array[int] = TopologyQueries.boundary_edge_ids(doc, fid)
+	var comp := TopologyQueries.connected_component(doc, SelectionModel.Kind.FACE, fid)
 	var verts: Array[int] = []
 	for v in comp["vertices"]:
 		verts.append(int(v))
@@ -2356,7 +2356,7 @@ func test_a_selected_shapes_highlight_is_joined_and_cached() -> void:
 	c.set_document(doc)
 	c.set_selection(sel)
 	var fid := TopologyOps.add_default_shape(doc, Vector2i(4, 4), 2, doc.layers.order()[0], Color.RED)
-	var comp := TopologyOps.connected_component(doc, SelectionModel.Kind.FACE, fid)
+	var comp := TopologyQueries.connected_component(doc, SelectionModel.Kind.FACE, fid)
 	sel.select_sets(PackedInt32Array(comp["vertices"]), PackedInt32Array(comp["edges"]),
 		PackedInt32Array(comp["faces"]), PackedInt32Array())
 	c._ensure_selection_highlight()

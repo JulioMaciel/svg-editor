@@ -449,7 +449,7 @@ is exactly one undo step regardless of how many faces are touched (the `_on_hull
 precedent). Order inside `apply()`: splits, then mints, then deletes. The source donates fill/gradient
 (cloned)/outline/pattern/`tint_target`/hidden/layer/z-slot but NOT name/side tags/`use_parent_name`
 (the parent-name-pattern collision), and every original is deleted via `delete_shape` LAST. The resulting faces are selected afterward via
-`TopologyOps.shape_component` unioned per new face, then `ToolContext.select_result` — the "select the result"
+`TopologyQueries.shape_component` unioned per new face, then `ToolContext.select_result` — the "select the result"
 pattern `TargetOpController.apply`/`ShapeOpsController.split` use (a compound's parts ride along with their
 primary through `part_of`).
 

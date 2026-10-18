@@ -299,10 +299,10 @@ func climb(at: Vector2, pick: Callable) -> void:
 		var hit: Dictionary = pick.call()
 		if hit["kind"] == Picker.NONE:
 			return
-		layer = TopologyOps.layer_of(doc, hit["kind"], hit["id"])
+		layer = TopologyQueries.layer_of(doc, hit["kind"], hit["id"])
 		if not doc.layers.has(layer):
 			return
-	var comp := TopologyOps.layer_tree_component(doc, layer) if up else TopologyOps.layer_component(doc, layer)
+	var comp := TopologyQueries.layer_tree_component(doc, layer) if up else TopologyQueries.layer_component(doc, layer)
 	active_layer_requested.emit(layer)
 	if scope != OutlineScopeSwitch.Scope.LAYER:
 		set_scope(OutlineScopeSwitch.Scope.LAYER, "request")  # flips the face and the pick unit

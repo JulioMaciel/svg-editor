@@ -335,7 +335,7 @@ func on_select_all(ids: Array[int]) -> void:
 	var es := PackedInt32Array()
 	var fs := PackedInt32Array()
 	for id in ids:
-		var comp := TopologyOps.layer_component(_ctx.doc, id)
+		var comp := TopologyQueries.layer_component(_ctx.doc, id)
 		vs.append_array(PackedInt32Array(comp["vertices"]))
 		es.append_array(PackedInt32Array(comp["edges"]))
 		fs.append_array(PackedInt32Array(comp["faces"]))
@@ -527,7 +527,7 @@ func on_panel_selection_changed(shapes: Array) -> void:
 
 ## Hovering a shape row previews the shape's connected geometry on the canvas without touching the selection.
 func on_shape_hover(seed_id: int) -> void:
-	_ctx.canvas.set_hover_preview(TopologyOps.connected_component(_ctx.doc, SelectionModel.Kind.FACE, seed_id))
+	_ctx.canvas.set_hover_preview(TopologyQueries.connected_component(_ctx.doc, SelectionModel.Kind.FACE, seed_id))
 
 
 func on_shape_hover_cleared() -> void:
@@ -540,10 +540,10 @@ func on_layer_hover(layer_id: int) -> void:
 	var edges: Dictionary = {}
 	var faces: Dictionary = {}
 	var parts := CompoundOps.parts_by_primary(_ctx.doc)
-	for shape in TopologyOps.layer_shapes(_ctx.doc, layer_id):
+	for shape in TopologyQueries.layer_shapes(_ctx.doc, layer_id):
 		if faces.has(shape["seed_id"]):
 			continue  # already flooded as part of an earlier shape's component
-		var comp := TopologyOps.connected_component_using(_ctx.doc, SelectionModel.Kind.FACE, shape["seed_id"], parts)
+		var comp := TopologyQueries.connected_component_using(_ctx.doc, SelectionModel.Kind.FACE, shape["seed_id"], parts)
 		for v in comp["vertices"]:
 			verts[v] = true
 		for e in comp["edges"]:

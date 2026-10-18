@@ -86,7 +86,7 @@ func test_flip_in_layer_mode_flips_every_shape_on_the_layer() -> void:
 	var layer_id: int = shell._doc.layers.order()[0]
 	var a := TopologyOps.add_default_shape(shell._doc, Vector2i(8, 8), 4, layer_id, Color.RED)   # x 4..12
 	var b := TopologyOps.add_default_shape(shell._doc, Vector2i(24, 8), 4, layer_id, Color.BLUE)  # x 20..28
-	var comp := TopologyOps.layer_component(shell._doc, layer_id)
+	var comp := TopologyQueries.layer_component(shell._doc, layer_id)
 	for f in comp["faces"]:
 		shell._selection.add(SelectionModel.Kind.FACE, int(f))
 	for e in comp["edges"]:

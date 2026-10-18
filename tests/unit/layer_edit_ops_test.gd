@@ -7,7 +7,7 @@ func test_move_shape_to_layer_cascades_to_boundary_edges() -> void:
 	var base := doc.layers.order()[0]
 	var target := doc.layers.add("Target")
 	var fid := TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, base, Color.RED)
-	var boundary := TopologyOps.boundary_edge_ids(doc, fid)
+	var boundary := TopologyQueries.boundary_edge_ids(doc, fid)
 	assert_true(LayerEditOps.move_shape_to_layer(doc, fid, target))
 	assert_eq(doc.faces.get_face(fid).layer, target)
 	for eid in boundary:
@@ -66,7 +66,7 @@ func test_mapped_new_seed_finds_the_duplicate_of_a_face_seed() -> void:
 	var doc := AssetDocument.new()
 	var layer := doc.layers.order()[0]
 	var fid := TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, layer, Color.RED)
-	var comp := TopologyOps.shape_component(doc, fid)
+	var comp := TopologyQueries.shape_component(doc, fid)
 	var blob := ClipboardOps.copy_component(doc, comp)
 	var new_ids := ClipboardOps.paste_selection(doc, blob, layer)
 	assert_eq(LayerEditOps.mapped_new_seed(fid, comp, new_ids), int(new_ids["faces"][0]))
@@ -416,7 +416,7 @@ func test_move_selection_to_layer_carries_a_selected_faces_boundary_edges() -> v
 	var base := doc.layers.order()[0]
 	var target := doc.layers.add("Target")
 	var fid := TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, base, Color.RED)
-	var boundary := TopologyOps.boundary_edge_ids(doc, fid)
+	var boundary := TopologyQueries.boundary_edge_ids(doc, fid)
 	var sel := SelectionModel.new()
 	sel.add(SelectionModel.Kind.FACE, fid)  # faces only, exactly as Face mode leaves it
 	LayerEditOps.move_selection_to_layer(doc, sel, target)
@@ -437,7 +437,7 @@ func test_create_group_creates_sublayer_and_reassigns_every_member() -> void:
 	assert_eq(doc.layers.get_layer(sub_id).name, "My Group")
 	assert_eq(doc.faces.get_face(fid_a).layer, sub_id)
 	assert_eq(doc.faces.get_face(fid_b).layer, sub_id)
-	for eid in TopologyOps.boundary_edge_ids(doc, fid_a):
+	for eid in TopologyQueries.boundary_edge_ids(doc, fid_a):
 		assert_eq(doc.edges.get_edge(eid).layer, sub_id)
 
 
@@ -486,9 +486,9 @@ func test_layer_shapes_excludes_members_moved_to_a_group_sublayer() -> void:
 	TopologyOps.add_default_shape(doc, Vector2i(40, 0), 4, layer, Color.GREEN)  # stays ungrouped
 	var sub_id := LayerEditOps.create_group(doc, layer, [fid_a, fid_b], "")
 
-	var shapes := TopologyOps.layer_shapes(doc, layer)
+	var shapes := TopologyQueries.layer_shapes(doc, layer)
 	assert_size(shapes, 1)  # only the ungrouped third shape is left on the original layer
-	var sub_shapes := TopologyOps.layer_shapes(doc, sub_id)
+	var sub_shapes := TopologyQueries.layer_shapes(doc, sub_id)
 	assert_size(sub_shapes, 2)  # both grouped shapes now live on the sub-layer instead
 
 

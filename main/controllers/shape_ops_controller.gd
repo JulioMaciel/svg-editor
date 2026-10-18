@@ -67,13 +67,13 @@ func _open_flip_popup(global_rect: Rect2) -> void:
 
 
 ## `dir` from the popup or one of the 4 keyboard shortcuts. Face mode's selection is the bare face id, so
-## TopologyOps.selection_target resolves it to the whole shape (in Layer mode, every shape on the layer);
+## TopologyQueries.selection_target resolves it to the whole shape (in Layer mode, every shape on the layer);
 ## ShapeMirror picks the axis itself.
 func mirror(dir: int) -> void:
 	_clear_mirror_preview()
 	if not _scope.face_shape_layer_mode():
 		return
-	var target := TopologyOps.selection_target(_ctx.doc, _ctx.selection)
+	var target := TopologyQueries.selection_target(_ctx.doc, _ctx.selection)
 	if target.is_empty():
 		return
 	var dir_name := DebugLog.enum_name(TopologyOps.MirrorShapeDir.keys(), dir)
@@ -130,7 +130,7 @@ func on_mirror_hovered(dir: int) -> void:
 		return
 	if not _scope.face_shape_layer_mode() or (_ctx.canvas.ghosts.is_armed() and not _mirror_ghost_armed):
 		return
-	var target := TopologyOps.selection_target(_ctx.doc, _ctx.selection)
+	var target := TopologyQueries.selection_target(_ctx.doc, _ctx.selection)
 	if target.is_empty():
 		return
 	if not _mirror_preview_cache.has(dir):
@@ -160,7 +160,7 @@ func _clear_mirror_preview() -> void:
 func flip(axis: int) -> void:
 	if not _scope.face_shape_layer_mode():
 		return
-	var target := TopologyOps.selection_target(_ctx.doc, _ctx.selection)
+	var target := TopologyQueries.selection_target(_ctx.doc, _ctx.selection)
 	if target.is_empty():
 		return
 	_ctx.begin_change()
@@ -217,7 +217,7 @@ func select_by_color() -> void:
 		return
 	var ids: Dictionary = {"vertices": [], "edges": [], "faces": []}
 	for fid in shapes:
-		var comp := TopologyOps.shape_component(_ctx.doc, fid)
+		var comp := TopologyQueries.shape_component(_ctx.doc, fid)
 		for key in ids:
 			(ids[key] as Array).append_array(comp[key])
 	_ctx.add_result(ids)
@@ -235,7 +235,7 @@ func make_shape() -> void:
 	_ctx.begin_change()
 	var fid := TopologyOps.make_shape_from_vertices(_ctx.doc, ids, _ctx.active_layer, _ctx.color)
 	_ctx.end_change()
-	_ctx.select_result(TopologyOps.connected_component(_ctx.doc, SelectionModel.Kind.FACE, fid))
+	_ctx.select_result(TopologyQueries.connected_component(_ctx.doc, SelectionModel.Kind.FACE, fid))
 	DebugLog.line("[make-shape] f%d L%d from=%d" % [fid, _ctx.active_layer, ids.size()])
 	DebugLog.verbose_line("[make-shape] from=%s" % DebugLog.ids("v", ids))
 
@@ -263,8 +263,8 @@ func split() -> void:
 	_ctx.begin_change()
 	var nfid := VertexEdgeOps.split_face(_ctx.doc, fid, ids[0], ids[1])
 	_ctx.end_change()
-	var kept := TopologyOps.shape_component(_ctx.doc, fid)
-	var added := TopologyOps.shape_component(_ctx.doc, nfid)
+	var kept := TopologyQueries.shape_component(_ctx.doc, fid)
+	var added := TopologyQueries.shape_component(_ctx.doc, nfid)
 	_ctx.select_result({
 		"vertices": (kept["vertices"] as Array) + (added["vertices"] as Array),
 		"edges": (kept["edges"] as Array) + (added["edges"] as Array),

@@ -956,7 +956,7 @@ func _collect(out: Dictionary) -> void:
 		for ring in f.rings():
 			for v in ring:
 				verts[int(v)] = true
-		for eid in TopologyOps.boundary_edge_ids(doc, fid):
+		for eid in TopologyQueries.boundary_edge_ids(doc, fid):
 			edges[eid] = true
 		if touched.has(fid) and not _rings_hold(f):
 			crossing += 1

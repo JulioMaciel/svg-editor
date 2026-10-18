@@ -30,7 +30,7 @@ static func of_layer(p_layer_id: int) -> OutlineSource:
 
 
 ## The art of `p_face_ids` (and `p_line_ids`) as one source. `whole_shapes` widens every face to its whole shape (a
-## compound's every outline, `TopologyOps.shape_component`) -- what a selection of one outline of a compound means.
+## compound's every outline, `TopologyQueries.shape_component`) -- what a selection of one outline of a compound means.
 ## A face that is hidden, has no area or belongs to a Layer Outline shape is not art and is dropped; the user's per-shape
 ## EXCLUSION is deliberately ignored (an explicit selection is an explicit request).
 static func of_faces(doc: AssetDocument, p_face_ids: Array[int], p_line_ids: Array[int] = [],
@@ -44,7 +44,7 @@ static func of_faces(doc: AssetDocument, p_face_ids: Array[int], p_line_ids: Arr
 	for fid in p_face_ids:
 		var members: Array[int] = [fid]
 		if whole_shapes and doc.faces.has(fid):
-			members.assign(TopologyOps.shape_component(doc, CompoundOps.compound_primary(doc, fid))["faces"])
+			members.assign(TopologyQueries.shape_component(doc, CompoundOps.compound_primary(doc, fid))["faces"])
 		for member in members:
 			if seen.has(member) or not OutlineContent.is_art_face(doc, doc.faces.get_face(member)):
 				continue

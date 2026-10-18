@@ -24,7 +24,7 @@ extends VBoxContainer
 ## separate from the real canvas `SelectionModel` — hovering previews on canvas (same per-element
 ## hover styling CanvasView already draws) without touching either selection; right-click a lone
 ## shape row for "Duplicate" (emits shape_duplicate_requested; the shell clones just that row's own
-## shape via TopologyOps.shape_component + ClipboardOps -- NOT connected_component, which would also
+## shape via TopologyQueries.shape_component + ClipboardOps -- NOT connected_component, which would also
 ## sweep in any other shape merely touching this one at a shared vertex), "Select Vertices"/"Select
 ## Edges"/"Select Faces"/"Select Shape" (the opt-in path to actually populate the real
 ## SelectionModel, switching the toolbar's Edit mode to match, see shape_select_kind_requested), or
@@ -732,7 +732,7 @@ func _scroll_row_into_view(row: Control) -> void:
 ##   * `edges`/`verts` are non-empty -- a Vertex/Edge-mode selection can highlight a shape row through
 ##     ShapeHighlight's vertex/edge ownership (see
 ##     test_refresh_activates_face_row_from_selected_boundary_vertex), which needs each row's own
-##     TopologyOps.boundary_edge_ids -- not worth recomputing per row on the cheap path when the full
+##     TopologyQueries.boundary_edge_ids -- not worth recomputing per row on the cheap path when the full
 ##     rebuild already does it once, batched, in _add_shape_rows.
 ##   * a selected face/line resolves to a layer (or, one level up, that layer's own parent) that
 ##     isn't currently expanded -- the row doesn't exist yet for set_row_active to flip; only a full
@@ -814,7 +814,7 @@ func _reconcile_dicts_from_selection(faces: Array[int], lines: Array[int]) -> vo
 
 ## Builds one layer row (top-level, or -- called recursively once, one level only -- a sub-layer)
 ## plus, if expanded, its sub-layers and its own shapes.
-## One refresh() pass's memo of `TopologyOps.layer_shapes` per layer, built on first ask: a pass used
+## One refresh() pass's memo of `TopologyQueries.layer_shapes` per layer, built on first ask: a pass used
 ## to rebuild the whole-store compound map for every layer, and every sub-layer's shapes twice (once
 ## for its parent's auto-expand check, once for its own rows). Cleared as the pass ends -- the
 ## document is free to change between refreshes.
@@ -829,7 +829,7 @@ func _refresh_layer_shapes(layer_id: int) -> Array:
 		# A generated Layer Outline shape has no row or tile: its layer's badge and the Outline page own it (it is picked on
 		# the canvas, never listed here).
 		var shapes: Array[Dictionary] = []
-		for shape in TopologyOps.layer_shapes_using(_doc, layer_id, _refresh_parts["map"]):
+		for shape in TopologyQueries.layer_shapes_using(_doc, layer_id, _refresh_parts["map"]):
 			var sf := _doc.faces.get_face(int(shape["seed_id"]))
 			if sf == null or not sf.layer_outline:
 				shapes.append(shape)
@@ -2287,14 +2287,14 @@ func _on_shape_multi_toggle(layer_id: int, seed_id: int) -> void:
 
 
 ## Alt-click on a shape row: selects every sibling shape directly under this row's own layer/
-## sub-layer (`TopologyOps.layer_shapes` -- direct shapes only, so a shape's Outline is never
+## sub-layer (`TopologyQueries.layer_shapes` -- direct shapes only, so a shape's Outline is never
 ## pulled in, matching what "same level as the clicked target" means for a plain shape). Layers and
 ## shapes stay mutually exclusive, same as a plain click; also becomes the new shift-range anchor.
 func _on_shape_alt_select(layer_id: int, seed_id: int) -> void:
 	_selected_layer_ids.clear()
 	_selected_line_keys.clear()
 	_selected_shape_keys.clear()
-	for shape in TopologyOps.layer_shapes(_doc, layer_id):
+	for shape in TopologyQueries.layer_shapes(_doc, layer_id):
 		var sid: int = shape["seed_id"]
 		_selected_shape_keys[_shape_key(layer_id, sid)] = {"layer_id": layer_id, "seed_id": sid}
 	_range_anchor = {"kind": "shape", "layer_id": layer_id, "seed_id": seed_id}
@@ -2307,7 +2307,7 @@ func _on_shape_alt_select(layer_id: int, seed_id: int) -> void:
 ## replaces the multi-select with just this row (mirrors common "right-click selects first" UX).
 ## At 2+ rows the menu holds only what applies to every selected shape (see the multi-select block
 ## at the end and LayersShapeMenu.multi_targets).
-## A lone selected row offers "Duplicate"/"Delete" (TopologyOps.shape_component's own-row-only unit --
+## A lone selected row offers "Duplicate"/"Delete" (TopologyQueries.shape_component's own-row-only unit --
 ## see ShapeRowsController.on_duplicate/ShapeRowsController.on_delete), the "Select ..." family,
 ## the shape's outline items (`LayersShapeMenu._add_outline_items`: "Add Outline" / "Remove Outline"), and either "Mark as
 ## Tint Target" (flat fill only) or "Remove Tint Target" (already marked) -- see FaceStore.

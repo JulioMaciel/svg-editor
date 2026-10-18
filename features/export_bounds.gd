@@ -111,7 +111,7 @@ static func _rounded_out(bounds: Rect2) -> Rect2i:
 ## baked atlas" that the bake code path already answers, keeping the
 ## export REGION consistent with what export actually draws (2026-08-17: per-shape hidden now also
 ## excluded from bake/export, not just the canvas -- see CLAUDE.md "Per-shape hide"). Walks
-## `doc.faces.ids_in_layer` directly rather than `TopologyOps.layer_shapes` -- that function
+## `doc.faces.ids_in_layer` directly rather than `TopologyQueries.layer_shapes` -- that function
 ## deliberately excludes a compound's parts (they are not their own top-level Layers-panel row), but a part is
 ## still real, visible export geometry and must still extend the bounds like any other face. A Line's chain edges bound no face at all, so without
 ## the second loop below they would never enter this set regardless of the Line's own visibility --
@@ -126,13 +126,13 @@ static func _visible_edge_ids(doc: AssetDocument) -> Dictionary[int, bool]:
 			var f := doc.faces.get_face(fid)
 			if f == null or f.hidden:
 				continue
-			for eid in TopologyOps.boundary_edge_ids(doc, fid):
+			for eid in TopologyQueries.boundary_edge_ids(doc, fid):
 				out[eid] = true
 		for lid in doc.lines.ids_in_layer(layer_id):
 			var l := doc.lines.get_line(lid)
 			if l == null or l.hidden:
 				continue
-			for eid in TopologyOps.line_edge_ids(doc, lid):
+			for eid in TopologyQueries.line_edge_ids(doc, lid):
 				out[eid] = true
 	return out
 

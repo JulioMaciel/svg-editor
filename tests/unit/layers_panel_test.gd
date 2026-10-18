@@ -1451,7 +1451,7 @@ func test_update_selection_bails_on_a_vertex_or_edge_selection() -> void:
 	panel.refresh(doc, id, [fid])  # expand the layer first
 	var f := doc.faces.get_face(fid)
 	assert_false(panel.update_selection([], [], [f.loop[0]], []))
-	assert_false(panel.update_selection([], TopologyOps.boundary_edge_ids(doc, fid), [], []))
+	assert_false(panel.update_selection([], TopologyQueries.boundary_edge_ids(doc, fid), [], []))
 
 
 func test_update_selection_clears_a_stale_layer_selection() -> void:
@@ -1998,7 +1998,7 @@ func test_ctrl_click_shape_row_toggles_multi_select_without_selecting() -> void:
 
 
 ## Alt-click on a shape row selects every sibling shape directly under that same layer (see
-## TopologyOps.layer_shapes) -- 2026-09-17, the layer-panel twin of a file manager's "select all in
+## TopologyQueries.layer_shapes) -- 2026-09-17, the layer-panel twin of a file manager's "select all in
 ## this folder" gesture.
 func test_alt_click_shape_row_selects_all_sibling_shapes() -> void:
 	var panel := LayersPanel.new()
@@ -3054,7 +3054,7 @@ func test_right_click_on_a_canvas_multi_selected_row_keeps_the_whole_selection()
 	var target := doc.layers.add("Target")
 	await _await_frames(1)
 	var fids: Array[int] = []
-	for f in TopologyOps.layer_shapes(doc, s["id"]):
+	for f in TopologyQueries.layer_shapes(doc, s["id"]):
 		fids.append(int(f["seed_id"]))
 	panel.refresh(doc, s["id"], fids)
 	assert_eq(panel._selected_shape_keys.size(), 0)  # highlighted only -- the dict never saw them
@@ -3565,7 +3565,7 @@ func test_shape_context_menu_open_path_enabled_and_emits_with_one_selected_bound
 	var doc := AssetDocument.new()
 	var id := doc.layers.order()[0]
 	var fid := TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, id, Color.RED)
-	var eid := TopologyOps.boundary_edge_ids(doc, fid)[0]
+	var eid := TopologyQueries.boundary_edge_ids(doc, fid)[0]
 	# One boundary edge selected (Edge mode) -- _shapes_have_selection already auto-expands the
 	# layer on this same refresh() call (see _add_layer_row), so no chevron click is needed here;
 	# clicking it anyway would TOGGLE an already-expanded layer back closed.

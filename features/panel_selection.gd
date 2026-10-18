@@ -11,7 +11,7 @@ extends RefCounted
 ## picked rows -- Vertex: vertices; Edge/Curve: edges; Face: faces + Lines; Shape (also the caller's
 ## pick when no Edit mode is live): everything; Layer: the whole layer each row lives on
 ## (`layer_component`, a layer row also its sub-layers), exactly a Layer-mode canvas click.
-## A shape row's own geometry is `TopologyOps.shape_component` (primary + parts) -- for the focus AND
+## A shape row's own geometry is `TopologyQueries.shape_component` (primary + parts) -- for the focus AND
 ## the selection, never the flood: a flood through a shared vertex dragged neighbours along
 ## (DEVLOG 2026-08-11 (5)/(6)) and, as the focus, left every shape that merely shares a corner with the
 ## picked one drawing its handles (2026-10-02, "Only the picked shape draws handles").
@@ -30,7 +30,7 @@ static func resolve(doc: AssetDocument, rows: Array, mode: int) -> Dictionary:
 		var d: Dictionary = row
 		if d.has("layer_id"):
 			var layer_id := int(d["layer_id"])
-			var tree := TopologyOps.layer_tree_component(doc, layer_id)
+			var tree := TopologyQueries.layer_tree_component(doc, layer_id)
 			_add_all(focus, tree["vertices"])
 			_add_all(verts, tree["vertices"])
 			_add_all(edges, tree["edges"])
@@ -49,7 +49,7 @@ static func resolve(doc: AssetDocument, rows: Array, mode: int) -> Dictionary:
 			for v in l.chain:
 				focus[int(v)] = true
 				verts[int(v)] = true
-			_add_all(edges, TopologyOps.line_edge_ids(doc, line_id))
+			_add_all(edges, TopologyQueries.line_edge_ids(doc, line_id))
 			lines[line_id] = true
 			layers[l.layer] = true
 			continue
@@ -57,7 +57,7 @@ static func resolve(doc: AssetDocument, rows: Array, mode: int) -> Dictionary:
 		var f := doc.faces.get_face(seed_id)
 		if f == null:
 			continue
-		var own := TopologyOps.shape_component(doc, seed_id)
+		var own := TopologyQueries.shape_component(doc, seed_id)
 		_add_all(focus, own["vertices"])
 		_add_all(verts, own["vertices"])
 		_add_all(edges, own["edges"])
@@ -82,7 +82,7 @@ static func resolve(doc: AssetDocument, rows: Array, mode: int) -> Dictionary:
 			var le: Dictionary[int, bool] = {}
 			var lf: Dictionary[int, bool] = {}
 			for lid in layers:
-				var comp := TopologyOps.layer_component(doc, lid)
+				var comp := TopologyQueries.layer_component(doc, lid)
 				_add_all(lv, comp["vertices"])
 				_add_all(le, comp["edges"])
 				_add_all(lf, comp["faces"])

@@ -349,7 +349,7 @@ func test_split_face_keeps_store_indexes_consistent() -> void:
 
 
 ## The whole point of Split: the two halves must come out as fully independent shapes -- no shared
-## vertex/edge means Shape-mode's click-select (TopologyOps.connected_component, which floods
+## vertex/edge means Shape-mode's click-select (TopologyQueries.connected_component, which floods
 ## through any shared vertex/edge) can never pull one half in while selecting the other.
 func test_split_face_halves_do_not_flood_into_each_other() -> void:
 	var doc := AssetDocument.new()
@@ -359,9 +359,9 @@ func test_split_face_halves_do_not_flood_into_each_other() -> void:
 	var a := int(loop[0])
 	var b := int(loop[2])
 	var nfid := VertexEdgeOps.split_face(doc, fid, a, b)
-	var comp_kept: Dictionary = TopologyOps.connected_component(doc, SelectionModel.Kind.FACE, fid)
+	var comp_kept: Dictionary = TopologyQueries.connected_component(doc, SelectionModel.Kind.FACE, fid)
 	assert_eq(comp_kept["faces"], [fid])
-	var comp_new: Dictionary = TopologyOps.connected_component(doc, SelectionModel.Kind.FACE, nfid)
+	var comp_new: Dictionary = TopologyQueries.connected_component(doc, SelectionModel.Kind.FACE, nfid)
 	assert_eq(comp_new["faces"], [nfid])
 
 
@@ -379,8 +379,8 @@ func test_split_face_new_half_boundary_edges_all_resolve() -> void:
 	var a := int(loop[0])
 	var b := int(loop[2])
 	var nfid := VertexEdgeOps.split_face(doc, fid, a, b)
-	assert_eq(TopologyOps.boundary_edge_ids(doc, nfid).size(), doc.faces.get_face(nfid).loop.size())
-	assert_eq(TopologyOps.boundary_edge_ids(doc, fid).size(), doc.faces.get_face(fid).loop.size())
+	assert_eq(TopologyQueries.boundary_edge_ids(doc, nfid).size(), doc.faces.get_face(nfid).loop.size())
+	assert_eq(TopologyQueries.boundary_edge_ids(doc, fid).size(), doc.faces.get_face(fid).loop.size())
 	# And no edge anywhere still runs between a vertex of one half and a vertex of the other.
 	var kept_verts: Dictionary[int, bool] = {}
 	for v in doc.faces.get_face(fid).loop:
@@ -426,7 +426,7 @@ func test_split_face_boundary_edge_shared_with_another_face_is_not_repointed() -
 	assert_true(doc.edges.has(shared_eid))
 	var se := doc.edges.get_edge(shared_eid)
 	assert_true((se.a == v2 and se.b == v3) or (se.a == v3 and se.b == v2))
-	assert_eq(TopologyOps.boundary_edge_ids(doc, neighbor).size(), 4)
+	assert_eq(TopologyQueries.boundary_edge_ids(doc, neighbor).size(), 4)
 	# The new half got its OWN separate edge to v3, using its own fresh copy of v2.
 	var v2copy := int(doc.faces.get_face(nfid).loop[0])
 	assert_ne(v2copy, v2)

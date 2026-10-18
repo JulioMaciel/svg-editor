@@ -23,7 +23,7 @@ func _target(doc: AssetDocument, fids: Array[int]) -> Dictionary:
 	var es: Dictionary[int, bool] = {}
 	var fs: Dictionary[int, bool] = {}
 	for fid in fids:
-		var comp := TopologyOps.connected_component(doc, SelectionModel.Kind.FACE, fid)
+		var comp := TopologyQueries.connected_component(doc, SelectionModel.Kind.FACE, fid)
 		for v in comp["vertices"]:
 			vs[int(v)] = true
 		for e in comp["edges"]:
@@ -68,7 +68,7 @@ func _assert_integrity(doc: AssetDocument) -> void:
 	for fid in doc.faces.ids():
 		for v in doc.faces.get_face(fid).loop:
 			assert_true(doc.vertices.has(int(v)), "face %d references dead vertex %d" % [fid, int(v)])
-		assert_eq(TopologyOps.boundary_edge_ids(doc, fid).size(), doc.faces.get_face(fid).loop.size(),
+		assert_eq(TopologyQueries.boundary_edge_ids(doc, fid).size(), doc.faces.get_face(fid).loop.size(),
 			"face %d has a side with no edge" % fid)
 	for lid in doc.lines.ids():
 		for v in doc.lines.get_line(lid).chain:
@@ -245,7 +245,7 @@ func test_cubic_side_mirrors_with_slots_and_extras() -> void:
 	ShapeMirror.mirror(doc, _target(doc, [fid]), L2R)
 	_assert_symmetric(doc, fid, 5.0, true)
 	var extras := 0
-	for eid in TopologyOps.boundary_edge_ids(doc, fid):
+	for eid in TopologyQueries.boundary_edge_ids(doc, fid):
 		extras += doc.edges.get_edge(eid).extra_cp1.size() + doc.edges.get_edge(eid).extra_cp2.size()
 	assert_eq(extras, 2)
 
@@ -261,7 +261,7 @@ func test_image_never_welds_onto_an_unrelated_shape() -> void:
 	var other_loop := doc.faces.get_face(other).loop.duplicate()
 	ShapeMirror.mirror(doc, _target(doc, [fid]), L2R)
 	assert_eq(doc.faces.get_face(other).loop, other_loop)
-	var comp := TopologyOps.connected_component(doc, SelectionModel.Kind.FACE, other)
+	var comp := TopologyQueries.connected_component(doc, SelectionModel.Kind.FACE, other)
 	assert_eq((comp["faces"] as Array).size(), 1)
 	assert_eq((comp["vertices"] as Array).size(), 3)
 	_assert_symmetric(doc, fid, 5.0, true)
@@ -532,7 +532,7 @@ func test_standalone_edge_is_cut_and_mirrored() -> void:
 	var ends: Array[Vector2] = []
 	for eid in doc.edges.ids():
 		var ed := doc.edges.get_edge(eid)
-		if not TopologyOps.boundary_edge_ids(doc, rect).has(eid):
+		if not TopologyQueries.boundary_edge_ids(doc, rect).has(eid):
 			ends.append(doc.vertices.get_pos(ed.a))
 			ends.append(doc.vertices.get_pos(ed.b))
 	assert_eq(ends.size(), 4)  # two edges: (2,5)-(5,5.5) and its image (5,5.5)-(8,5)
