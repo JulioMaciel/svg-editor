@@ -1678,7 +1678,7 @@ func _run_action(action: StringName) -> void:
 ## `EditCommandsController.paste`, which arbitrates the in-process clipboards.
 func _paste_svg() -> void:
 	var px_per_cell := _doc.px_per_cell if _doc != null else SettingsKeys.DEFAULT_PX_PER_CELL
-	var parsed := _parse_clipboard_svg(px_per_cell)
+	var parsed := SvgSource.from_clipboard(px_per_cell)
 	if parsed.is_empty():
 		return
 	var tree: SvgTree = parsed["tree"]
@@ -1737,7 +1737,7 @@ func _paste_svg_as_grid() -> void:
 	if DisplayServer.clipboard_get().strip_edges().is_empty() and DisplayServer.clipboard_has_image():
 		_trace.open_with_clipboard(px_per_cell)
 		return
-	var parsed := _parse_clipboard_svg(px_per_cell)
+	var parsed := SvgSource.from_clipboard(px_per_cell)
 	if parsed.is_empty():
 		return
 	_land_svg_as_grid(parsed["tree"], px_per_cell)
@@ -1796,59 +1796,28 @@ func _land_svg_as_grid(tree: SvgTree, px_per_cell: int, base: String = PASTED_BA
 	_adopt_document(_store.materialize(grid_key), grid_key)
 
 
-## SVG markup off the OS clipboard, parsed at `px_per_cell` -- {"tree": SvgTree, "warnings":
-## PackedStringArray}, or {} (already logged) when the clipboard is empty or draws nothing.
-func _parse_clipboard_svg(px_per_cell: int) -> Dictionary:
-	var text := DisplayServer.clipboard_get()
-	if text.strip_edges().is_empty():
-		DebugLog.line("[svg] paste: clipboard empty")
-		return {}
-	var result := SvgImport.parse(text, px_per_cell)
-	var tree: SvgTree = result["tree"]
-	var warnings: PackedStringArray = result["warnings"]
-	if tree.draw_list(true).is_empty():
-		DebugLog.line("[svg] paste: nothing drawable (%s)" % ", ".join(warnings))
-		return {}
-	return {"tree": tree, "warnings": warnings}
-
-
 ## The "Open SVG" file handler: reads an .svg from disk and mints it as a new asset named after the file (new artwork,
 ## never grafted into the open document).
 func _on_open_svg_path(path: String) -> void:
-	if not FileAccess.file_exists(path):
-		DebugLog.line("[svg] open FAILED (not found) %s" % path)
-		return
-	var text := FileAccess.get_file_as_string(path)
-	if text.strip_edges().is_empty():
-		DebugLog.line("[svg] open FAILED (empty/unreadable) %s" % path)
-		return
 	var px_per_cell := Settings.get_int(SettingsKeys.SECTION_GRID, SettingsKeys.GRID_PX_PER_CELL, SettingsKeys.DEFAULT_PX_PER_CELL)
-	var result := SvgImport.parse(text, px_per_cell)
-	var tree: SvgTree = result["tree"]
-	var warnings: PackedStringArray = result["warnings"]
-	if tree.draw_list(true).is_empty():
-		DebugLog.line("[svg] open: nothing drawable in %s (%s)" % [path, ", ".join(warnings)])
+	var parsed := SvgSource.from_file(path, px_per_cell)
+	if parsed.is_empty():
 		return
+	var tree: SvgTree = parsed["tree"]
+	var warnings: PackedStringArray = parsed["warnings"]
 
 	_save()  # flush first -- the outgoing doc may be an unwritten untitled that _mint_key must see
 	var doc := AssetDocument.new()
 	doc.make_svg()
 	doc.px_per_cell = px_per_cell
 	doc.svg = tree
-	var key := _mint_key(doc, _svg_key_base(path))
+	var key := _mint_key(doc, SvgSource.key_base(path))
 	_adopt_new_asset(doc, key)
 	Settings.set_string(SettingsKeys.SECTION_EDITOR, SettingsKeys.EDITOR_LAST_DOCUMENT, key)
 	Settings.set_string(SettingsKeys.SECTION_EDITOR, SettingsKeys.EDITOR_LAST_SVG_DIR, path.get_base_dir())
 	_window_state.ensure_fits_ui()
 	DebugLog.line("[svg] opened %s -> %s (%d node(s))%s" % [
 		path, key, tree.size(), "" if warnings.is_empty() else " -- " + ", ".join(warnings)])
-
-
-## The name base for `_on_open_svg_path`: the sanitized filename without extension ("untitled" if nothing is left);
-## `_mint_key` numbers collisions.
-func _svg_key_base(path: String) -> String:
-	var base := path.get_file().get_basename().validate_filename()
-	return base if not base.is_empty() else "untitled"
 
 
 ## Creates an empty SVG-kind asset -- the "author one from scratch" path, alongside _paste_svg's

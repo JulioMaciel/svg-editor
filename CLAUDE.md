@@ -133,7 +133,7 @@ build_exe.ps1                     # release -> build\svg-editor.exe (PCK embedde
   `features/{z_order_ops,curve_edge_ops,outline_targets,hull_ops,vertex_edge_ops,shape_naming,layer_edit_ops,scale_ops}.gd`
   (`ZOrderOps`, `CurveEdgeOps`, `OutlineTargets`, `HullOps`, `VertexEdgeOps`, `ShapeNaming`, `LayerEditOps`, `ScaleOps`).
   `CanvasView` delegates to `ui/canvas/` (`CanvasCamera` `_cam`, `CanvasPreviews` `previews`, `CanvasGhosts` `ghosts`,
-  `CanvasPolyCache` `_polys`); `LayersPanel` to `ui/layers/` (`LayerRow`/`LayerShapeRow`/`LayerLineRow`/`LayersBoxOverlay`, and the
+  `CanvasPolyCache` `_polys`); `SvgSource` reads SVG markup off the clipboard / a file; `LayersPanel` to `ui/layers/` (`LayerRow`/`LayerShapeRow`/`LayerLineRow`/`LayersBoxOverlay`, and the
   friend menus `LayersShapeMenu`/`LayersLayerMenu`/`LayersLineMenu`, built `new(panel)`, emitting the panel's signals); the shell to
   `SettingsController` + the pure `UiStateFilter`.
 - **Edit-mode buttons** (Vertex/Edge/Face/Shape/Curve/Layer/**Outline**, key 0) are `ui/mode_bar.gd` (`ModeBar`), a flat strip docked
