@@ -650,7 +650,7 @@ func _on_pick_cancelled() -> void:
 func _on_face_picked(fid: int) -> void:
 	if not is_open():
 		return
-	var shape := TopologyOps.compound_primary(_doc, fid)
+	var shape := CompoundOps.compound_primary(_doc, fid)
 	var tab := bench.current_tab()
 	if _picking:
 		session.targets[tab] = shape
@@ -680,7 +680,7 @@ func _on_face_picked(fid: int) -> void:
 
 ## The Before hover moved: remember the hovered shape and refresh the Ctrl cursor.
 func _on_before_hover(kind: int, id: int) -> void:
-	_hover_shape = TopologyOps.compound_primary(_doc, id) if kind == SelectionModel.Kind.FACE and _doc.faces.has(id) else -1
+	_hover_shape = CompoundOps.compound_primary(_doc, id) if kind == SelectionModel.Kind.FACE and _doc.faces.has(id) else -1
 	_update_cursor()
 
 

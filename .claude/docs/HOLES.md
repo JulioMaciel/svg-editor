@@ -27,7 +27,7 @@ move, duplicate and copy/paste reach them through the one face.
   vertex index (`using_vertex`/`touches_vertex` see hole vertices). Never write `f.loop` / `f.holes` directly.
   `FaceStore.place_above(id, target)` is `place_behind`'s mirror.
 
-## Refusals — `TopologyOps.holed_refusal(doc, fid)`
+## Refusals — `CompoundOps.holed_refusal(doc, fid)`
 
 One shared predicate ("has holes -- release them first") for every op that cannot keep a face's holes:
 Open Path (`open_face_candidate`), Shape Component masters (`can_become_shape_component`) and CompoundMerge (`_mergeable_face`). Simplify,
@@ -123,7 +123,7 @@ step and reaches the status line (`Make Hole: 'Name' …`).
   (the SVG kind excepted: under NONZERO the winding is the role).
 - Written only through `FaceStore.set_loop` / `set_holes` / `set_ring`; read through `rings()` whenever the answer
   depends on every boundary. Outer-only readers (bbox, origin, box select) stay on `loop`.
-- Any op that cannot keep holes refuses through `TopologyOps.holed_refusal` -- never silently drops them.
+- Any op that cannot keep holes refuses through `CompoundOps.holed_refusal` -- never silently drops them.
 - No data migration: existing `part_of` compounds stay valid; producers switch to holes phase by phase.
 - Make Hole finds its encloser (the shape beneath that fully encloses the pick); it is never picked, and a pick with no
   legal encloser is refused with the reason. Make and Release are exact inverses on both kinds.

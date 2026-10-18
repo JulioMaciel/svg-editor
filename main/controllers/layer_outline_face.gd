@@ -679,7 +679,7 @@ func selection_count() -> int:
 	var primaries: Dictionary[int, bool] = {}
 	for fid in _ctx.selection.of_kind(SelectionModel.Kind.FACE):
 		if _ctx.doc.faces.has(fid):
-			primaries[TopologyOps.compound_primary(_ctx.doc, fid)] = true
+			primaries[CompoundOps.compound_primary(_ctx.doc, fid)] = true
 	return primaries.size() + _ctx.selection.of_kind(SelectionModel.Kind.LINE).size()
 
 

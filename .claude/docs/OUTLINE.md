@@ -26,7 +26,7 @@ the single word **Outline**:
 | **Outline** (shape outline) | a live painted band along a face's / Line's own boundary — a face PROPERTY | `FaceData.outline_*`, `FaceOutline`, `CompoundOutline`, `OutlineEditSession`, `ShapeOutlinePanel`, `SHAPE_OUTLINES.md` |
 | **Layer Outline** | the generated silhouette rim of a layer, one shape per separate piece | `LayerOutline`, `OutlineRecipe`, `LayerData.outline`, `LayerOutlinePanel`, `FaceData.layer_outline*`, `LAYER_OUTLINES.md` |
 | **Selection outline** | the same generator on the current selection, minted once as ordinary shapes | `OutlineSilhouette`, Wrap = Selection |
-| **piece / part** | a closed loop of a compound shape (what older text called an "outline" of a compound) | `FaceData.part_of`, `TopologyOps.delete_parts` |
+| **piece / part** | a closed loop of a compound shape (what older text called an "outline" of a compound) | `FaceData.part_of`, `CompoundOps.delete_parts` |
 | **Inner Edge** | the gradient kind that ramps toward a shape's boundary — a fill ramp, not an outline | `FaceGradient.Kind.INNER_EDGE`, `InnerEdgeGradientBaker` |
 
 The **SVG kind keeps SVG's own vocabulary** — `SvgNode.stroke*`, `SvgFlatten._append_stroke`, `SvgToGrid._emit_stroke`, the

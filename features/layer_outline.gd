@@ -98,7 +98,7 @@ static func has_outline(doc: AssetDocument, layer_id: int) -> bool:
 static func outline_faces(doc: AssetDocument, layer_id: int, ring: int = -1) -> Array[int]:
 	var out: Array[int] = []
 	for primary in primaries_of(doc, layer_id, ring):
-		out.append_array(TopologyOps.compound_faces(doc, primary))
+		out.append_array(CompoundOps.compound_faces(doc, primary))
 	return out
 
 

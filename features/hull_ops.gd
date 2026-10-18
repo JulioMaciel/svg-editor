@@ -9,7 +9,7 @@ extends RefCounted
 ## same refusal set `VertexEdgeOps.split_candidate_face` uses (a Component instance is rewritten from its master
 ## every tick, so hulling any of them into a
 ## brand-new face would immediately desync). A compound member is fine: `hull_faces` deletes per
-## outline (`TopologyOps.delete_parts`), so its unselected siblings stay. Returns an EMPTY array (never a
+## outline (`CompoundOps.delete_parts`), so its unselected siblings stay. Returns an EMPTY array (never a
 ## 1-element one) when fewer than 2 candidates survive -- Hull needs at least 2 outlines to mean
 ## anything. Shared by `hull_refusal` (the panel's report) and `hull_faces` itself, so Apply can never
 ## run on a set the panel refused.
@@ -120,7 +120,7 @@ static func hull_refusal(doc: AssetDocument, target: int, others: Array[int]) ->
 ## own boundary edge (both endpoints survive as adjacent hull corners) copies that edge's curve across via
 ## `TopologyOps.copy_edge_curve` -- but ONLY when it bows OUTWARD (`_hull_edge_bows_outward`), so two circles hull into a
 ## true round-ended capsule while an inward bow between two hull corners is deliberately clipped to a
-## straight chord. Every candidate is then removed via `TopologyOps.delete_parts` (`TopologyDelete.delete_shape` per outline: its own
+## straight chord. Every candidate is then removed via `CompoundOps.delete_parts` (`TopologyDelete.delete_shape` per outline: its own
 ## now-orphaned edges/vertices ride along for free, and a compound member takes only itself --
 ## its unselected siblings stay one compound) -- run AFTER the new face and edges are minted, so nothing
 ## here ever reads a half-deleted candidate.
@@ -183,5 +183,5 @@ static func hull_faces(doc: AssetDocument, target: int, others: Array[int], dele
 	doc.faces.place_behind(nfid, slot_fid)
 	# Per outline: a compound member leaves its unselected siblings standing as their own compound.
 	if delete_originals:
-		TopologyOps.delete_parts(doc, candidates)
+		CompoundOps.delete_parts(doc, candidates)
 	return nfid

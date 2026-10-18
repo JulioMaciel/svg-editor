@@ -59,7 +59,7 @@ static func plan(doc: AssetDocument, targets: Dictionary) -> Dictionary:
 		elif (l.parent_id == -1 or not doc.layers.has(l.parent_id) or path.has(l.parent_id)) and l.visible:
 			layers_hide.append(lid)  # a sub-layer of a hidden layer rides on it
 
-	var parts := TopologyOps.parts_by_primary(doc)
+	var parts := CompoundOps.parts_by_primary(doc)
 	var kept: Dictionary = {}
 	for seed_id in keep_shapes:
 		kept[seed_id] = true
@@ -123,7 +123,7 @@ static func _mark_path(doc: AssetDocument, lid: int, path: Dictionary) -> void:
 
 
 ## Whether any face of the shape unit rooted at `seed_id` -- the primary and each part -- is hidden
-## (`hidden`) or shown (not `hidden`). `parts` is the batched `TopologyOps.parts_by_primary` map.
+## (`hidden`) or shown (not `hidden`). `parts` is the batched `CompoundOps.parts_by_primary` map.
 static func _any_member(doc: AssetDocument, seed_id: int, parts: Dictionary, hidden: bool) -> bool:
 	var members: Array[int] = [seed_id]
 	for pid in parts.get(seed_id, []):
@@ -148,7 +148,7 @@ static func _live_shapes(doc: AssetDocument, ids: Array) -> Array[int]:
 	for id in ids:
 		if not doc.faces.has(int(id)):
 			continue
-		var seed_id := TopologyOps.compound_primary(doc, int(id))
+		var seed_id := CompoundOps.compound_primary(doc, int(id))
 		if not out.has(seed_id):
 			out.append(seed_id)
 	return out

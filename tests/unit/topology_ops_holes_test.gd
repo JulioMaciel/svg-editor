@@ -153,9 +153,9 @@ func test_ops_that_cannot_keep_holes_refuse_them() -> void:
 	var doc := _doc()
 	var d := Fx.donut(doc, _layer(doc), Vector2i(0, 0), 10, 3)
 	var fid := int(d["face"])
-	assert_ne(TopologyOps.holed_refusal(doc, fid), "")
+	assert_ne(CompoundOps.holed_refusal(doc, fid), "")
 	var plain := Fx.square(doc, _layer(doc), Vector2i(20, 0), 4)
-	assert_eq(TopologyOps.holed_refusal(doc, plain), "")
+	assert_eq(CompoundOps.holed_refusal(doc, plain), "")
 	var outer: PackedInt32Array = d["outer"]
 	assert_eq(VertexEdgeOps.split_candidate_face(doc, outer[0], outer[2]), -1)
 	var eid := doc.edges.find_between(outer[0], outer[1])
@@ -170,7 +170,7 @@ func test_simplify_and_mirror_take_a_holed_face() -> void:
 	assert_eq(ShapeSimplify.refusal(doc, [fid] as Array[int]), "")  # Simplify reduces every ring (SIMPLIFY.md)
 	var target := TopologyOps.shape_component(doc, fid)
 	assert_eq(ShapeMirror.refusal(doc, target, TopologyOps.MirrorShapeDir.LEFT_TO_RIGHT), "")  # Mirror images every ring (MIRROR.md)
-	assert_ne(TopologyOps.holed_refusal(doc, fid), "")
+	assert_ne(CompoundOps.holed_refusal(doc, fid), "")
 
 
 func test_a_holed_face_is_never_a_compound_merge_candidate() -> void:

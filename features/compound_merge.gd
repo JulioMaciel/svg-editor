@@ -35,7 +35,7 @@ static func merge(doc: AssetDocument, primary: int, fresh: Dictionary[int, bool]
 	var is_fresh := fresh.duplicate()
 	var order := _paint_order(doc)
 	while true:
-		var members := TopologyOps.compound_faces(doc, primary)
+		var members := CompoundOps.compound_faces(doc, primary)
 		if members.size() < 2:
 			break
 		var merged := false

@@ -801,7 +801,7 @@ func _reconcile_dicts_from_selection(faces: Array[int], lines: Array[int]) -> vo
 		var f := _doc.faces.get_face(fid)
 		if f != null:
 			# A compound part has no row of its own -- it keys its primary's (.claude/docs/COMPOUND_SHAPES.md).
-			var row_fid := TopologyOps.compound_primary(_doc, fid)
+			var row_fid := CompoundOps.compound_primary(_doc, fid)
 			_selected_shape_keys[_shape_key(f.layer, row_fid)] = {"layer_id": f.layer, "seed_id": row_fid}
 	_selected_line_keys.clear()
 	for lid in lines:
@@ -825,7 +825,7 @@ var _refresh_parts: Dictionary = {}
 func _refresh_layer_shapes(layer_id: int) -> Array:
 	if not _refresh_shapes_memo.has(layer_id):
 		if _refresh_parts.is_empty():
-			_refresh_parts = {"map": TopologyOps.parts_by_primary(_doc)}
+			_refresh_parts = {"map": CompoundOps.parts_by_primary(_doc)}
 		# A generated Layer Outline shape has no row or tile: its layer's badge and the Outline page own it (it is picked on
 		# the canvas, never listed here).
 		var shapes: Array[Dictionary] = []
@@ -2207,7 +2207,7 @@ func _highlighted_shape_keys() -> Dictionary:
 		var layer_id := int(d["layer_id"])
 		var seed_id := int(d["seed_id"])
 		if _doc != null:
-			seed_id = TopologyOps.compound_primary(_doc, seed_id)
+			seed_id = CompoundOps.compound_primary(_doc, seed_id)
 		lit[_shape_key(layer_id, seed_id)] = {"layer_id": layer_id, "seed_id": seed_id}
 	for child in _items():
 		var row := child as ShapeItem

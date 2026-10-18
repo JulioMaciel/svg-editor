@@ -189,8 +189,8 @@ build_exe.ps1                     # release -> build\svg-editor.exe (PCK embedde
 - **Stray geometry**: `OrphanScan.scan` is the one definition (by endpoint PAIR, not edge id). Scanned on
   open + every model change, red in Vertex/Edge mode (no prompt; `clear` is the SvgToGrid safety net). `TOPOLOGY_OPS.md`
 - **Compound shape** = primary + `FaceData.part_of` parts (never chained). `connected_component` jumps
-  `part_of`. A new shape-unit cascade must handle `part_of`. Replacing parts → `TopologyOps.delete_parts`,
-  never bare `delete_shape`. `COMPOUND_SHAPES.md`
+  `part_of`. A new shape-unit cascade must handle `part_of`. Replacing parts → `CompoundOps.delete_parts`,
+  never bare `TopologyDelete.delete_shape`. `COMPOUND_SHAPES.md`
 - **Holes are rings on the face** (user decision, 2026-10-10): `FaceData.holes` beside `loop`, written only via
   `set_loop`/`set_holes`/`set_ring`; walk `rings()` when an answer depends on every boundary; ops that cannot keep
   holes refuse via `holed_refusal`; role from slot, never winding; never add a face that cuts another. Compounds stay

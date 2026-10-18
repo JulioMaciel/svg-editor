@@ -697,7 +697,7 @@ func test_duplicate_layer_remaps_part_of_onto_the_copy() -> void:
 	var doc: AssetDocument = s["doc"]
 	var copy := LayerEditOps.duplicate_layer(doc, s["base"])
 	var copies := doc.faces.ids_in_layer(copy)
-	var parts := TopologyOps.parts_by_primary(doc)
+	var parts := CompoundOps.parts_by_primary(doc)
 	var copy_primary := -1
 	for fid in copies:
 		if parts.has(fid):

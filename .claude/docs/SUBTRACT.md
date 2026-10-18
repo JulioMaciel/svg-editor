@@ -644,7 +644,7 @@ is still drawn.
   face underneath. It can change the selection, and therefore the plan, on the next deferred tick;
   harmless, since nothing is committed until Apply.
 - **A compound member is cut one outline at a time** (2026-09-25; it used to be refused outright):
-  its pieces join its own compound, and `TopologyOps.delete_parts` keeps the compound standing when
+  its pieces join its own compound, and `CompoundOps.delete_parts` keeps the compound standing when
   its primary is replaced (`COMPOUND_SHAPES.md` "Subtract and Hull work per outline"). A seam it shares
   with a sibling -- or any other face sharing a side by position (a Split's twin) -- is split at the
   same junctions (`BoundaryStitch` twin sides, `_add_seam_twins`), so the bake keeps the seam shared.
@@ -681,7 +681,7 @@ fill/gradient(cloned)/outline/pattern/tint_target/hidden/layer/z-slot but NOT na
 `use_parent_name`, and the original is deleted via `delete_parts` LAST. **A compound takes part as ONE shape**: as the cutter, EVERY outline of the picked face's
 compound cuts, selected or not (`candidates`' `cutters`); as a target, each outline is cut alone and every
 piece joins that compound -- then any compound the cut left in islands is split, one shape per island
-(`TopologyOps.split_disconnected_compound`: a shape is one connected piece), and two pieces whose union
+(`CompoundOps.split_disconnected_compound`: a shape is one connected piece), and two pieces whose union
 the cut left hole-free are merged back into one (`CompoundMerge`, `.claude/docs/COMPOUND_SHAPES.md`
 "Re-merging after a cut"). A seam two faces share by position (a compound's pieces, a Split's halves)
 must split at the SAME junctions on both sides or the bake loses the shared segment: the Stitcher

@@ -278,7 +278,7 @@ func test_a_cutter_deleted_from_under_the_panel_is_dropped() -> void:
 	var setup := _two_subtract_doc(shell)
 	_open_plain_subtract(shell)
 	shell._ctx.begin_change()
-	TopologyOps.delete_parts(shell._doc, [setup["cutter_fid"]] as Array[int])
+	CompoundOps.delete_parts(shell._doc, [setup["cutter_fid"]] as Array[int])
 	shell._ctx.end_change()
 	assert_eq(shell._target_pick.target(), -1)
 	assert_true(shell._subtract.panel.visible)

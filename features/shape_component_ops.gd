@@ -33,7 +33,7 @@ static func can_become_shape_component(doc: AssetDocument, seed_id: int) -> bool
 		return false
 	# A compound shape (.claude/docs/COMPOUND_SHAPES.md): an instance syncs ONE face's loop, so it
 	# would silently drop every other outline.
-	if TopologyOps.is_compound_member(doc, seed_id):
+	if CompoundOps.is_compound_member(doc, seed_id):
 		return false
 	return not ComponentOps.is_instance(doc, f.layer)
 

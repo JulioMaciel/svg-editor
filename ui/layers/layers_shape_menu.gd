@@ -216,7 +216,7 @@ func multi_targets(menu_id: int) -> Array[int]:
 	for k in _panel._selected_shape_keys:
 		all[int((_panel._selected_shape_keys[k] as Dictionary)["seed_id"])] = true
 	var out: Array[int] = []
-	var parts: Dictionary = TopologyOps.parts_by_primary(_panel._doc) if menu_id == Id.MAKE_HOLE else {}
+	var parts: Dictionary = CompoundOps.parts_by_primary(_panel._doc) if menu_id == Id.MAKE_HOLE else {}
 	for seed_id in all:
 		var f := _panel._doc.faces.get_face(seed_id)
 		if f == null:

@@ -90,5 +90,5 @@ static func set_shape_hidden(doc: AssetDocument, seed_id: int, hidden: bool) -> 
 	# same function (a part has part_of set, so this never recurses further).
 	var f := doc.faces.get_face(seed_id)
 	if f != null and f.part_of == -1:
-		for pid in TopologyOps.find_parts(doc, seed_id):
+		for pid in CompoundOps.find_parts(doc, seed_id):
 			set_shape_hidden(doc, pid, hidden)

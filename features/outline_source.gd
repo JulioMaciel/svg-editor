@@ -44,7 +44,7 @@ static func of_faces(doc: AssetDocument, p_face_ids: Array[int], p_line_ids: Arr
 	for fid in p_face_ids:
 		var members: Array[int] = [fid]
 		if whole_shapes and doc.faces.has(fid):
-			members.assign(TopologyOps.shape_component(doc, TopologyOps.compound_primary(doc, fid))["faces"])
+			members.assign(TopologyOps.shape_component(doc, CompoundOps.compound_primary(doc, fid))["faces"])
 		for member in members:
 			if seen.has(member) or not OutlineContent.is_art_face(doc, doc.faces.get_face(member)):
 				continue
@@ -122,7 +122,7 @@ func scope(doc: AssetDocument, recipe: OutlineRecipe) -> Dictionary:
 	var names: Array[String] = []
 	var primaries: Dictionary[int, bool] = {}
 	for fid in face_ids:
-		primaries[TopologyOps.compound_primary(doc, fid)] = true
+		primaries[CompoundOps.compound_primary(doc, fid)] = true
 		var l := doc.layers.get_layer(doc.faces.get_face(fid).layer)
 		var name := l.name if l != null else str(doc.faces.get_face(fid).layer)
 		if not names.has(name):

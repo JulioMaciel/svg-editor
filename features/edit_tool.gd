@@ -1170,7 +1170,7 @@ func _gather_align_candidates() -> void:
 	if unit() == Mode.LAYER:
 		_gather_align_candidates_layer(moving)  # different scope AND different match unit -- see below
 		return
-	var parts := TopologyOps.parts_by_primary(ctx.doc)
+	var parts := CompoundOps.parts_by_primary(ctx.doc)
 	for vid in _move_vertices:
 		if _align_own_shape.has(vid):
 			continue
@@ -1334,7 +1334,7 @@ func _box_faces(end: Vector2) -> void:
 ## Shape mode: every vertex inside the box seeds its connected component; the union of those
 ## components (vertices + edges + faces) is selected, so whole shapes come along.
 func _box_shapes(end: Vector2) -> void:
-	var parts := TopologyOps.parts_by_primary(ctx.doc)
+	var parts := CompoundOps.parts_by_primary(ctx.doc)
 	var seen: Dictionary[int, bool] = {}
 	var hit_v: Dictionary[int, bool] = {}
 	var hit_e: Dictionary[int, bool] = {}

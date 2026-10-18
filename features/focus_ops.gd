@@ -116,7 +116,7 @@ static func apply(doc: AssetDocument, p: Dictionary) -> Dictionary:
 		Tab.HULL, Tab.GROW, Tab.BRIDGE:
 			var keep := TargetOps.apply(doc, p["raw"])
 			if keep != -1:
-				select = [TopologyOps.compound_primary(doc, keep)] as Array[int]
+				select = [CompoundOps.compound_primary(doc, keep)] as Array[int]
 		Tab.SUBTRACT:
 			var r: Dictionary = ShapeSubtract.apply(doc, p["raw"])
 			select = _shapes_of(doc, r["faces"])
@@ -153,7 +153,7 @@ static func faces_of(doc: AssetDocument, ids: Array[int]) -> Array[int]:
 
 ## Every member face of the shapes `ops` except the picked shape's own (TargetOps wants faces, never the target among them).
 static func _others_of(doc: AssetDocument, ops: Array[int], target: int) -> Array[int]:
-	var own: Array[int] = TopologyOps.compound_faces(doc, target) if doc.faces.has(target) else ([] as Array[int])
+	var own: Array[int] = CompoundOps.compound_faces(doc, target) if doc.faces.has(target) else ([] as Array[int])
 	var out: Array[int] = []
 	for fid in faces_of(doc, ops):
 		if not own.has(fid):
@@ -177,7 +177,7 @@ static func _shapes_of(doc: AssetDocument, fids: Array) -> Array[int]:
 	for fid in fids:
 		if not doc.faces.has(int(fid)):
 			continue
-		var p := TopologyOps.compound_primary(doc, int(fid))
+		var p := CompoundOps.compound_primary(doc, int(fid))
 		if not out.has(p):
 			out.append(p)
 	return out
@@ -292,7 +292,7 @@ static func _plan_subtract(doc: AssetDocument, ops: Array[int], req: Dictionary,
 		raw = ShapeSubtract.plan_z(doc, faces_of(doc, ops), float(req["min_area"]))
 	else:
 		var cutter := int(req["target"])
-		var cut_members: Array[int] = TopologyOps.compound_faces(doc, cutter) if doc.faces.has(cutter) else ([] as Array[int])
+		var cut_members: Array[int] = CompoundOps.compound_faces(doc, cutter) if doc.faces.has(cutter) else ([] as Array[int])
 		var fids: Array[int] = []
 		for fid in faces_of(doc, ops):
 			if not cut_members.has(fid):

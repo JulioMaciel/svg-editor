@@ -559,7 +559,7 @@ on the library (2026-09-29, full refresh with every layer expanded; the first gr
 227 ms block), grid validating 27.7, grid click 17.1; 139 faces -- 8.4 / 7.6 / 11.4 / 7.3 ms.
 
 **Canvas hover -> item.** `CanvasView.hover_changed(kind, id)` fires from `set_hover` on a real change;
-editor_shell maps a face to its unit (`TopologyOps.compound_primary`) or a Line to itself, anything
+editor_shell maps a face to its unit (`CompoundOps.compound_primary`) or a Line to itself, anything
 else to nothing, and calls `LayersPanel.set_canvas_hover`, which lights that one row or tile
 (`PanelRow.set_external_hover` -- the hover look, draw-only, no hover signals) and unlights the
 previous. No refresh and no scroll (it would jump the dock while the user mouses over the canvas); a

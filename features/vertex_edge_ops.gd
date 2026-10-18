@@ -478,7 +478,7 @@ static func split_face(doc: AssetDocument, face_id: int, a: int, b: int) -> int:
 	var hidden := f.hidden
 	# Splitting one outline of a compound (.claude/docs/COMPOUND_SHAPES.md) leaves both halves in it:
 	# the new half joins the same primary (the original id stays the primary when it was one).
-	var part_of := f.part_of if f.part_of != -1 else (face_id if not TopologyOps.find_parts(doc, face_id).is_empty() else -1)
+	var part_of := f.part_of if f.part_of != -1 else (face_id if not CompoundOps.find_parts(doc, face_id).is_empty() else -1)
 	var outline_width := f.outline_width
 	var outline_color := f.outline_color
 	var outline_align := f.outline_align

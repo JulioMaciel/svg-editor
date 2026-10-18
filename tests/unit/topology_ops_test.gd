@@ -1256,11 +1256,11 @@ func test_layer_shapes_has_one_row_per_compound() -> void:
 func test_compound_lookups() -> void:
 	var s := _compound()
 	var doc: AssetDocument = s["doc"]
-	assert_eq(TopologyOps.find_parts(doc, s["primary"]), [s["part"]])
-	assert_eq(TopologyOps.compound_primary(doc, s["part"]), s["primary"])
-	assert_eq(TopologyOps.compound_faces(doc, s["part"]), [s["primary"], s["part"]])
-	assert_true(TopologyOps.is_compound_member(doc, s["primary"]))
-	assert_false(TopologyOps.is_compound_member(doc, s["other"]))
+	assert_eq(CompoundOps.find_parts(doc, s["primary"]), [s["part"]])
+	assert_eq(CompoundOps.compound_primary(doc, s["part"]), s["primary"])
+	assert_eq(CompoundOps.compound_faces(doc, s["part"]), [s["primary"], s["part"]])
+	assert_true(CompoundOps.is_compound_member(doc, s["primary"]))
+	assert_false(CompoundOps.is_compound_member(doc, s["other"]))
 	assert_eq(TopologyOps.document_counts(doc)["shapes"], 2)
 
 
@@ -1301,7 +1301,7 @@ func test_delete_parts_hands_the_compound_to_the_largest_survivor() -> void:
 	var p := doc.faces.get_face(s["primary"])
 	p.name = "Belt"
 	p.side = "left"
-	TopologyOps.delete_parts(doc, [s["primary"]] as Array[int])
+	CompoundOps.delete_parts(doc, [s["primary"]] as Array[int])
 	assert_null(doc.faces.get_face(s["primary"]))
 	assert_eq(doc.faces.get_face(big).part_of, -1)
 	assert_eq(doc.faces.get_face(s["part"]).part_of, big)
@@ -1314,7 +1314,7 @@ func test_delete_parts_hands_the_compound_to_the_largest_survivor() -> void:
 func test_delete_parts_of_every_member_deletes_the_compound() -> void:
 	var s := _compound()
 	var doc: AssetDocument = s["doc"]
-	TopologyOps.delete_parts(doc, [s["part"], s["primary"]] as Array[int])
+	CompoundOps.delete_parts(doc, [s["part"], s["primary"]] as Array[int])
 	assert_null(doc.faces.get_face(s["primary"]))
 	assert_null(doc.faces.get_face(s["part"]))
 	assert_not_null(doc.faces.get_face(s["other"]))
@@ -1337,7 +1337,7 @@ func test_split_disconnected_compound_keeps_touching_pieces_together() -> void:
 	var a := _own_rect(doc, layer, 0, 0, 4, 4)
 	var b := _own_rect(doc, layer, 4, 0, 8, 4)
 	doc.faces.get_face(b).part_of = a
-	assert_eq(TopologyOps.split_disconnected_compound(doc, a), [a] as Array[int])
+	assert_eq(CompoundOps.split_disconnected_compound(doc, a), [a] as Array[int])
 	assert_eq(doc.faces.get_face(b).part_of, a)
 
 
@@ -1354,7 +1354,7 @@ func test_split_disconnected_compound_makes_one_shape_per_island() -> void:
 		doc.faces.get_face(fid).part_of = a
 	doc.faces.get_face(a).name = "belt"
 	doc.faces.get_face(a).layer_outline = true
-	var got := TopologyOps.split_disconnected_compound(doc, a)
+	var got := CompoundOps.split_disconnected_compound(doc, a)
 	assert_eq(got, [a, b2] as Array[int])
 	assert_eq(doc.faces.get_face(a2).part_of, a)
 	assert_eq(doc.faces.get_face(b2).part_of, -1)
@@ -1371,7 +1371,7 @@ func test_promoting_a_compound_primary_moves_the_exclusion_with_it() -> void:
 	var b := _own_rect(doc, layer, 4, 0, 8, 4)
 	doc.faces.get_face(b).part_of = a
 	doc.faces.set_layer_outline_excluded(a, true)
-	TopologyOps.promote_compound_primary(doc, a, b)
+	CompoundOps.promote_compound_primary(doc, a, b)
 	assert_true(doc.faces.get_face(b).layer_outline_excluded)
 	assert_false(doc.faces.get_face(a).layer_outline_excluded)
 
@@ -1384,7 +1384,7 @@ func test_promoting_a_compound_primary_moves_the_ring_with_the_flag() -> void:
 	doc.faces.get_face(b).part_of = a
 	doc.faces.get_face(a).layer_outline = true
 	doc.faces.get_face(a).layer_outline_ring = 2
-	TopologyOps.promote_compound_primary(doc, a, b)
+	CompoundOps.promote_compound_primary(doc, a, b)
 	assert_eq(doc.faces.get_face(b).layer_outline_ring, 2)
 	assert_true(doc.faces.get_face(b).layer_outline)
 	assert_eq(doc.faces.get_face(a).layer_outline_ring, 0)
@@ -1400,7 +1400,7 @@ func test_a_compound_split_into_islands_carries_the_ring_to_each_new_shape() -> 
 	doc.faces.get_face(a).layer_outline = true
 	doc.faces.get_face(a).layer_outline_ring = 1
 	doc.faces.set_layer_outline_excluded(a, true)
-	assert_eq(TopologyOps.split_disconnected_compound(doc, a), [a, b] as Array[int])
+	assert_eq(CompoundOps.split_disconnected_compound(doc, a), [a, b] as Array[int])
 	assert_eq(doc.faces.get_face(b).layer_outline_ring, 1)
 	assert_true(doc.faces.get_face(b).layer_outline_excluded)
 
@@ -1426,4 +1426,4 @@ func test_connected_component_floods_a_compound_and_sorts_its_ids() -> void:
 	assert_eq(edges, sorted)
 	assert_eq(edges.size(), 8)
 	assert_eq(comp, TopologyOps.connected_component_using(doc, SelectionModel.Kind.FACE, part,
-		TopologyOps.parts_by_primary(doc)))
+		CompoundOps.parts_by_primary(doc)))

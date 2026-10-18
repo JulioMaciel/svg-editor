@@ -291,7 +291,7 @@ func _cmd_to_grid(args: PackedStringArray) -> int:
 ## cold whole-document Simplify plan at its default strength.
 func _print_grid_metrics(doc: AssetDocument) -> void:
 	var frame := ExportBounds.compute(doc)
-	var parts := TopologyOps.parts_by_primary(doc)
+	var parts := CompoundOps.parts_by_primary(doc)
 	var part_count := 0
 	for primary: int in parts:
 		part_count += (parts[primary] as Array).size()

@@ -20,7 +20,7 @@ static func plan_make(doc: AssetDocument, fids: Array[int]) -> Dictionary:
 	if doc == null or doc.is_svg() or picks.is_empty():
 		out["refusal"] = "Select the shape to cut as a hole"
 		return out
-	var parts := TopologyOps.parts_by_primary(doc)
+	var parts := CompoundOps.parts_by_primary(doc)
 	var pairs: Array[Dictionary] = []
 	for fid in picks:
 		var why := inner_refusal(doc, fid, parts)
@@ -54,10 +54,10 @@ static func plan_make(doc: AssetDocument, fids: Array[int]) -> Dictionary:
 
 ## Why `fid` cannot be cut out as a hole by itself ("" when it can).
 static func inner_refusal(doc: AssetDocument, fid: int, parts: Dictionary) -> String:
-	var why := TopologyOps.plain_shape_refusal(doc, fid, parts)
+	var why := CompoundOps.plain_shape_refusal(doc, fid, parts)
 	if why != "":
 		return why
-	why = TopologyOps.holed_refusal(doc, fid)
+	why = CompoundOps.holed_refusal(doc, fid)
 	if why != "":
 		return why
 	var f := doc.faces.get_face(fid)
@@ -101,7 +101,7 @@ static func encloser(doc: AssetDocument, fid: int, parts: Dictionary) -> Diction
 		var region := RegionBool.make(outer, FaceBoundarySampler.hole_polygons(doc, c))
 		match HoleFit.classify(inner, region):
 			HoleFit.Fit.ENCLOSED:
-				var why := TopologyOps.plain_shape_refusal(doc, id, parts)
+				var why := CompoundOps.plain_shape_refusal(doc, id, parts)
 				if why != "":
 					return {"face": -1, "refusal": "cannot become a hole of %s (it %s)" % [_label(doc, id), why]}
 				return {"face": id, "refusal": ""}
@@ -169,9 +169,9 @@ static func touched_holes(doc: AssetDocument, selection: SelectionModel) -> Arra
 static func release_refusal(doc: AssetDocument, touched: Array[Dictionary]) -> String:
 	if touched.is_empty():
 		return "Select a shape with holes (or a vertex or edge on one)"
-	var parts := TopologyOps.parts_by_primary(doc)
+	var parts := CompoundOps.parts_by_primary(doc)
 	for t in touched:
-		var why := TopologyOps.plain_shape_refusal(doc, int(t["face"]), parts)
+		var why := CompoundOps.plain_shape_refusal(doc, int(t["face"]), parts)
 		if why != "":
 			return "%s %s" % [_label(doc, int(t["face"])), why]
 	return ""

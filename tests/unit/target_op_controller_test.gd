@@ -695,7 +695,7 @@ func test_the_target_is_dropped_when_its_shape_is_deleted() -> void:
 	_open_grow(shell)
 	shell._on_canvas_face_picked(f[1])
 	shell._ctx.begin_change()
-	TopologyOps.delete_parts(shell._doc, [f[1]] as Array[int])
+	CompoundOps.delete_parts(shell._doc, [f[1]] as Array[int])
 	shell._ctx.end_change()
 	assert_eq(shell._target_pick.target(), -1)
 	assert_empty(shell._canvas.target_faces())

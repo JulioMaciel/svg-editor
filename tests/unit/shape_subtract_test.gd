@@ -468,7 +468,7 @@ func test_a_trim_that_opens_the_hole_merges_the_seam_away() -> void:
 		news.append(int(fid))
 	assert_eq(news.size(), 1, "only the surviving face is reported")
 	assert_eq(doc.faces.get_face(news[0]).part_of, -1)
-	assert_true(TopologyOps.find_parts(doc, news[0]).is_empty())
+	assert_true(CompoundOps.find_parts(doc, news[0]).is_empty())
 	assert_lt(absf(_union_area(doc, news) - 78.0), 1e-3)  # 84 minus the 2x3 channel
 	_assert_no_overlap(doc, news, [cutter] as Array[int])
 	assert_eq(TopologyOps.layer_shapes(doc, layer).size(), 2)  # the frame and the cutter
@@ -484,7 +484,7 @@ func test_a_trim_that_keeps_the_hole_keeps_the_seams() -> void:
 	var p := ShapeSubtract.plan_z(doc, [frame[0], frame[1], cutter], ShapeSubtract.Z_DEFAULT_AREA)
 	var res := ShapeSubtract.apply(doc, p)
 	assert_eq(int(res["merged"]), 0)
-	var members := TopologyOps.compound_faces(doc, frame[1])
+	var members := CompoundOps.compound_faces(doc, frame[1])
 	assert_eq(members.size(), 2)
 
 

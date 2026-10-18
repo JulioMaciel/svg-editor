@@ -65,7 +65,7 @@ and Line chain is then planned on its untouched geometry:
   - A copy takes the source's paint, outline and pattern, and its gradient axis is reflected. It
     joins the source's compound as a part. Standing alone, it instead takes the opposite side tag
     (or directional name, `opposite_directional_name`), deduped. It sits right behind its source.
-- **Whole-replace.** Paired, or deleted through `TopologyOps.delete_parts` (compound primary
+- **Whole-replace.** Paired, or deleted through `CompoundOps.delete_parts` (compound primary
   handover).
 - **Crosses the axis more than twice** (two or more KEEP runs). Left exactly as it was, since
   nothing is split before the plan is known, and counted in `skipped_complex`.

@@ -41,7 +41,7 @@ static func plan(doc: AssetDocument, selected: Array[int]) -> Dictionary:
 		var f := doc.faces.get_face(fid)
 		if f == null:
 			continue
-		picked[TopologyOps.compound_primary(doc, fid)] = true
+		picked[CompoundOps.compound_primary(doc, fid)] = true
 		if is_solid(doc, f):
 			colors[f.fill.to_rgba32()] = f.fill
 	var shapes: Array[int] = []
@@ -50,7 +50,7 @@ static func plan(doc: AssetDocument, selected: Array[int]) -> Dictionary:
 		var f := doc.faces.get_face(fid)
 		if not colors.has(f.fill.to_rgba32()) or not is_solid(doc, f) or not ShapeVisibility.face_visible(doc, fid):
 			continue
-		var primary := TopologyOps.compound_primary(doc, fid)
+		var primary := CompoundOps.compound_primary(doc, fid)
 		if picked.has(primary) or seen.has(primary):
 			continue
 		seen[primary] = true

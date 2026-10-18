@@ -39,7 +39,7 @@ static func plan(doc: AssetDocument, fids: Array[int], delete_others: bool) -> D
 	for fid in fids:
 		if not doc.faces.has(fid):
 			return _refuse("f%d does not exist" % fid)
-	var parts := TopologyOps.parts_by_primary(doc)
+	var parts := CompoundOps.parts_by_primary(doc)
 	var shapes := _shapes(doc, fids)
 	if shapes.size() < 2:
 		return _refuse("select 2+ linked shapes")
@@ -55,16 +55,16 @@ static func plan(doc: AssetDocument, fids: Array[int], delete_others: bool) -> D
 	var unlinked := _unlinked(doc, pieces, canon)
 	if unlinked != -1:
 		return _refuse("f%d shares no vertex or position with the other selected shapes"
-			% TopologyOps.compound_primary(doc, unlinked))
+			% CompoundOps.compound_primary(doc, unlinked))
 	var layer := doc.faces.get_face(keep).layer
 	for fid in pieces:
-		var why := TopologyOps.plain_shape_refusal(doc, fid, parts, true)
+		var why := CompoundOps.plain_shape_refusal(doc, fid, parts, true)
 		if why != "":
-			return _refuse("f%d %s" % [TopologyOps.compound_primary(doc, fid), why])
+			return _refuse("f%d %s" % [CompoundOps.compound_primary(doc, fid), why])
 		# Kept shapes still own their sides, so the keeper's outline would live on their layers.
 		if not delete_others and doc.faces.get_face(fid).layer != layer:
 			return _refuse("f%d is on another layer (only the delete mode moves its sides over)"
-				% TopologyOps.compound_primary(doc, fid))
+				% CompoundOps.compound_primary(doc, fid))
 	# The outlines apply deletes: the keeper's own parts always (its loop covers them), every other
 	# shape's in the delete mode.
 	var absorb: Array[int] = []
@@ -85,7 +85,7 @@ static func plan(doc: AssetDocument, fids: Array[int], delete_others: bool) -> D
 		var poly := FaceBoundarySampler.face_polygon(doc, f)
 		var area := PolyMath.signed_area(poly)
 		if absf(area) <= AREA_EPS:
-			return _refuse("f%d has no area" % TopologyOps.compound_primary(doc, fid))
+			return _refuse("f%d has no area" % CompoundOps.compound_primary(doc, fid))
 		polys.append(poly)
 		var hpolys := FaceBoundarySampler.hole_polygons(doc, f)
 		hole_polys.append(hpolys)
@@ -96,7 +96,7 @@ static func plan(doc: AssetDocument, fids: Array[int], delete_others: bool) -> D
 		for slot in rings.size():
 			var rarea := area if slot == 0 else PolyMath.signed_area(hpolys[slot - 1])
 			if absf(rarea) <= AREA_EPS:
-				return _refuse("f%d has a hole with no area" % TopologyOps.compound_primary(doc, fid))
+				return _refuse("f%d has a hole with no area" % CompoundOps.compound_primary(doc, fid))
 			var walk := rings[slot]
 			if signf(rarea) != (wind if slot == 0 else -wind):
 				walk = walk.duplicate()
@@ -106,7 +106,7 @@ static func plan(doc: AssetDocument, fids: Array[int], delete_others: bool) -> D
 			for u in walk:
 				var c: int = canon[int(u)]
 				if held.has(c):
-					return _refuse("f%d touches itself at v%d" % [TopologyOps.compound_primary(doc, fid), c])
+					return _refuse("f%d touches itself at v%d" % [CompoundOps.compound_primary(doc, fid), c])
 				held[c] = true
 				ring.append(c)
 			if fid == keep:
@@ -114,8 +114,8 @@ static func plan(doc: AssetDocument, fids: Array[int], delete_others: bool) -> D
 			for i in n:
 				var s := Vector2i(ring[i], ring[(i + 1) % n])
 				if sides.has(s):
-					return _refuse("f%d and f%d overlap" % [TopologyOps.compound_primary(doc, sides[s].x),
-						TopologyOps.compound_primary(doc, fid)])
+					return _refuse("f%d and f%d overlap" % [CompoundOps.compound_primary(doc, sides[s].x),
+						CompoundOps.compound_primary(doc, fid)])
 				sides[s] = Vector3i(fid, int(walk[i]), int(walk[(i + 1) % n]))
 
 	# A side whose reverse is also there is a seam between two of them; the rest is the outline.
@@ -180,7 +180,7 @@ static func plan(doc: AssetDocument, fids: Array[int], delete_others: bool) -> D
 				continue
 			var src_eid := doc.edges.find_between(src.y, src.z)
 			if src_eid == -1:
-				return _refuse("f%d has a side with no edge" % TopologyOps.compound_primary(doc, src.x))
+				return _refuse("f%d has a side with no edge" % CompoundOps.compound_primary(doc, src.x))
 			if doc.edges.find_between(s.x, s.y) != -1:
 				return _refuse("an edge already joins v%d and v%d" % [s.x, s.y])
 			var e := doc.edges.get_edge(src_eid)
@@ -231,7 +231,7 @@ static func plan(doc: AssetDocument, fids: Array[int], delete_others: bool) -> D
 			var eid := doc.edges.find_between(side.y, side.z)
 			if gone.has(side.x) and eid != -1 and ShapeVisibility.line_owning_edge(doc, eid) != -1:
 				return _refuse("a Line runs along v%d-v%d, a side f%d would take with it"
-					% [side.y, side.z, TopologyOps.compound_primary(doc, side.x)])
+					% [side.y, side.z, CompoundOps.compound_primary(doc, side.x)])
 	# Sharing a seam says nothing about the rest of two shapes: one may still reach into another. The
 	# union's area can't tell (with the seams cancelled it always equals the sum), so test each pair.
 	var boxes: Array[Rect2] = []
@@ -242,8 +242,8 @@ static func plan(doc: AssetDocument, fids: Array[int], delete_others: bool) -> D
 			if not boxes[i].intersects(boxes[j]):
 				continue
 			if _overlap(polys, hole_polys, i, j) > AREA_EPS:
-				return _refuse("f%d and f%d overlap" % [TopologyOps.compound_primary(doc, pieces[i]),
-					TopologyOps.compound_primary(doc, pieces[j])])
+				return _refuse("f%d and f%d overlap" % [CompoundOps.compound_primary(doc, pieces[i]),
+					CompoundOps.compound_primary(doc, pieces[j])])
 	var seen: Dictionary[Vector2, bool] = {}
 	for cyc in cycles:
 		for u in cyc:
@@ -284,7 +284,7 @@ static func apply(doc: AssetDocument, p: Dictionary) -> int:
 	var absorb: Array[int] = []
 	absorb.assign(p["absorb"])
 	if not absorb.is_empty():
-		TopologyOps.delete_parts(doc, absorb)
+		CompoundOps.delete_parts(doc, absorb)
 	if bool(p["delete_others"]):
 		TopologyOps.move_loop_edges_to_layer(doc, loop, layer)
 		for ring in holes:
@@ -302,7 +302,7 @@ static func _refuse(reason: String) -> Dictionary:
 static func _shapes(doc: AssetDocument, fids: Array[int]) -> Array[int]:
 	var out: Array[int] = []
 	for fid in fids:
-		var shape := TopologyOps.compound_primary(doc, fid)
+		var shape := CompoundOps.compound_primary(doc, fid)
 		if not out.has(shape):
 			out.append(shape)
 	return out
@@ -412,8 +412,8 @@ static func _seam_refusal(doc: AssetDocument, a: Vector3i, b: Vector3i) -> Strin
 		return ""
 	if SeamTwins.same_curve_reversed(doc, a.y, a.z, b.y, b.z):
 		return ""
-	return "f%d and f%d meet along different curves" % [TopologyOps.compound_primary(doc, a.x),
-		TopologyOps.compound_primary(doc, b.x)]
+	return "f%d and f%d meet along different curves" % [CompoundOps.compound_primary(doc, a.x),
+		CompoundOps.compound_primary(doc, b.x)]
 
 
 ## A copy of edge `src` between `a` and `b` (the vertices that stand for its two ends, in its own a/b

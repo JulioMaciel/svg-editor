@@ -31,7 +31,7 @@ static func of(doc: AssetDocument, vids: Array[int]) -> Array[int]:
 				(roots_of[v] as Array).append(root)
 	if roots_of.is_empty():
 		return out
-	var parts := TopologyOps.parts_by_primary(doc)
+	var parts := CompoundOps.parts_by_primary(doc)
 	var by_root: Dictionary[int, Dictionary] = {}  # primary -> {position: [vertex ids]}
 	var seen: Dictionary[int, bool] = {}
 	for v in roots_of:

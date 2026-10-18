@@ -475,8 +475,8 @@ func on_preview_alpha_changed(v: float) -> void:
 func _set_shape_preview_alpha(seed_id: int, v: float) -> void:
 	_layers.set_shape_preview_alpha(seed_id, v)
 	_ctx.canvas.set_face_preview_alpha(seed_id, v)
-	if not TopologyOps.is_part_face(_ctx.doc, seed_id):  # a compound's row dims every part (COMPOUND_SHAPES.md); a part has no row
-		for pid in TopologyOps.find_parts(_ctx.doc, seed_id):
+	if not CompoundOps.is_part_face(_ctx.doc, seed_id):  # a compound's row dims every part (COMPOUND_SHAPES.md); a part has no row
+		for pid in CompoundOps.find_parts(_ctx.doc, seed_id):
 			_ctx.canvas.set_face_preview_alpha(pid, v)
 
 
@@ -539,7 +539,7 @@ func on_layer_hover(layer_id: int) -> void:
 	var verts: Dictionary = {}
 	var edges: Dictionary = {}
 	var faces: Dictionary = {}
-	var parts := TopologyOps.parts_by_primary(_ctx.doc)
+	var parts := CompoundOps.parts_by_primary(_ctx.doc)
 	for shape in TopologyOps.layer_shapes(_ctx.doc, layer_id):
 		if faces.has(shape["seed_id"]):
 			continue  # already flooded as part of an earlier shape's component
@@ -559,7 +559,7 @@ func on_canvas_hover_changed(kind: int, id: int) -> void:
 	var doc := _ctx.doc
 	if doc != null and not doc.is_svg():
 		if kind == SelectionModel.Kind.FACE and doc.faces.get_face(id) != null:
-			_layers.set_canvas_hover("shape", TopologyOps.compound_primary(doc, id))
+			_layers.set_canvas_hover("shape", CompoundOps.compound_primary(doc, id))
 			return
 		if kind == SelectionModel.Kind.LINE and doc.lines.get_line(id) != null:
 			_layers.set_canvas_hover("line", id)

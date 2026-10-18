@@ -176,7 +176,7 @@ static func move_selection_to_layer(doc: AssetDocument, selection: SelectionMode
 	var face_ids: Array[int] = []
 	var seen: Dictionary[int, bool] = {}
 	for sel_fid in selection.of_kind(SelectionModel.Kind.FACE):
-		for member in TopologyOps.compound_faces(doc, sel_fid):
+		for member in CompoundOps.compound_faces(doc, sel_fid):
 			if not seen.has(member):
 				seen[member] = true
 				face_ids.append(member)

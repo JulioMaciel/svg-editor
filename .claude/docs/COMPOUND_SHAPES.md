@@ -169,14 +169,14 @@ Both used to refuse every compound member: they delete what they replace with `d
 on a primary takes every part along. That refused 181 of converted maga5's 377 faces — every shape
 that had once had a hole — so it was lifted (2026-09-25):
 
-- **Deletes go through `TopologyOps.delete_parts`**: each replaced face goes alone, and a replaced
+- **Deletes go through `CompoundOps.delete_parts`**: each replaced face goes alone, and a replaced
   primary first hands the compound to its largest surviving member (`promote_compound_primary`), which
   also takes the row's name and side tags. With no survivor the cascade removes only doomed faces.
 - **Subtract, as target**: each outline is cut on its own; every resulting piece of a compound member
   joins THAT compound (`part_of` = the member's primary, before the deletes re-point it), so the shape
   stays one row. A plain target's pieces keep the old rule (each result region its own shape, no name).
   **Then every compound the cut touched is split into its connected groups**
-  (`TopologyOps.split_disconnected_compound`, 2026-09-27): a cut through a seam, or a member vanishing
+  (`CompoundOps.split_disconnected_compound`, 2026-09-27): a cut through a seam, or a member vanishing
   under the cutter, can leave a compound in islands, and a shape is one connected piece. Outlines are
   connected when they share a vertex or a vertex position; the primary's group keeps the compound,
   each other island becomes its own shape (largest outline the primary, name made unique — `Belt`,
@@ -268,7 +268,7 @@ links (an index-driven BFS, O(component) -- `connected_component_using` takes a 
 (click, hover, box select, align, Duplicate & Scale, Mirror, panel edit focus) treat the compound as
 one shape; `shape_component(primary)` carries every part, so delete/move/hide/duplicate cascade
 through it. Any new shape-unit cascade must handle `part_of`. An op that REPLACES
-individual outlines deletes them with `TopologyOps.delete_parts`, never a bare `delete_shape` (which
+individual outlines deletes them with `CompoundOps.delete_parts`, never a bare `delete_shape` (which
 on a primary takes every part): a doomed primary first hands the compound -- and its row name and
 tags -- to its largest surviving member (`promote_compound_primary`). Subtract and Hull do. Row drag-reorder
 (`ZOrderOps.reorder_shape`) is now an explicit splice of the row's whole `shape_unit`. The canvas's

@@ -1313,7 +1313,7 @@ func _on_canvas_face_picked(fid: int) -> void:
 	var tag := TargetOps.tag(_target_ops.active_op) if _target_ops.active_op != -1 else "subtract"
 	if _target_ops.active_op == -1 and not _subtract.pick_open():
 		return
-	var shape := TopologyOps.compound_primary(_doc, fid)
+	var shape := CompoundOps.compound_primary(_doc, fid)
 	_target_pick.set_target(shape)
 	DebugLog.line("[%s] target f%d" % [tag, shape])
 

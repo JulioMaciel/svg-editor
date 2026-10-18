@@ -215,7 +215,7 @@ func refresh_preview() -> void:
 	var shown: Array[int] = []
 	if tid != -1:
 		shown.append(tid)
-		shown.append_array(TopologyOps.find_parts(_ctx.doc, tid))  # a compound is outlined whole
+		shown.append_array(CompoundOps.find_parts(_ctx.doc, tid))  # a compound is outlined whole
 	_ctx.canvas.set_target_faces(shown)
 
 

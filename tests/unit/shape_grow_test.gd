@@ -699,7 +699,7 @@ func test_a_compound_keeper_absorbs_its_parts_and_grows_over_a_neighbour_of_a_pa
 		assert_eq(p["others"], [n] as Array[int], "others are shapes")
 		assert_eq(ShapeGrow.apply(doc, p), c[0])
 		assert_false(doc.faces.has(c[1]), "the keeper's own part is absorbed in both modes")
-		assert_empty(TopologyOps.find_parts(doc, c[0]))
+		assert_empty(CompoundOps.find_parts(doc, c[0]))
 		assert_eq(doc.faces.has(n), not delete, "the neighbour stays only in keep mode")
 		assert_true(absf(_area(doc, c[0]) - 32.0) < 1e-4)
 		var orphans := OrphanScan.scan(doc)

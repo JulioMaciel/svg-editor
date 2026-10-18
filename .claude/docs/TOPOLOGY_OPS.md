@@ -64,7 +64,7 @@ survivors) keeps at least one other, and the hull is not degenerate. An ineligib
 always was (the panel counts the skipped ones); an ineligible TARGET refuses. `hull_faces` re-checks it, so
 Apply can never run on a set the panel refused, and an all-collinear hull is now reported BEFORE Apply
 instead of failing as -1 at the end. Every hull corner is a **freshly minted vertex** (never one of the
-doomed originals' ids) — the originals are deleted outright via `TopologyOps.delete_parts` once the new
+doomed originals' ids) — the originals are deleted outright via `CompoundOps.delete_parts` once the new
 face and edges exist, so a compound member takes only itself (its
 unselected siblings stay a compound). The **target** donates fill/gradient (cloned)/outline (user decision,
 2026-10-03; before it the donor was implied, and in delete mode it was the LAST candidate in
@@ -241,7 +241,7 @@ can be armed before anything is selected. Since 2026-10-03 the panel carries the
 - **Keep mode:** the others stay exactly as they were. They still own the seam edges, so nothing strays.
   All the shapes must share the keeper's layer: the keeper's outline runs over the others' own edges,
   and on another layer a later `delete_layer` / move-to-layer would take them from under it.
-- **Delete mode:** `TopologyOps.delete_parts(others)`. That takes every edge of theirs no face owns any
+- **Delete mode:** `CompoundOps.delete_parts(others)`. That takes every edge of theirs no face owns any
   more (the seam, and with twins the original of each side the keeper now runs over by copy), and every
   vertex left unused (one a Line still uses stays). The whole outline then moves onto the keeper's layer
   (`TopologyOps.move_loop_edges_to_layer`, shared with Bridge). A Line running along an edge that goes
@@ -259,7 +259,7 @@ refused plan. The refusals are checked in this order, cheap and local first:
   unlinked pick keeps Apply off, with the reason in the panel. Checked before the whole-store sweeps below. A vertex lying on the
   MIDDLE of another shape's side (a T-junction, no vertex there) is not a link: Grow never splits a side
   and mints nothing on one, so such shapes stay unlinked until a vertex is added at that point.
-- Each outline of each shape eligible (`TopologyOps.plain_shape_refusal`, shared with Bridge, with
+- Each outline of each shape eligible (`CompoundOps.plain_shape_refusal`, shared with Bridge, with
   `allow_compound` for Grow): a loop of 3+, not in a Component, not on a locked layer. Keep mode: on the
   keeper's layer. A compound is NOT refused (see "Compounds" below).
 - No shape touches itself (two of its own vertices at one position).
@@ -290,4 +290,4 @@ second half, including a real Subtract round trip), `target_ops_test.gd` (what t
 
 ## Rings (holes, 2026-10-10)
 
-A face can carry hole rings (`FaceData.holes`). Every op here that walks a face's boundary walks `rings()`, not `loop`; the per-op cascade table is in `HOLES.md` "Cascades". Ops that cannot keep holes refuse via `TopologyOps.holed_refusal`.
+A face can carry hole rings (`FaceData.holes`). Every op here that walks a face's boundary walks `rings()`, not `loop`; the per-op cascade table is in `HOLES.md` "Cascades". Ops that cannot keep holes refuse via `CompoundOps.holed_refusal`.

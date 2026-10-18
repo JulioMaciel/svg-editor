@@ -46,7 +46,7 @@ static func apply(doc: AssetDocument, plan: Dictionary) -> bool:
 static func _add_shape(doc: AssetDocument, fid: int, out: Array[int]) -> void:
 	if not doc.faces.has(fid):
 		return
-	var seed_id := TopologyOps.compound_primary(doc, fid)
+	var seed_id := CompoundOps.compound_primary(doc, fid)
 	if not out.has(seed_id) and not doc.faces.get_face(seed_id).hidden:
 		out.append(seed_id)
 

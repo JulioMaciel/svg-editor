@@ -62,9 +62,9 @@ static func plan(doc: AssetDocument, vids: Array[int], keep: int) -> Dictionary:
 	if String(pairing["refusal"]) != "":
 		return pairing
 	var picks: Dictionary[int, Array] = pairing["picks"]
-	var parts := TopologyOps.parts_by_primary(doc)
+	var parts := CompoundOps.parts_by_primary(doc)
 	for fid: int in picks:
-		var why := TopologyOps.plain_shape_refusal(doc, fid, parts)
+		var why := CompoundOps.plain_shape_refusal(doc, fid, parts)
 		if why != "":
 			return _refuse("f%d %s" % [fid, why])
 

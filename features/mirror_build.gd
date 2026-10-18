@@ -88,7 +88,7 @@ func run(out: Dictionary) -> void:
 		if not paired_r.has(fid):
 			doomed.append(fid)
 	if not doomed.is_empty():
-		TopologyOps.delete_parts(doc, doomed)
+		CompoundOps.delete_parts(doc, doomed)
 	var removed := doomed.size()
 	var paired_rl: Dictionary[int, bool] = {}
 	for k in line_pairs:
@@ -796,8 +796,8 @@ func _copy_face(kf: int, out: Dictionary) -> void:
 		doc.faces.set_gradient(nid, g)
 	if k.has_outline():
 		doc.faces.set_outline(nid, k.outline_width, k.outline_color, k.outline_align, k.outline_join)
-	if TopologyOps.is_compound_member(doc, kf):
-		n.part_of = TopologyOps.compound_primary(doc, kf)
+	if CompoundOps.is_compound_member(doc, kf):
+		n.part_of = CompoundOps.compound_primary(doc, kf)
 	else:
 		n.side = ShapeNaming.opposite_side_h(k.side) if vertical else k.side
 		n.side_v = k.side_v if vertical else ShapeNaming.opposite_side_v(k.side_v)

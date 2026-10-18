@@ -27,7 +27,7 @@ static func rows(doc: AssetDocument) -> Array[Dictionary]:
 	var stats: Dictionary[int, Dictionary] = {}
 	for r in GridFilter.stats(doc):
 		stats[int(r["id"])] = r
-	var parts: Dictionary = TopologyOps.parts_by_primary(doc)
+	var parts: Dictionary = CompoundOps.parts_by_primary(doc)
 	for fid in doc.faces.ids():
 		var f := doc.faces.get_face(fid)
 		if not _is_shape(doc, fid, f):
@@ -147,7 +147,7 @@ static func start_index(doc: AssetDocument, cl: Array[Dictionary], selected: Arr
 		return 0
 	var want: Dictionary[int, bool] = {}
 	for fid in selected:
-		want[TopologyOps.compound_primary(doc, fid)] = true
+		want[CompoundOps.compound_primary(doc, fid)] = true
 	for i in cl.size():
 		for id in cl[i]["ids"]:
 			if want.has(int(id)):

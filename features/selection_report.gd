@@ -113,7 +113,7 @@ static func summary(doc: AssetDocument, sel: SelectionModel, panel_layer_ids: Ar
 	var faces := sel.of_kind(SelectionModel.Kind.FACE)
 	var seeds: Dictionary[int, bool] = {}
 	for fid in faces:
-		seeds[TopologyOps.compound_primary(doc, fid)] = true
+		seeds[CompoundOps.compound_primary(doc, fid)] = true
 	var bits := PackedStringArray()
 	_count(bits, seeds.size(), "shape", "shapes")
 	_count(bits, faces.size(), "face", "faces")
@@ -161,7 +161,7 @@ static func _also(unit: int, verts: Array[int], edges: Array[int], faces: Array[
 static func _seeds(doc: AssetDocument, faces: Array[int]) -> Array[int]:
 	var seen: Dictionary[int, bool] = {}
 	for fid in faces:
-		seen[TopologyOps.compound_primary(doc, fid)] = true
+		seen[CompoundOps.compound_primary(doc, fid)] = true
 	return _sorted(seen.keys())
 
 
@@ -258,7 +258,7 @@ static func _face_rows(out: PackedStringArray, doc: AssetDocument, paths: Elemen
 static func _shape_rows(out: PackedStringArray, doc: AssetDocument, paths: ElementPaths, faces: Array[int]) -> void:
 	if faces.is_empty():
 		return
-	var parts := TopologyOps.parts_by_primary(doc)
+	var parts := CompoundOps.parts_by_primary(doc)
 	var selected := _as_set(faces)
 	var seeds := _seeds(doc, faces)
 	out.append("shapes %d:" % seeds.size())

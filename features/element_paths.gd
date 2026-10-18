@@ -68,7 +68,7 @@ func shape_path(fid: int) -> String:
 	var f := _doc.faces.get_face(fid)
 	if f == null:
 		return ""
-	var seed_id := TopologyOps.compound_primary(_doc, fid)
+	var seed_id := CompoundOps.compound_primary(_doc, fid)
 	var sf := _doc.faces.get_face(seed_id)
 	if sf == null:
 		return ""
@@ -98,7 +98,7 @@ func line_path(line_id: int) -> String:
 func _shape_position(layer_id: int, seed_id: int) -> int:
 	if not _shape_index.has(layer_id):
 		if not _parts_built:
-			_parts = TopologyOps.parts_by_primary(_doc)
+			_parts = CompoundOps.parts_by_primary(_doc)
 			_parts_built = true
 		var idx: Dictionary = {}
 		var n := 0

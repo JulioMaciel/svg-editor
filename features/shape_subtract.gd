@@ -44,9 +44,9 @@ extends RefCounted
 ##
 ## A compound (.claude/docs/COMPOUND_SHAPES.md) takes part as ONE shape: as the cutter, EVERY outline of
 ## it cuts, selected or not (`candidates`' `cutters`); as a target, each outline is cut on its own
-## and every resulting piece joins that compound, which `TopologyOps.delete_parts` keeps standing
+## and every resulting piece joins that compound, which `CompoundOps.delete_parts` keeps standing
 ## when its primary is replaced. A shape is one connected piece, so a compound the cut leaves in
-## islands is then split into one shape per island (`TopologyOps.split_disconnected_compound`), and
+## islands is then split into one shape per island (`CompoundOps.split_disconnected_compound`), and
 ## two pieces whose union the cut left hole-free are merged back into one (`CompoundMerge`).
 
 ## The slider's span, cells^2 -- GridFilter._face_area's own units. Absolute floor on a result
@@ -111,7 +111,7 @@ static func candidates(doc: AssetDocument, cutter: int, face_ids: Array[int]) ->
 	if cf == null or cf.loop.size() < 3:
 		return out
 	var of_cutter: Dictionary[int, bool] = {}
-	for fid in TopologyOps.compound_faces(doc, cutter):
+	for fid in CompoundOps.compound_faces(doc, cutter):
 		of_cutter[fid] = true
 	var picked: Dictionary[int, bool] = {}
 	for fid in face_ids:
@@ -200,7 +200,7 @@ static func refusal(doc: AssetDocument, cutter: int, face_ids: Array[int]) -> St
 		return GUIDE_PICK
 	if cutter_polygon(doc, cutter).size() < 3:
 		return "The cutter has nothing to cut with"
-	var members := TopologyOps.compound_faces(doc, cutter)
+	var members := CompoundOps.compound_faces(doc, cutter)
 	var selected := 0
 	for fid in face_ids:
 		if doc.faces.has(fid) and not members.has(fid):
@@ -956,7 +956,7 @@ static func _normalize_ring(ring: PackedVector2Array, eps: float,
 ## same pieces the new faces are minted from, so both sides of each seam are one curve), then the
 ## replacements are minted (a holed region is ONE face, its hole rings minted after its outer; every
 ## piece of a compound MEMBER joins that member's own compound), then the originals deleted LAST, per outline
-## (`TopologyOps.delete_parts` -- a doomed primary hands its compound to the largest survivor).
+## (`CompoundOps.delete_parts` -- a doomed primary hands its compound to the largest survivor).
 ## Last, every compound the cut touched is split into islands and its now-needless seams merged away
 ## (`CompoundMerge.merge`). Returns {"faces": Array[int] (every new face id still standing, mint
 ## order), "removed": Array[int] (deleted originals), "vanished": int, "split": int (junction vertices
@@ -990,7 +990,7 @@ static func apply(doc: AssetDocument, p: Dictionary) -> Dictionary:
 	var removed: Array[int] = []
 	var vanished := 0
 	# Read ONCE, before anything is minted -- CLAUDE.md "whole-document sweeps get a batched form".
-	var parts := TopologyOps.parts_by_primary(doc)
+	var parts := CompoundOps.parts_by_primary(doc)
 
 	for entry in entries:
 		var fid: int = entry["fid"]
@@ -1041,22 +1041,22 @@ static func apply(doc: AssetDocument, p: Dictionary) -> Dictionary:
 	# primary hands its compound on and a vanished member can leave the rest in islands.
 	var watch: Array[int] = new_faces.duplicate()
 	for fid in removed:
-		watch.append_array(TopologyOps.compound_faces(doc, fid))
+		watch.append_array(CompoundOps.compound_faces(doc, fid))
 
 	# Delete every original LAST -- its unshared boundary edges ride along, and nothing
 	# above ever reads a half-deleted face. Per outline: a compound member takes only itself.
-	TopologyOps.delete_parts(doc, removed)
+	CompoundOps.delete_parts(doc, removed)
 
 	# A shape is one connected piece: a cut that leaves a compound in islands makes each island its own
 	# shape (.claude/docs/COMPOUND_SHAPES.md "What it is").
 	var roots: Dictionary[int, bool] = {}
 	for fid in watch:
 		if doc.faces.has(fid):
-			roots[TopologyOps.compound_primary(doc, fid)] = true
+			roots[CompoundOps.compound_primary(doc, fid)] = true
 	var primaries: Array[int] = []
 	for root in roots:
 		if doc.faces.has(root):
-			primaries.append_array(TopologyOps.split_disconnected_compound(doc, root))
+			primaries.append_array(CompoundOps.split_disconnected_compound(doc, root))
 
 	# Each outline was cut, split and re-merged on its own, so a seam between two pieces the cut left
 	# hole-free together survives with nothing to protect -- merged away here (CompoundMerge).
