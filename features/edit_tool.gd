@@ -121,7 +121,7 @@ func on_hover(cell: Vector2i) -> void:
 	# hovers over the same spot preview correctly.
 	if (unit() == Mode.SHAPE or unit() == Mode.LAYER) and hit["kind"] != Picker.NONE:
 		ctx.canvas.clear_hover()
-		var hover_comp := _visible_only(TopologyQueries.connected_component(ctx.doc, hit["kind"], hit["id"])) if unit() == Mode.SHAPE \
+		var hover_comp := EditMarquee.visible_only(ctx.doc, TopologyQueries.connected_component(ctx.doc, hit["kind"], hit["id"])) if unit() == Mode.SHAPE \
 			else TopologyQueries.layer_component(ctx.doc, TopologyQueries.layer_of(ctx.doc, hit["kind"], hit["id"]))
 		ctx.canvas.set_hover_preview(hover_comp)
 	else:
@@ -460,7 +460,7 @@ func on_released(_cell: Vector2i) -> void:
 		# Face mode, a plain click (no drag) on empty enclosed space fills that loop instead of
 		# box-selecting; otherwise apply the box. An Alt press never fills: it is always a marquee.
 		if _box_forced or not (mode == Mode.FACE and _cell == _press_cell and _try_fill()):
-			_apply_box(_box_corner(_cell))
+			EditMarquee.apply(ctx, unit(), _press_world, _box_corner(_cell))
 		ctx.canvas.clear_select_box()
 	_state = IDLE
 	_change_open = false
@@ -551,61 +551,11 @@ func _select_edge_chain(start_id: int) -> void:
 	var scope: Dictionary[int, bool] = {}
 	for eid in _shape_edges_for(start_id):
 		scope[eid] = true
-	var selected: Dictionary[int, bool] = {start_id: true}
-	var start_edge := ctx.doc.edges.get_edge(start_id)
-	_walk_chain(start_id, start_edge.a, scope, selected)
-	_walk_chain(start_id, start_edge.b, scope, selected)
+	var selected := EdgeChainSelect.chain(ctx.doc, start_id, scope, ctx.chain_select_angle_deg)
 	ctx.selection.clear()
 	for eid in selected:
 		ctx.selection.add(SelectionModel.Kind.EDGE, eid)
 	DebugLog.line("[edit] chain from=e%d edges=%d" % [start_id, selected.size()])
-
-
-## Walks outward from `cur_id` across shared vertex `v`, adding each next edge to `selected` as
-## long as its corner turn at the shared vertex stays under the threshold -- stops at a sharp
-## corner, a branch (the vertex touches anything other than exactly one other in-scope edge), or
-## a next edge already selected (closed loop wrapped all the way around).
-func _walk_chain(cur_id: int, v: int, scope: Dictionary[int, bool], selected: Dictionary[int, bool]) -> void:
-	while true:
-		var candidates: Array[int] = []
-		for eid in ctx.doc.edges.using_vertex(v):
-			if eid != cur_id and scope.has(eid):
-				candidates.append(eid)
-		if candidates.size() != 1:
-			return
-		var next_id: int = candidates[0]
-		if selected.has(next_id):
-			return
-		if _corner_angle_deg(cur_id, next_id, v) >= ctx.chain_select_angle_deg:
-			return
-		selected[next_id] = true
-		var next_edge := ctx.doc.edges.get_edge(next_id)
-		cur_id = next_id
-		v = next_edge.a if next_edge.b == v else next_edge.b
-
-
-## The turn angle (degrees, 0..180) between edges `id_a` and `id_b` at their shared vertex `v`:
-## how far the path bends there, not the raw angle between the two rays -- 0 means the two edges
-## continue in a straight line through `v`.
-func _corner_angle_deg(id_a: int, id_b: int, v: int) -> float:
-	var dir_a := _edge_tangent_away(id_a, v)
-	var dir_b := _edge_tangent_away(id_b, v)
-	if dir_a == Vector2.ZERO or dir_b == Vector2.ZERO:
-		return 0.0
-	return rad_to_deg(PI - absf(dir_a.angle_to(dir_b)))
-
-
-## Unit direction this edge heads at endpoint `v`, pointing away from `v` into the edge -- read
-## from `sample()` (the one place all curve math lives, see EdgeData's header) so a curved edge's
-## true tangent is used, not its straight chord.
-func _edge_tangent_away(edge_id: int, v: int) -> Vector2:
-	var e := ctx.doc.edges.get_edge(edge_id)
-	var pa := Vector2(ctx.doc.vertices.get_pos(e.a))
-	var pb := Vector2(ctx.doc.vertices.get_pos(e.b))
-	var pts := e.sample(pa, pb, 8)
-	if v == e.a:
-		return (pts[1] - pts[0]).normalized()
-	return (pts[pts.size() - 2] - pts[pts.size() - 1]).normalized()
 
 
 ## Face-mode bucket-fill: if the cursor sits inside an enclosed (unfilled) edge loop, create a face
@@ -1007,7 +957,7 @@ func ensure_selected(kind: int, id: int) -> void:
 
 func _select_target(kind: int, id: int, additive: bool) -> void:
 	if unit() == Mode.SHAPE or unit() == Mode.LAYER:
-		var comp := _visible_only(TopologyQueries.connected_component(ctx.doc, kind, id)) if unit() == Mode.SHAPE \
+		var comp := EditMarquee.visible_only(ctx.doc, TopologyQueries.connected_component(ctx.doc, kind, id)) if unit() == Mode.SHAPE \
 			else TopologyQueries.layer_component(ctx.doc, TopologyQueries.layer_of(ctx.doc, kind, id))
 		if not additive and _component_fully_selected(comp):
 			return  # the whole clicked shape (not just the one picked primitive) is already part of
@@ -1267,169 +1217,13 @@ func _box_corner(cell: Vector2i) -> Vector2:
 	return ctx.canvas.cursor_world() if ctx.canvas != null else Vector2(cell)
 
 
-## Box-select is mode-aware (mirrors click-select): each mode boxes only its own kind, so an Edge-mode
-## drag yields a clean multi-edge selection. Shape mode expands every boxed entity to its whole
-## connected component. Edges/faces are limited to visible, unlocked layers; vertices are layer-agnostic.
-func _apply_box(end: Vector2) -> void:
-	match unit():
-		Mode.VERTEX:
-			_box_vertices(end)
-		Mode.EDGE, Mode.CURVE:
-			_box_edges(end)
-		Mode.FACE:
-			_box_faces(end)
-		Mode.SHAPE:
-			_box_shapes(end)
-		Mode.LAYER:
-			_box_layers(end)
 
 
-## Every _box_* below scope-checks (`CanvasView.is_in_edit_scope`) against candidates gathered
-## into a local list first, and only mutates `ctx.selection` once the whole scan is done -- adding
-## as it goes would make an already-boxed sibling (sharing a vertex/owner) start passing the
-## selection-based scope tier mid-loop, silently widening what the rest of the box picks up.
-func _box_vertices(end: Vector2) -> void:
-	var hits: Array[int] = []
-	for vid in ctx.doc.vertices.ids():
-		if ctx.canvas != null and not ctx.canvas.is_in_edit_scope(SelectionModel.Kind.VERTEX, vid):
-			continue
-		if ctx.canvas != null and not ctx.canvas.vertex_visible(vid):
-			continue
-		if _in_rect(ctx.doc.vertices.get_pos(vid), _press_world, end):
-			hits.append(vid)
-	ctx.selection.add_sets(PackedInt32Array(hits), PackedInt32Array(), PackedInt32Array())
 
 
-func _box_edges(end: Vector2) -> void:
-	var hits: Array[int] = []
-	for layer_id in ctx.doc.layers.order():
-		if not ctx.doc.layers.is_visible(layer_id) or ctx.doc.layers.is_locked(layer_id):
-			continue
-		for eid in ctx.doc.edges.ids_in_layer(layer_id):
-			if ctx.canvas != null and not ctx.canvas.is_in_edit_scope(SelectionModel.Kind.EDGE, eid):
-				continue
-			var e := ctx.doc.edges.get_edge(eid)
-			if not ShapeVisibility.edge_visible(ctx.doc, eid):
-				continue
-			if _in_rect(ctx.doc.vertices.get_pos(e.a), _press_world, end) and _in_rect(ctx.doc.vertices.get_pos(e.b), _press_world, end):
-				hits.append(eid)
-	ctx.selection.add_sets(PackedInt32Array(), PackedInt32Array(hits), PackedInt32Array())
 
 
-func _box_faces(end: Vector2) -> void:
-	var hits: Array[int] = []
-	for layer_id in ctx.doc.layers.order():
-		if not ctx.doc.layers.is_visible(layer_id) or ctx.doc.layers.is_locked(layer_id):
-			continue
-		for fid in ctx.doc.faces.ids_in_layer(layer_id):
-			if ctx.canvas != null and not ctx.canvas.is_in_edit_scope(SelectionModel.Kind.FACE, fid):
-				continue
-			if not ShapeVisibility.face_visible(ctx.doc, fid):
-				continue
-			if _loop_in_rect(ctx.doc.faces.get_face(fid).loop, _press_world, end):
-				hits.append(fid)
-	ctx.selection.add_sets(PackedInt32Array(), PackedInt32Array(), PackedInt32Array(hits))
 
-
-## Shape mode: every vertex inside the box seeds its connected component; the union of those
-## components (vertices + edges + faces) is selected, so whole shapes come along.
-func _box_shapes(end: Vector2) -> void:
-	var parts := CompoundOps.parts_by_primary(ctx.doc)
-	var seen: Dictionary[int, bool] = {}
-	var hit_v: Dictionary[int, bool] = {}
-	var hit_e: Dictionary[int, bool] = {}
-	var hit_f: Dictionary[int, bool] = {}
-	for vid in ctx.doc.vertices.ids():
-		if ctx.canvas != null and not ctx.canvas.is_in_edit_scope(SelectionModel.Kind.VERTEX, vid):
-			continue
-		if ctx.canvas != null and not ctx.canvas.vertex_visible(vid):
-			continue
-		if seen.has(vid) or not _in_rect(ctx.doc.vertices.get_pos(vid), _press_world, end):
-			continue
-		var comp := TopologyQueries.connected_component_using(ctx.doc, SelectionModel.Kind.VERTEX, vid, parts)
-		for v in comp["vertices"]:
-			seen[int(v)] = true
-			hit_v[int(v)] = true
-		for e in comp["edges"]:
-			hit_e[int(e)] = true
-		for f in comp["faces"]:
-			hit_f[int(f)] = true
-	var filtered := _visible_only({"vertices": hit_v.keys(), "edges": hit_e.keys(), "faces": hit_f.keys()})
-	ctx.selection.add_sets(PackedInt32Array(filtered["vertices"]), PackedInt32Array(filtered["edges"]),
-		PackedInt32Array(filtered["faces"]))
-
-
-## Layer mode: every layer/sub-layer touched by an edge or face inside the box gets its whole
-## layer_component unioned into the selection (scan-then-commit-once, same reason as _box_shapes'
-## own comment above).
-func _box_layers(end: Vector2) -> void:
-	var layer_ids: Dictionary[int, bool] = {}
-	for layer_id in ctx.doc.layers.order():
-		if not ctx.doc.layers.is_visible(layer_id) or ctx.doc.layers.is_locked(layer_id):
-			continue
-		for eid in ctx.doc.edges.ids_in_layer(layer_id):
-			if ctx.canvas != null and not ctx.canvas.is_in_edit_scope(SelectionModel.Kind.EDGE, eid):
-				continue
-			var e := ctx.doc.edges.get_edge(eid)
-			if not ShapeVisibility.edge_visible(ctx.doc, eid):
-				continue
-			if _in_rect(ctx.doc.vertices.get_pos(e.a), _press_world, end) and _in_rect(ctx.doc.vertices.get_pos(e.b), _press_world, end):
-				layer_ids[layer_id] = true
-		for fid in ctx.doc.faces.ids_in_layer(layer_id):
-			if ctx.canvas != null and not ctx.canvas.is_in_edit_scope(SelectionModel.Kind.FACE, fid):
-				continue
-			if not ShapeVisibility.face_visible(ctx.doc, fid):
-				continue
-			if _loop_in_rect(ctx.doc.faces.get_face(fid).loop, _press_world, end):
-				layer_ids[layer_id] = true
-	var lv := PackedInt32Array()
-	var le := PackedInt32Array()
-	var lf := PackedInt32Array()
-	for lid in layer_ids:
-		var comp := TopologyQueries.layer_component(ctx.doc, int(lid))
-		lv.append_array(PackedInt32Array(comp["vertices"]))
-		le.append_array(PackedInt32Array(comp["edges"]))
-		lf.append_array(PackedInt32Array(comp["faces"]))
-	ctx.selection.add_sets(lv, le, lf)
-
-
-func _loop_in_rect(loop: PackedInt32Array, a: Vector2, b: Vector2) -> bool:
-	for v in loop:
-		if not _in_rect(ctx.doc.vertices.get_pos(int(v)), a, b):
-			return false
-	return not loop.is_empty()
-
-
-## TopologyQueries.connected_component floods across shared vertices/edges with no visibility check of
-## its own, so a hidden shape (or one on a hidden layer/sub-layer) touching a visible one rides
-## along for free -- both Shape mode's box-select and its plain click (_select_target) flood a seed
-## into a whole component and must filter the result before it ever reaches ctx.selection. Edges/
-## faces are dropped by their own hidden flag + (cascading) layer visibility; vertices keep the
-## looser CanvasView.vertex_visible test, since a vertex shared with a still-visible owner must stay
-## selectable.
-func _visible_only(comp: Dictionary) -> Dictionary:
-	var verts: Array[int] = []
-	var edges: Array[int] = []
-	var faces: Array[int] = []
-	for v in comp["vertices"]:
-		if not ShapeVisibility.vertex_visible(ctx.doc, int(v)):
-			continue
-		verts.append(int(v))
-	for e in comp["edges"]:
-		if not ShapeVisibility.edge_visible(ctx.doc, int(e)):
-			continue
-		edges.append(int(e))
-	for f in comp["faces"]:
-		if not ShapeVisibility.face_visible(ctx.doc, int(f)):
-			continue
-		faces.append(int(f))
-	return {"vertices": verts, "edges": edges, "faces": faces}
-
-
-func _in_rect(p: Vector2, a: Vector2, b: Vector2) -> bool:
-	var lo := a.min(b)
-	var hi := a.max(b)
-	return p.x >= lo.x and p.x <= hi.x and p.y >= lo.y and p.y <= hi.y
 
 
 ## Locks a move delta to the nearest of the 8 cardinal/diagonal directions (Shift while dragging).
