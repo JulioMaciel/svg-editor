@@ -4353,22 +4353,22 @@ func test_box_select_over_tiles() -> void:
 	await _await_frames(2)
 	var ra := _tile_for(panel, s["a"]).get_global_rect()
 	var rb := _tile_for(panel, s["b"]).get_global_rect()
-	panel._box_begin(ra.position - Vector2(2, 2), false)
-	panel._box_drag(rb.get_center())
-	assert_true(panel._box_overlay.visible)
+	panel._box.begin(ra.position - Vector2(2, 2), false)
+	panel._box.drag(rb.get_center())
+	assert_true(panel._box.overlay.visible)
 	assert_true(_tile_for(panel, s["a"]).is_row_active())  # live highlight
-	panel._box_finish()
-	assert_false(panel._box_overlay.visible)
+	panel._box.finish()
+	assert_false(panel._box.overlay.visible)
 	assert_true(panel._selected_shape_keys.has(panel._shape_key(s["id"], s["a"])))
 	assert_true(panel._selected_shape_keys.has(panel._shape_key(s["id"], s["b"])))
 	assert_false(panel._selected_shape_keys.has(panel._shape_key(s["id"], s["c"])))
 	var rc := _tile_for(panel, s["c"]).get_global_rect()
-	panel._box_begin(rc.end + Vector2(2, 2), true)  # Ctrl: add
-	panel._box_drag(rc.get_center())
-	panel._box_finish()
+	panel._box.begin(rc.end + Vector2(2, 2), true)  # Ctrl: add
+	panel._box.drag(rc.get_center())
+	panel._box.finish()
 	assert_eq(panel._selected_shape_keys.size(), 3)
-	panel._box_begin(Vector2(ra.position.x, 590.0), false)
-	panel._box_finish()  # a click on empty space
+	panel._box.begin(Vector2(ra.position.x, 590.0), false)
+	panel._box.finish()  # a click on empty space
 	assert_true(panel._selected_shape_keys.is_empty())
 
 

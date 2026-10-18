@@ -367,6 +367,7 @@ func _init() -> void:
 	_hover_card = LayersHoverCard.new(self)
 	_filt = LayersFilter.new(self)
 	nav = LayersKeyNav.new(self)
+	_box = LayersBoxSelect.new(self)
 	add_child(_view_bar)
 	_view_bar.changed.connect(_on_view_changed)
 	_view_bar.filter_changed.connect(_on_filter_changed)
@@ -375,7 +376,7 @@ func _init() -> void:
 	_thumb_scheduler.setup(_thumbs, func() -> Rect2:
 		return _scroll.get_global_rect() if _scroll != null and _scroll.is_inside_tree() else Rect2())
 	_thumb_scheduler.built.connect(_on_thumb_built)
-	add_child(_box_overlay)
+	add_child(_box.overlay)
 
 
 func _notification(what: int) -> void:
@@ -901,10 +902,6 @@ func _add_layer_row(layer_id: int, l: LayerData, show_all: bool = false) -> void
 var _filt: LayersFilter
 
 
-
-
-
-
 ## The filter text changed: rebuild and log what it shows.
 func _on_filter_changed(text: String) -> void:
 	var f := text.strip_edges().to_lower()
@@ -1134,117 +1131,19 @@ func _on_scroll_input(event: InputEvent) -> void:
 			return
 		if mb.button_index == MOUSE_BUTTON_LEFT:
 			if mb.pressed:
-				_box_begin(mb.global_position, mb.ctrl_pressed)
+				_box.begin(mb.global_position, mb.ctrl_pressed)
 			else:
-				_box_finish()
+				_box.finish()
 			_scroll.accept_event()
 		return
 	var mm := event as InputEventMouseMotion
-	if mm != null and _box_press:
-		_box_drag(mm.global_position)
+	if mm != null and _box.press:
+		_box.drag(mm.global_position)
 		_scroll.accept_event()
 
 
-## Box select: a press on empty space arms it; a drag past BOX_THRESHOLD draws a rubber band that
-## live-highlights the shape and Line items it touches (both views, across layers); the release
-## selects them -- replacing the selection, or adding to it with Ctrl. Leaves only: layers and leaves
-## never mix in this panel's selection. A plain click on empty space clears the selection. The band
-## is kept in `_list` coordinates, so it survives the auto-scroll near the dock's edges.
-const BOX_THRESHOLD := 4.0
-const BOX_EDGE := 18.0  # auto-scroll zone at the scroll area's top and bottom
-const BOX_SCROLL_STEP := 12
-var _box_press := false
-var _box_active := false
-var _box_additive := false
-var _box_start := Vector2.ZERO
-var _box_end := Vector2.ZERO
-var _box_base_shapes: Dictionary = {}
-var _box_base_lines: Dictionary = {}
-var _box_overlay := LayersBoxOverlay.new()
-
-
-func _box_begin(global_pos: Vector2, additive: bool) -> void:
-	_hover_card.hide()
-	_box_press = true
-	_box_active = false
-	_box_additive = additive
-	_box_start = _to_list(global_pos)
-	_box_end = _box_start
-	_box_base_shapes = _selected_shape_keys.duplicate(true) if additive else {}
-	_box_base_lines = _selected_line_keys.duplicate(true) if additive else {}
-
-
-func _box_drag(global_pos: Vector2) -> void:
-	_box_end = _to_list(global_pos)
-	if not _box_active and _box_start.distance_to(_box_end) < BOX_THRESHOLD:
-		return
-	_box_active = true
-	if _scroll != null:
-		var area := _scroll.get_global_rect()
-		if global_pos.y < area.position.y + BOX_EDGE:
-			_scroll.scroll_vertical -= BOX_SCROLL_STEP
-		elif global_pos.y > area.end.y - BOX_EDGE:
-			_scroll.scroll_vertical += BOX_SCROLL_STEP
-		_box_end = _to_list(global_pos)
-	var hit: Dictionary[Control, bool] = {}
-	for item in _box_hits():
-		hit[item] = true
-	for child in _items():
-		var id := LayersIdentity.of(child)
-		match id.get("kind", ""):
-			"shape":
-				(child as PanelRow).set_row_active(hit.has(child as Control) or _box_base_shapes.has(_shape_key(int(id["layer_id"]), int(id["seed_id"]))))
-			"line":
-				(child as PanelRow).set_row_active(hit.has(child as Control) or _box_base_lines.has(_line_key(int(id["layer_id"]), int(id["line_id"]))))
-			"layer":
-				(child as PanelRow).set_row_active(false)
-	var r := _box_rect()
-	_box_overlay.show_rect(Rect2(_list.get_global_transform() * r.position, r.size))
-
-
-func _box_finish() -> void:
-	if not _box_press:
-		return
-	_box_press = false
-	_box_overlay.hide_rect()
-	if not _box_active:
-		if not _box_additive:
-			clear_selection()  # a plain click on empty space
-		return
-	_box_active = false
-	var hits := _box_hits()
-	_selected_shape_keys = _box_base_shapes
-	_selected_line_keys = _box_base_lines
-	_selected_layer_ids.clear()
-	for item in hits:
-		var id := LayersIdentity.of(item)
-		if id["kind"] == "shape":
-			_selected_shape_keys[_shape_key(int(id["layer_id"]), int(id["seed_id"]))] = {"layer_id": id["layer_id"], "seed_id": id["seed_id"]}
-		elif id["kind"] == "line":
-			_selected_line_keys[_line_key(int(id["layer_id"]), int(id["line_id"]))] = {"layer_id": id["layer_id"], "line_id": id["line_id"]}
-	_box_base_shapes = {}
-	_box_base_lines = {}
-	_emit_panel_selection()
-	_persist_state()
-	_deferred_refresh()
-	DebugLog.line("[layers] box n=%d%s" % [hits.size(), " add" if _box_additive else ""])
-
-
-func _box_rect() -> Rect2:
-	return Rect2(_box_start, Vector2.ZERO).expand(_box_end)
-
-
-## Shape and Line items the band touches, in on-screen order.
-func _box_hits() -> Array[Control]:
-	var r := _box_rect()
-	var out: Array[Control] = []
-	for child in _items():
-		if not (child is ShapeItem or child is LineItem):
-			continue
-		var c := child as Control
-		if Rect2(_to_list(c.global_position), c.size).intersects(r, true):
-			out.append(c)
-	return out
+## Box select (LayersBoxSelect).
+var _box: LayersBoxSelect
 
 
 func _to_list(global_pos: Vector2) -> Vector2:
@@ -1253,10 +1152,6 @@ func _to_list(global_pos: Vector2) -> Vector2:
 
 ## Arrow-key navigation (LayersKeyNav).
 var nav: LayersKeyNav
-
-
-
-
 
 
 # --- Canvas hover -> item -----------------------------------------------------------------------
@@ -1298,15 +1193,6 @@ func _line_item_for(line_id: int) -> LineItem:
 
 
 # --- Hover card (ShapeHoverCard) ----------------------------------------------------------------
-
-
-
-
-
-
-
-
-
 
 
 # --- Row reuse (reconcile) ----------------------------------------------------------------------
@@ -1788,8 +1674,6 @@ func _emit_panel_selection() -> void:
 		var d: Dictionary = _selected_line_keys[k]
 		shapes.append({"line_id": int(d["line_id"])})
 	panel_selection_changed.emit(shapes)
-
-
 
 
 ## Single-row select, keyed by the same identity dict _range_select uses -- the no-anchor fallback's
