@@ -631,15 +631,6 @@ func _box_corner(cell: Vector2i) -> Vector2:
 	return ctx.canvas.cursor_world() if ctx.canvas != null else Vector2(cell)
 
 
-
-
-
-
-
-
-
-
-
 ## Locks a move delta to the nearest of the 8 cardinal/diagonal directions (Shift while dragging).
 func _constrain(d: Vector2i) -> Vector2i:
 	var ax := absi(d.x)

@@ -150,8 +150,7 @@ func _bench_asset(key: String) -> void:
 	var bounds := ExportBounds.compute(doc)
 	var box := await _time(func(_i: int) -> void:
 		_shell._selection.clear()
-		tool._press_cell = Vector2i(bounds.position) - Vector2i(2, 2)
-		tool._box_shapes(Vector2i(bounds.end) + Vector2i(2, 2)), 2, 5)
+		EditMarquee.apply(tool.ctx, EditTool.Mode.SHAPE, Vector2(bounds.position) - Vector2(2, 2), Vector2(bounds.end) + Vector2(2, 2)), 2, 5)
 	_row("box select all (%d)" % _shell._selection.count(), box, base)
 	_shell._selection.clear()
 	await _frames(3)
