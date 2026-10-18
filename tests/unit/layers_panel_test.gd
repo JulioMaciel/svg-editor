@@ -4307,17 +4307,17 @@ func test_arrow_keys_navigate_the_list() -> void:
 	panel.size = Vector2(300, 600)
 	var s := _two_shapes_expanded(panel)
 	await _await_frames(2)
-	assert_false(panel.try_navigate(_key(KEY_DOWN)))  # mouse not over the panel
+	assert_false(panel.nav.try_navigate(_key(KEY_DOWN)))  # mouse not over the panel
 	panel._mouse_over = true
-	assert_true(panel.try_navigate(_key(KEY_DOWN)))  # nothing selected: the first item (the layer row)
+	assert_true(panel.nav.try_navigate(_key(KEY_DOWN)))  # nothing selected: the first item (the layer row)
 	await _await_frames(1)
 	assert_true(panel._selected_layer_ids.has(s["id"]))
-	panel.try_navigate(_key(KEY_DOWN))
+	panel.nav.try_navigate(_key(KEY_DOWN))
 	await _await_frames(1)
 	var rows := _shape_rows(panel)
 	assert_eq(panel._selected_shape_keys.size(), 1)
 	assert_true(panel._selected_shape_keys.has(panel._shape_key(s["id"], rows[0].seed_id)))
-	panel.try_navigate(_key(KEY_DOWN, true))
+	panel.nav.try_navigate(_key(KEY_DOWN, true))
 	await _await_frames(1)
 	assert_eq(panel._selected_shape_keys.size(), 2)
 
@@ -4333,11 +4333,11 @@ func test_arrow_keys_step_through_tiles() -> void:
 	panel._mouse_over = true
 	_press_tile(_tile_for(panel, s["a"]), _click(Vector2(20.0, 40.0)))
 	await _await_frames(1)
-	panel.try_navigate(_key(KEY_RIGHT))
+	panel.nav.try_navigate(_key(KEY_RIGHT))
 	await _await_frames(1)
 	assert_true(panel._selected_shape_keys.has(panel._shape_key(s["id"], s["b"])))
 	assert_eq(panel._selected_shape_keys.size(), 1)
-	panel.try_navigate(_key(KEY_LEFT))
+	panel.nav.try_navigate(_key(KEY_LEFT))
 	await _await_frames(1)
 	assert_true(panel._selected_shape_keys.has(panel._shape_key(s["id"], s["a"])))
 

@@ -1110,7 +1110,7 @@ func _unhandled_key_input(event: InputEvent) -> void:
 		get_viewport().set_input_as_handled()
 		return
 	# Arrows over the Layers panel move its selection; anywhere else they stay the canvas nudge.
-	if k.keycode in [KEY_UP, KEY_DOWN, KEY_LEFT, KEY_RIGHT] and _layers.try_navigate(k):
+	if k.keycode in [KEY_UP, KEY_DOWN, KEY_LEFT, KEY_RIGHT] and _layers.nav.try_navigate(k):
 		get_viewport().set_input_as_handled()
 		return
 	var action := _shortcuts.resolve(k.get_keycode_with_modifiers())

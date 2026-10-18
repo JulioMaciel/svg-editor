@@ -449,11 +449,11 @@ the text labels are tooltips, to fit 245 px), then a **name filter** and **Expan
 - **Ctrl+wheel** over the grid steps tile size (`LayersViewBar.step`: Size ± 4 on Auto, one column
   fewer / more when fixed), live, committed once per burst (0.4 s). Caught on `_scroll.gui_input`,
   which fires before the ScrollContainer scrolls; a plain wheel still scrolls.
-- **Arrow keys** over the panel (editor_shell calls `try_navigate` before its shortcut dispatch, like
+- **Arrow keys** over the panel (editor_shell calls `nav.try_navigate` before its shortcut dispatch, like
   F2 -- elsewhere they stay the canvas nudge): Up / Down go to the nearest item above / below by
   global centres (a tile to the one in its column, the last grid row to the next layer row), Left /
   Right to the previous / next item in on-screen order (a grid row-major). A plain arrow selects like a
-  click; Shift extends a range from the anchor (`_nav_cursor` is where the next key starts).
+  click; Shift extends a range from the anchor (`nav.cursor` is where the next key starts).
 - **Box select** (both views): a press on EMPTY space -- a flow's gaps and margin, below the last row;
   rows and tiles accept their own presses -- then a drag past 4 px draws a rubber band (top-level
   `LayersBoxOverlay`) that live-highlights the shape and Line items it touches, across layers, and
@@ -578,7 +578,7 @@ from `ShapeThumbnail.Cache` (keyed on `FaceSignature` + paint + paint order) dra
 `ThumbnailPainter` on a contrast well -- never rebuilt for an unchanged shape, never re-fingerprinted
 by a panel-local rebuild, and never built by a refresh (`ThumbnailScheduler` does, budgeted per frame,
 on-screen first); a picture shows a shape as it looks visible. Arrow keys over the panel navigate it
-(editor_shell asks `try_navigate` first, like F2); box select, the name filter and canvas-hover
+(editor_shell asks `nav.try_navigate` first, like F2); box select, the name filter and canvas-hover
 lighting are panel-local and never touch the document.
 
 

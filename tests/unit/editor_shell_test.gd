@@ -511,7 +511,7 @@ func _arrow(code: Key) -> InputEventKey:
 	return k
 
 
-## Arrows over the Layers panel walk its selection (LayersPanel.try_navigate) instead of nudging; with
+## Arrows over the Layers panel walk its selection (LayersKeyNav.try_navigate) instead of nudging; with
 ## the mouse elsewhere they stay the canvas nudge.
 func test_arrows_over_the_layers_panel_navigate_instead_of_nudging() -> void:
 	var shell := await _mount_shell()
@@ -520,11 +520,11 @@ func test_arrows_over_the_layers_panel_navigate_instead_of_nudging() -> void:
 	shell._selection.add(SelectionModel.Kind.VERTEX, vid)
 	shell._layers._mouse_over = false
 	shell._unhandled_key_input(_arrow(KEY_RIGHT))
-	assert_true(shell._layers._nav_cursor.is_empty())  # the panel stayed out of it
+	assert_true(shell._layers.nav.cursor.is_empty())  # the panel stayed out of it
 	var before := shell._doc.vertices.get_pos(vid)
 	shell._layers._mouse_over = true
 	shell._unhandled_key_input(_arrow(KEY_RIGHT))
-	assert_false(shell._layers._nav_cursor.is_empty())
+	assert_false(shell._layers.nav.cursor.is_empty())
 	assert_eq(shell._doc.vertices.get_pos(vid), before)  # ...and nothing was nudged
 
 

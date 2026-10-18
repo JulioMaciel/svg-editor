@@ -366,6 +366,7 @@ var _hover_card: LayersHoverCard
 func _init() -> void:
 	_hover_card = LayersHoverCard.new(self)
 	_filt = LayersFilter.new(self)
+	nav = LayersKeyNav.new(self)
 	add_child(_view_bar)
 	_view_bar.changed.connect(_on_view_changed)
 	_view_bar.filter_changed.connect(_on_filter_changed)
@@ -747,7 +748,7 @@ func update_selection(faces: Array[int], edges: Array[int], verts: Array[int], l
 		var row := child as PanelRow
 		if row == null:
 			continue
-		var id := _row_identity(child)
+		var id := LayersIdentity.of(child)
 		match id.get("kind", ""):
 			"shape":
 				row.set_row_active(_selected_shape_keys.has(_shape_key(int(id["layer_id"]), int(id["seed_id"]))))
@@ -1189,7 +1190,7 @@ func _box_drag(global_pos: Vector2) -> void:
 	for item in _box_hits():
 		hit[item] = true
 	for child in _items():
-		var id := _row_identity(child)
+		var id := LayersIdentity.of(child)
 		match id.get("kind", ""):
 			"shape":
 				(child as PanelRow).set_row_active(hit.has(child as Control) or _box_base_shapes.has(_shape_key(int(id["layer_id"]), int(id["seed_id"]))))
@@ -1216,7 +1217,7 @@ func _box_finish() -> void:
 	_selected_line_keys = _box_base_lines
 	_selected_layer_ids.clear()
 	for item in hits:
-		var id := _row_identity(item)
+		var id := LayersIdentity.of(item)
 		if id["kind"] == "shape":
 			_selected_shape_keys[_shape_key(int(id["layer_id"]), int(id["seed_id"]))] = {"layer_id": id["layer_id"], "seed_id": id["seed_id"]}
 		elif id["kind"] == "line":
@@ -1250,102 +1251,12 @@ func _to_list(global_pos: Vector2) -> Vector2:
 	return _list.get_global_transform().affine_inverse() * global_pos
 
 
-# --- Keyboard navigation ------------------------------------------------------------------------
-## The item the last arrow key landed on -- where the next one starts (a shift-range keeps its anchor
-## at `_range_anchor` while this moves).
-var _nav_cursor: Dictionary = {}
+## Arrow-key navigation (LayersKeyNav).
+var nav: LayersKeyNav
 
 
-## Arrow keys over the panel (editor_shell calls this before its shortcut dispatch, like F2): Up / Down
-## move to the nearest item above / below (rows, and tiles by column -- geometry, so it crosses from a
-## grid to the next layer row), Left / Right to the previous / next item in on-screen order (a grid
-## row-major). A plain arrow selects the item as a click would; Shift extends a range from the anchor.
-## Returns false -- the key goes on to the canvas nudge -- unless the mouse is over the panel.
-func try_navigate(k: InputEventKey) -> bool:
-	if not _mouse_over or _doc == null or k.ctrl_pressed or k.alt_pressed or k.meta_pressed:
-		return false
-	var dir := Vector2i.ZERO
-	match k.keycode:
-		KEY_UP:
-			dir = Vector2i(0, -1)
-		KEY_DOWN:
-			dir = Vector2i(0, 1)
-		KEY_LEFT:
-			dir = Vector2i(-1, 0)
-		KEY_RIGHT:
-			dir = Vector2i(1, 0)
-	if dir == Vector2i.ZERO:
-		return false
-	var items := _nav_items()
-	if items.is_empty():
-		return false
-	var cur := _nav_find(items, _nav_cursor)
-	if cur == null:
-		cur = _nav_find(items, _range_anchor)
-	if cur == null:
-		for it in items:
-			if (it as PanelRow).is_row_active():
-				cur = it
-				break
-	var target: Control = null
-	if cur == null:
-		target = items[0]
-	elif dir.y == 0:
-		var i := items.find(cur) + dir.x
-		target = items[i] if i >= 0 and i < items.size() else null
-	else:
-		target = _nav_vertical(cur, items, dir.y)
-	if target == null:
-		return true  # at an edge: consumed, nothing moves
-	var id := _row_identity(target)
-	if k.shift_pressed:
-		if _range_anchor.is_empty() and cur != null:
-			_range_anchor = _row_identity(cur)
-		_range_select(id)
-	else:
-		_select_single(id)
-	_nav_cursor = id
-	_scroll_row_into_view(target)
-	return true
 
 
-## Every selectable item on screen (layer rows, shape and Line rows/tiles), in on-screen order.
-func _nav_items() -> Array[Control]:
-	var out: Array[Control] = []
-	for child in _items():
-		if (child is LayerRow or child is ShapeItem or child is LineItem) and (child as Control).is_visible_in_tree():
-			out.append(child)
-	return out
-
-
-func _nav_find(items: Array[Control], identity: Dictionary) -> Control:
-	if identity.is_empty():
-		return null
-	for it in items:
-		if _identity_matches(_row_identity(it), identity):
-			return it
-	return null
-
-
-## The nearest item above (`dy` -1) or below (+1) `cur`, by global centres -- straight lines first
-## (sideways distance weighs double), so a tile goes to the one in its column and the last grid row
-## to the next layer row.
-func _nav_vertical(cur: Control, items: Array[Control], dy: int) -> Control:
-	var c := cur.get_global_rect().get_center()
-	var best: Control = null
-	var best_score := INF
-	for it in items:
-		if it == cur:
-			continue
-		var p := it.get_global_rect().get_center()
-		var along := (p.y - c.y) * float(dy)
-		if along <= 1.0:
-			continue
-		var score := along + absf(p.x - c.x) * 2.0
-		if score < best_score:
-			best = it
-			best_score = score
-	return best
 
 
 # --- Canvas hover -> item -----------------------------------------------------------------------
@@ -1879,33 +1790,6 @@ func _emit_panel_selection() -> void:
 	panel_selection_changed.emit(shapes)
 
 
-## Row identity tuple for range-select math, read straight off the live row Control -- `_items()` is
-## already in exact on-screen order (respecting whatever's currently expanded/collapsed; a grid's
-## tiles row-major), so no separate flat-order bookkeeping is needed. {} for anything that isn't one
-## of the three selectable kinds (a shape or a Line is a row or a tile alike).
-func _row_identity(row: Node) -> Dictionary:
-	if row is ShapeItem:
-		var sr := row as ShapeItem
-		return {"kind": "shape", "layer_id": sr.layer_id, "seed_id": sr.seed_id}
-	if row is LineItem:
-		var lr := row as LineItem
-		return {"kind": "line", "layer_id": lr.layer_id, "line_id": lr.line_id}
-	if row is LayerRow:
-		return {"kind": "layer", "layer_id": (row as LayerRow).layer_id}
-	return {}
-
-
-func _identity_matches(a: Dictionary, b: Dictionary) -> bool:
-	if a.is_empty() or b.is_empty() or a["kind"] != b["kind"]:
-		return false
-	match a["kind"]:
-		"layer":
-			return a["layer_id"] == b["layer_id"]
-		"shape":
-			return a["layer_id"] == b["layer_id"] and a["seed_id"] == b["seed_id"]
-		"line":
-			return a["layer_id"] == b["layer_id"] and a["line_id"] == b["line_id"]
-	return false
 
 
 ## Single-row select, keyed by the same identity dict _range_select uses -- the no-anchor fallback's
@@ -1935,10 +1819,10 @@ func _range_select(target: Dictionary) -> void:
 	var anchor_idx := -1
 	var target_idx := -1
 	for i in rows.size():
-		var id := _row_identity(rows[i])
-		if _identity_matches(id, _range_anchor):
+		var id := LayersIdentity.of(rows[i])
+		if LayersIdentity.same(id, _range_anchor):
 			anchor_idx = i
-		if _identity_matches(id, target):
+		if LayersIdentity.same(id, target):
 			target_idx = i
 	if anchor_idx == -1 or target_idx == -1:
 		_select_single(target)
@@ -1949,7 +1833,7 @@ func _range_select(target: Dictionary) -> void:
 	_selected_layer_ids.clear()
 	_selected_line_keys.clear()
 	for i in range(lo, hi + 1):
-		var id := _row_identity(rows[i])
+		var id := LayersIdentity.of(rows[i])
 		match id.get("kind", ""):
 			"layer":
 				_selected_layer_ids[int(id["layer_id"])] = true
