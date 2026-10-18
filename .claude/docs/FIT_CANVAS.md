@@ -309,3 +309,7 @@ and fills through the canvas's own `FillTriangulator`: `CanvasGhosts.set_asset` 
 `_draw()` stop after the grid so nothing draws under or over it, with triangle lists computed once by the
 planner. Simplify skips faces in a Component tree (their vertices are addressed by id from the instances'
 maps). Full detail, real-asset numbers and known gaps in `.claude/docs/FIT_CANVAS.md`.
+
+## Sticky detail (2026-10-18)
+
+The last APPLIED detail ("amt") is remembered (`UI_FIT_DETAIL`) and seeds the slider on open; the target frame is asset-specific and is never stored.

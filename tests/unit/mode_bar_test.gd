@@ -155,3 +155,10 @@ func test_the_outline_mode_button_is_last_and_carries_key_zero() -> void:
 	assert_true(last == mb.button_for(ToolBar.Btn.OUTLINE))
 	assert_eq(ModeBar.BTN_ACTION[ToolBar.Btn.OUTLINE], ShortcutActions.MODE_OUTLINE)
 	assert_contains(last.tooltip_text, "Outline")
+
+
+func test_mode_tooltips_name_the_right_click() -> void:
+	var bar := ModeBar.new()
+	_mount(bar)
+	for btn in [ToolBar.Btn.VERTEX, ToolBar.Btn.EDGE, ToolBar.Btn.FACE, ToolBar.Btn.SHAPE, ToolBar.Btn.CURVE, ToolBar.Btn.LAYER]:
+		assert_contains(bar.button_for(btn).tooltip_text, "Right-click")

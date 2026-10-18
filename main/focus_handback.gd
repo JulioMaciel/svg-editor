@@ -15,6 +15,8 @@ static func attach(tree: SceneTree) -> void:
 static func wire(node: Node) -> void:
 	if node is LineEdit:
 		var edit := node as LineEdit
+		if edit.get_parent() is SpinBox:
+			edit.select_all_on_focus = true  # a click into a number field selects it, so typing replaces the value
 		edit.text_submitted.connect(func(_text: String) -> void: edit.release_focus())
 		edit.gui_input.connect(func(event: InputEvent) -> void: _on_edit_input(edit, event))
 	elif node is Slider:

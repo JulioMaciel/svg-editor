@@ -19,6 +19,7 @@ func build() -> Dictionary[StringName, Callable]:
 	d[ShortcutActions.FILE_SAVE] = _shell._save
 	d[ShortcutActions.FILE_SAVE_AS] = _shell._save_as
 	d[ShortcutActions.FILE_EXPORT] = _shell._export_now
+	d[ShortcutActions.FILE_PREVIOUS_ASSET] = _shell._open_previous_asset
 	d[ShortcutActions.SVG_PASTE] = _shell._svg_import.paste
 	d[ShortcutActions.SVG_PASTE_AS_GRID] = _shell._svg_import.paste_as_grid
 	d[ShortcutActions.SVG_OPEN_FILE] = _shell._open_svg

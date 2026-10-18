@@ -40,6 +40,7 @@ func _ready() -> void:
 	hb.add_child(_reference)
 	hb.add_child(_tiling)
 	hb.add_child(_export)
+	_export.mouse_filter = Control.MOUSE_FILTER_STOP  # a Label ignores the mouse by default; the FAILED reason is a tooltip
 	hb.add_child(_export_btn)
 	hb.add_child(_export_progress)
 	hb.add_child(_verbose_log)
@@ -50,9 +51,9 @@ func _ready() -> void:
 	_setup_verbose_log()
 	_setup_log_to_clipboard()
 	_action_result.add_theme_color_override(&"font_color", ThemeProvider.COLOR_ACCENT)
-	set_cursor_cell(Vector2i.ZERO)
+	set_cursor_point(Vector2.ZERO)
 	set_zoom(1.0)
-	set_selection_count(0)
+	set_selection_text("0")
 	set_active_layer("")
 	set_model_counts("")
 	set_canvas_size(Vector2i.ZERO)
@@ -158,16 +159,18 @@ func set_verbose_log(on: bool) -> void:
 	_verbose_log.set_pressed_no_signal(on)
 
 
-func set_cursor_cell(c: Vector2i) -> void:
-	_cursor.text = "cell  %d, %d" % [c.x, c.y]
-
-
 func set_zoom(z: float) -> void:
 	_zoom.text = "zoom  %d%%" % roundi(z * 100.0)
 
 
-func set_selection_count(n: int) -> void:
-	_selection.text = "selected  %d" % n
+## The pointer's grid-space position at the 0.1 snap (what a vertex placed here would get).
+func set_cursor_point(p: Vector2) -> void:
+	_cursor.text = "at  %.1f, %.1f" % [p.x, p.y]
+
+
+## The selection summary from `SelectionReadout.text` ("3 shapes · 4.2×3.0").
+func set_selection_text(text: String) -> void:
+	_selection.text = "selected  %s" % text
 
 
 func set_active_layer(layer_name: String) -> void:
@@ -245,15 +248,17 @@ func _show_result(text: String, color: Color, hold_sec: float) -> void:
 ## Manual atlas-export result — export only fires when the user clicks the pending pill or hits
 ## Ctrl+E, with no dialog to watch, so a failure (unwritable/unmounted target dir, etc.) needs to
 ## surface somewhere persistent.
-func set_export_status(ok: bool) -> void:
+func set_export_status(ok: bool, reason: String = "") -> void:
 	set_export_running(false)
 	set_export_pending(false)
 	if ok:
 		_export.remove_theme_color_override(&"font_color")
 		_export.text = "export ✓ %s" % Time.get_time_string_from_system()
+		_export.tooltip_text = ""
 	else:
 		_export.add_theme_color_override(&"font_color", ThemeProvider.COLOR_WARNING)
 		_export.text = "export ✗ FAILED"
+		_export.tooltip_text = reason
 
 
 ## Toggles between the passive "export ✓ <time>" label and a clickable pill button while an edit is

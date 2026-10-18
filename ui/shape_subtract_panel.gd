@@ -164,6 +164,15 @@ func min_area() -> float:
 	return _slider_to_area(_area_slider.value)
 
 
+## Silent seed of the slider from a real area (the sticky last-applied value); the shell re-plans after.
+func set_min_area(area: float) -> void:
+	if _area_slider == null:
+		return
+	_generation += 1
+	_area_slider.set_value_no_signal(_area_to_slider(area))
+	_area_value.text = _format_area(min_area())
+
+
 ## Which of the two ops this panel is currently reporting on -- see `_z`. Z mode has no single
 ## cutter, so its row is hidden outright rather than left showing a stale "--": every selected shape
 ## both cuts and is cut, and the only thing worth naming is how many were replaced.

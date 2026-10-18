@@ -741,3 +741,7 @@ new seam. Its preview is the in-place ghost (opaque, at each shape's own paint s
 converted asset (maga5 239 faces, maga3_copy 204) plans in 1.2-1.5s. `tools/bench_subtract_z.gd -- --audit <asset...>`
 measures the contract on real art (shared area and changed pixels after Apply). Full detail,
 including every known gap (the refit fallback is not the authored curve, pattern UV reseating), in `.claude/docs/SUBTRACT.md`.
+
+## Sticky min area (2026-10-18)
+
+The last APPLIED min area is remembered per mode (`UI_SUBTRACT_MIN_AREA_MILLI` / `UI_SUBTRACT_Z_MIN_AREA_MILLI`, area x 1000) and seeds the slider on open (`SubtractController.open`); a cancelled or refused run stores nothing.

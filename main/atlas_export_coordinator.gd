@@ -43,6 +43,10 @@ const SHADER_FILENAME := "crisp_edges_atlas.gdshader"
 const WIND_SHADER_FILENAME := "crisp_edges_atlas_wind.gdshader"
 
 var _library: TextureLibrary
+
+## Why the last `run_export` failed ("" after a success): the failing steps with their Error names and the target
+## dir. The status bar shows it as the "export ✗ FAILED" tooltip.
+var last_failure: String = ""
 ## Own TextureBaker instance for hand-painted-texture faces (see CLAUDE.md "Texturized colors" /
 ## "Hand-painted texture fill") — deliberately NOT the shell's live-editing TextureWorkspace.baker.
 ## Export runs off its own independent debounce and can fire mid-edit; sharing one
@@ -438,6 +442,9 @@ func run_export(store: AssetStore) -> bool:
 
 	var ok := pages_err == OK and shader_err == OK and wind_shader_err == OK and manifest_err == OK \
 		and classes_err == OK and textures_err == OK
+	last_failure = "" if ok else _failure_reason({"atlas page write": pages_err, "shader write": shader_err,
+		"wind shader write": wind_shader_err, "manifest write": manifest_err, "asset classes write": classes_err,
+		"textures write": textures_err}, target_dir)
 	export_phase_progress.emit("write", 1, 1)
 	export_item_logged.emit(summary.trim_prefix("[atlas] "))
 	export_item_logged.emit("export finished: %s" % ("OK" if ok else "FAILED"))
@@ -621,3 +628,12 @@ static func _write_text(path: String, text: String) -> Error:
 	f.store_string(text)
 	f.close()
 	return OK
+
+
+static func _failure_reason(errors: Dictionary, target_dir: String) -> String:
+	var parts: PackedStringArray = []
+	for step: String in errors:
+		var err: int = errors[step]
+		if err != OK:
+			parts.append("%s: %s" % [step, error_string(err)])
+	return "%s (target: %s)" % [", ".join(parts), target_dir]

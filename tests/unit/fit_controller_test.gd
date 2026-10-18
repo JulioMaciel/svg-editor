@@ -176,3 +176,14 @@ func test_a_document_kind_switch_closes_the_fit_panel() -> void:
 	assert_false(shell._canvas.ghosts.is_armed())
 
 
+
+
+## The last APPLIED detail is sticky.
+func test_fit_reopens_at_the_last_applied_detail() -> void:
+	var shell := await _mount_shell()
+	_fit_doc(shell)
+	shell._fit.open()
+	shell._fit.panel.set_strength(55.0)
+	shell._fit.apply()
+	shell._fit.open()
+	assert_eq(shell._fit.panel.strength(), 55.0)

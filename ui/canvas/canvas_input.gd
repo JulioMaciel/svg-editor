@@ -8,12 +8,15 @@ const PICK_DOUBLE_CLICK_LATCH_MSEC := 500
 const WHEEL_ZOOM_STEP := 1.1  # zoom factor of one wheel notch
 const SIDE_BUTTON_NOTCHES := 5  # a side mouse button (4 in / 5 out) zooms this many wheel notches
 const MIDDLE_CLICK_MOVE_TOL := 4.0  # px moved during a middle-button press before it counts as a pan drag, not a click
+const PAN_GESTURE_GAIN := 8.0  # px per unit of a trackpad pan gesture delta
 
 var panning := false
 var dragging := false
 var middle_press_screen := Vector2.ZERO
 var middle_moved := false
 var middle_alt := false  # Alt was held when the middle button went down (or comes up) -- a different gesture
+var space_pan := false  # a Space + left drag is the pan in progress (ends on the left release)
+var space_down: Callable = Input.is_key_pressed.bind(KEY_SPACE)  # tests swap it; key state cannot be injected headless
 var pick_swallow_release := false
 var pick_latch_until_msec := 0
 
@@ -28,14 +31,24 @@ func button(mb: InputEventMouseButton) -> void:
 	_canvas._cursor_screen = mb.position
 	if mb.pressed and _canvas.is_inside_tree():
 		_canvas.get_viewport().gui_release_focus()  # a field edited in the dock must not keep the keyboard (FocusHandback)
+	if mb.button_index == MOUSE_BUTTON_LEFT and (space_pan or (mb.pressed and _space_pan_ready())):
+		# Space + left drag pans exactly like a middle drag (the usual hand tool); never reaches a tool or a pick.
+		space_pan = mb.pressed
+		panning = mb.pressed
+		middle_moved = true
+		_canvas._refresh_cursor()
+		_canvas.accept_event()
+		return
 	if mb.button_index == MOUSE_BUTTON_MIDDLE:
 		if mb.pressed:
 			panning = true
 			middle_press_screen = mb.position
 			middle_moved = false
 			middle_alt = mb.alt_pressed
+			_canvas._refresh_cursor()
 		else:
 			panning = false
+			_canvas._refresh_cursor()
 			if not middle_moved:
 				_canvas.middle_clicked.emit(_canvas.get_global_mouse_position(), middle_alt or mb.alt_pressed)
 		_canvas.accept_event()
@@ -121,6 +134,28 @@ func face_under_cursor() -> int:
 	return Picker.topmost_face(_canvas._doc, _canvas._cursor_screen, _canvas._cam.pan, _canvas._cam.zoom, _canvas._cam.base_cell_px)
 
 
+## Space held with no text field owning the keyboard -- the hand tool's arming.
+func _space_pan_ready() -> bool:
+	if not space_down.call():
+		return false
+	var owner: Control = _canvas.get_viewport().gui_get_focus_owner()
+	return owner == null or not (owner is LineEdit or owner is TextEdit)
+
+
+## Trackpad pinch: zooms about the pointer.
+func magnify(g: InputEventMagnifyGesture) -> void:
+	_canvas.zoom_at(g.position, g.factor)
+	_canvas.accept_event()
+
+
+## Trackpad two-finger scroll: pans the view.
+func pan_gesture(g: InputEventPanGesture) -> void:
+	_canvas._cam.pan -= g.delta * PAN_GESTURE_GAIN
+	_canvas._queue_view_redraw()
+	_canvas.view_changed.emit()
+	_canvas.accept_event()
+
+
 func motion(mm: InputEventMouseMotion) -> void:
 	_canvas._cursor_screen = mm.position
 	if panning:
@@ -130,6 +165,10 @@ func motion(mm: InputEventMouseMotion) -> void:
 		_canvas._queue_view_redraw()
 		_canvas.view_changed.emit()
 		return
+	var point: Vector2 = _canvas._cam.screen_to_world(mm.position).snappedf(0.1)
+	if point != _canvas._cursor_point:
+		_canvas._cursor_point = point
+		_canvas.cursor_point_moved.emit(point)
 	var cell := _canvas._cell_at(mm.position)
 	if cell != _canvas._cursor_cell:
 		_canvas._cursor_cell = cell

@@ -7,6 +7,7 @@ extends Control
 ## pointer_* signals and read the cursor cell).
 
 signal cursor_moved(cell: Vector2i)        # cell-granular: fires only when the snapped cell changes (status bar)
+signal cursor_point_moved(world: Vector2)   # the pointer at the 0.1 snap: fires only when that rounded point changes (status bar)
 signal view_changed
 signal pointer_pressed(cell: Vector2i, additive: bool)
 signal pointer_double_clicked(cell: Vector2i)  # left button double-click, in place of pointer_pressed for that press
@@ -78,6 +79,8 @@ var ghosts: CanvasGhosts = CanvasGhosts.new()
 ## The view transform (pan / zoom / px per cell) and its conversions.
 var _cam: CanvasCamera = CanvasCamera.new()
 var _cursor_cell := Vector2i.ZERO
+var _cursor_point := Vector2.INF  # last 0.1-snapped pointer position emitted by cursor_point_moved
+var _tool_cursor: Control.CursorShape = Control.CURSOR_ARROW
 var _cursor_screen := Vector2.ZERO
 ## The mouse handling (CanvasInput).
 var input: CanvasInput = CanvasInput.new(self)
@@ -361,13 +364,29 @@ func set_face_pick_mode(on: bool) -> void:
 	if on == _face_pick_mode:
 		return
 	_face_pick_mode = on
-	mouse_default_cursor_shape = Control.CURSOR_CROSS if on else Control.CURSOR_ARROW
+	_refresh_cursor()
 	highlights.clear_hover_preview()
 	highlights.clear_hover()
 
 
 func is_face_pick_mode() -> bool:
 	return _face_pick_mode
+
+
+## The cursor the active tool wants over the canvas (a crosshair for the drawing tools); pick mode and an
+## active pan override it in `_refresh_cursor`.
+func set_tool_cursor(shape: Control.CursorShape) -> void:
+	_tool_cursor = shape
+	_refresh_cursor()
+
+
+func _refresh_cursor() -> void:
+	if _face_pick_mode:
+		mouse_default_cursor_shape = Control.CURSOR_CROSS
+	elif input != null and input.panning:
+		mouse_default_cursor_shape = Control.CURSOR_DRAG
+	else:
+		mouse_default_cursor_shape = _tool_cursor
 
 
 
@@ -1027,6 +1046,10 @@ func _gui_input(event: InputEvent) -> void:
 		input.button(event)
 	elif event is InputEventMouseMotion:
 		input.motion(event)
+	elif event is InputEventMagnifyGesture:
+		input.magnify(event)
+	elif event is InputEventPanGesture:
+		input.pan_gesture(event)
 
 
 

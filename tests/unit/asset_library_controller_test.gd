@@ -477,3 +477,16 @@ func test_an_asset_changed_behind_the_editors_back_loses_its_remembered_session(
 	shell._store.serialize(a, rewritten)
 	shell._do_open(a)
 	assert_false(shell._history.can_undo(), "stale history would undo into the wrong art")
+
+
+func test_previous_asset_action_goes_back_and_forth() -> void:
+	var shell := await _mount_shell()
+	var a: String = shell._current_key
+	_store_blank_grid(shell, "other")
+	shell._open_previous_asset()  # nothing left yet
+	assert_eq(shell._current_key, a)
+	shell._do_open("other")
+	shell._open_previous_asset()
+	assert_eq(shell._current_key, a)
+	shell._open_previous_asset()
+	assert_eq(shell._current_key, "other")

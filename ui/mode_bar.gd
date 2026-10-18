@@ -38,13 +38,13 @@ func _init(group: ButtonGroup = null) -> void:
 	add_child(_hb)
 	var shared := group if group != null else ButtonGroup.new()
 	shared.allow_unpress = true
-	var curve_tip := "Curve\nCycle kind: %s" % RichTooltip.key("Shift+0")
-	_add(shared, ToolBar.Btn.VERTEX, ToolButton.Glyph.VERTEX, "Vertex", "1", "Vertex")
-	_add(shared, ToolBar.Btn.EDGE, ToolButton.Glyph.EDGE, "Edge", "2", "Edge")
-	_add(shared, ToolBar.Btn.FACE, ToolButton.Glyph.FACE, "Face", "3", "Face")
-	_add(shared, ToolBar.Btn.SHAPE, ToolButton.Glyph.SHAPE, "Shape", "4", "Shape")
+	var curve_tip := "Curve\nCycle kind: %s\nRight-click: straighten an edge, or drop an extra handle" % RichTooltip.key("Shift+0")
+	_add(shared, ToolBar.Btn.VERTEX, ToolButton.Glyph.VERTEX, "Vertex", "1", "Vertex\nRight-click a point: dissolve it")
+	_add(shared, ToolBar.Btn.EDGE, ToolButton.Glyph.EDGE, "Edge", "2", "Edge\nRight-click an edge: insert a vertex there")
+	_add(shared, ToolBar.Btn.FACE, ToolButton.Glyph.FACE, "Face", "3", "Face\nRight-click: arrange menu (order, move to layer)")
+	_add(shared, ToolBar.Btn.SHAPE, ToolButton.Glyph.SHAPE, "Shape", "4", "Shape\nRight-click: arrange menu (order, move to layer)")
 	_add(shared, ToolBar.Btn.CURVE, ToolButton.Glyph.CURVE, "Curve", "5", curve_tip)
-	_add(shared, ToolBar.Btn.LAYER, ToolButton.Glyph.LAYER, "Layer", "6", "Layer")
+	_add(shared, ToolBar.Btn.LAYER, ToolButton.Glyph.LAYER, "Layer", "6", "Layer\nRight-click: the layer menu")
 	_add(shared, ToolBar.Btn.OUTLINE, ToolButton.Glyph.OUTLINE, "Outline", "0", RichTooltip.title("Outline")
 		+ "\nSelect shapes (or, on the page's Layer switch, layers) to set and edit their outline -- nothing moves in this mode"
 		+ "\nMiddle-click: the shape's layer; again, its parent layer"

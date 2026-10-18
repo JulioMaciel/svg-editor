@@ -13,12 +13,14 @@ const _NEW_KIND_LABELS: Array[String] = ["New Grid Asset", "New SVG Asset", "Tra
 var _doc: AssetDocument
 var _store: AssetStore  # every asset, resident in memory — see AssetStore/AssetStoreIO
 var _selection := SelectionModel.new()
+var _selection_readout := CoalescedCall.new(_refresh_selection_readout)
 var _history := History.new()
 var _sessions := AssetSessions.new()  # per-asset undo / selection / camera for A -> B -> A within this session
 var _ctx := ToolContext.new()
 var _tools: ToolController
 var _active_layer: int = 0
 var _router := ShellToolRouter.new(self)  # toolbar button -> tool / Edit mode, Add-shape and Dup+Scale hand-backs
+var _previous_key: String = ""  # the asset the editor left last (Ctrl+Tab goes back to it)
 var _current_key: String:  # virtual key of the active asset in _store, e.g. "props/chair" (no extension)
 	get: return _ctx.asset_key
 	set(v): _ctx.asset_key = v
@@ -243,7 +245,7 @@ func _build_popups() -> void:
 ## Canvas, selection and cursor signals.
 func _wire_canvas() -> void:
 	_canvas.set_selection(_selection)
-	_canvas.cursor_moved.connect(_on_cursor_moved)
+	_canvas.cursor_point_moved.connect(_status.set_cursor_point)
 	_canvas.view_changed.connect(_on_view_changed)
 	_canvas.middle_clicked.connect(_on_canvas_middle_clicked)
 	_canvas.pointer_pressed.connect(_on_canvas_pointer_pressed_no_tool)
@@ -512,6 +514,8 @@ func _adopt_new_asset(doc: AssetDocument, key: String) -> void:
 func _adopt_document(doc: AssetDocument, key: String) -> void:
 	_save()  # flush any pending autosave for the outgoing doc before it's replaced
 	_stash_session(key)
+	if not _current_key.is_empty() and _current_key != key:
+		_previous_key = _current_key
 	_doc = doc
 	_ctx.doc = doc
 	_history = History.new()
@@ -744,7 +748,7 @@ func _run_export() -> bool:
 	_status.set_export_running(true)
 	_export_progress_dialog.open()
 	var ok: bool = await _atlas_export.run_export(_store)
-	_status.set_export_status(ok)
+	_status.set_export_status(ok, _atlas_export.last_failure)
 	_export_progress_dialog.finish()
 	return ok
 
@@ -753,6 +757,16 @@ func _run_export() -> bool:
 ## for an export are this and Ctrl+E (_export_now) -- there is no automatic background export.
 func _on_export_requested() -> void:
 	await _export_saver.flush()
+
+
+## Ctrl+Tab: back to the asset the editor left last (pressing it again returns).
+func _open_previous_asset() -> void:
+	if _previous_key.is_empty() or not _store.has(_previous_key):
+		_status.set_action_error("No previous asset")
+		return
+	var key := _previous_key
+	DebugLog.line("[io] previous-asset -> %s" % key)
+	_do_open(key)
 
 
 func _do_open(key: String) -> void:
@@ -1035,10 +1049,6 @@ func _apply_ui_state(ui: Dictionary) -> void:
 
 
 # --- Signal handlers --------------------------------------------------------
-func _on_cursor_moved(cell: Vector2i) -> void:
-	_status.set_cursor_cell(cell)
-
-
 func _on_view_changed() -> void:
 	_status.set_zoom(_canvas.get_zoom())
 
@@ -1046,7 +1056,7 @@ func _on_view_changed() -> void:
 func _on_selection_changed() -> void:
 	_commands.on_selection_changed()
 	_outline.refresh_wrap_count()  # the Layer face's Selection button counts the selected shapes
-	_status.set_selection_count(_selection.count())
+	_selection_readout.queue()  # deferred: this handler fires once PER id in Shape mode
 	_refresh_op_gates()
 	_subtract.queue_replan()  # deferred: this handler fires once PER id in Shape mode
 	_simplify.queue_replan()  # same, and a plan runs the reducer over every selected face
@@ -1175,6 +1185,9 @@ func _refresh_tool_ui() -> void:
 	# Vertices show only in the Edit tool's Vertex mode; elsewhere they just clutter the canvas.
 	var show_vertices := _tools.active_id() == ToolController.Id.EDIT and _tools.edit_mode() == EditTool.Mode.VERTEX
 	_canvas.set_show_vertices(show_vertices)
+	var draws := btn != -1 and ((btn >= ToolBar.Btn.ADD_SQUARE and btn <= ToolBar.Btn.ADD_CAPSULE) \
+			or btn == ToolBar.Btn.LINE or btn == ToolBar.Btn.SVG_PEN)
+	_canvas.set_tool_cursor(Control.CURSOR_CROSS if draws else Control.CURSOR_ARROW)  # drawing tools aim with a crosshair
 	# The decimal sub-grid is capable in every Edit mode except Curve (its bend handles snap to 0.1 or an angle
 	# increment themselves; `CurveHandleGesture.drag`).
 	var edit_mode := _tools.edit_mode() if _tools.active_id() == ToolController.Id.EDIT else -1
@@ -1247,11 +1260,21 @@ func _set_active_layer(id: int) -> void:
 	_outline.follow_active_layer()
 
 
+## The status line's selection text (a SVG doc's selection lives in `_svg_selection`, a SIBLING of the grid one).
+func _refresh_selection_readout() -> void:
+	if _doc == null:
+		return
+	if _doc.is_svg():
+		_status.set_selection_text(str(_svg_selection.count()))
+	else:
+		_status.set_selection_text(SelectionReadout.text(_selection, _doc))
+
+
 func _refresh_status() -> void:
 	_status.set_zoom(_canvas.get_zoom())
 	# SVG selection lives in _svg_selection, a SIBLING of the grid _selection (see SvgSelection's
 	# own doc comment) -- reading the wrong one here left an SVG document permanently "selected 0".
-	_status.set_selection_count(_svg_selection.count() if _doc.is_svg() else _selection.count())
+	_refresh_selection_readout()
 	var bounds := ExportBounds.compute(_doc)
 	_status.set_canvas_size(bounds.size, _doc.is_freeform())
 	_status.set_reference_size(_doc.reference.rect.size)

@@ -218,3 +218,7 @@ follow the retained-layer rule: `set_edit_focus` / `clear_edit_focus` / `add_edi
 re-record per row click); `set_edit_focus` with an unchanged id set does neither. The SELECTION is deliberately not
 an input -- a selection change must never re-record the art -- so a face selected outside the focus (a Layers-panel
 "Select ..." action elsewhere) is outlined by the overlay, just without its hairline.
+
+## Pan, zoom and cursors (2026-10-18)
+
+`CanvasInput`: Space + left drag pans like a middle drag (never reaches a tool or a pick; `space_down` is a Callable so tests inject it), `InputEventPanGesture` pans and `InputEventMagnifyGesture` zooms about the pointer. `CanvasView._refresh_cursor` picks the shape: pick mode crosshair, an active pan the drag hand, else the tool cursor (`set_tool_cursor`; the shell sets a crosshair for the Add shapes, Line and SVG Pen). The status line shows the pointer at the 0.1 snap (`cursor_point_moved`) and `SelectionReadout.text` ("3 shapes . 2 vtx . 4.2x3.0").

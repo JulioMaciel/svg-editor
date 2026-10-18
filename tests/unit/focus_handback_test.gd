@@ -44,3 +44,14 @@ func test_a_finished_slider_drag_releases_focus() -> void:
 	assert_true(s.has_focus())
 	s.drag_ended.emit(true)
 	assert_false(s.has_focus())
+
+
+func test_a_spinbox_editor_selects_all_on_focus_but_a_plain_line_edit_does_not() -> void:
+	var spin := SpinBox.new()
+	_mount(spin)
+	FocusHandback.wire(spin.get_line_edit())
+	assert_true(spin.get_line_edit().select_all_on_focus)
+	var le := LineEdit.new()
+	_mount(le)
+	FocusHandback.wire(le)
+	assert_false(le.select_all_on_focus)

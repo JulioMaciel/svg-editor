@@ -69,6 +69,16 @@ func test_status_ends_running_and_pending_state() -> void:
 	assert_contains(b._export.text, "export ✓")
 
 
+func test_failed_export_tooltip_carries_the_reason_and_success_clears_it() -> void:
+	var b := _bar()
+	b.set_export_status(false, "atlas page write: Can't create (target: C:/x)")
+	assert_contains(b._export.text, "FAILED")
+	assert_contains(b._export.tooltip_text, "atlas page write")
+	assert_eq(b._export.mouse_filter, Control.MOUSE_FILTER_STOP)
+	b.set_export_status(true)
+	assert_eq(b._export.tooltip_text, "")
+
+
 # --- set_action_result: the one-shot actions' transient result line ------------------------------
 
 func test_action_result_sets_the_label() -> void:
@@ -138,3 +148,15 @@ func test_action_error_uses_the_warning_colour_and_a_result_resets_it() -> void:
 
 func test_an_error_is_held_longer_than_a_result() -> void:
 	assert_true(StatusBar.ERROR_HOLD_SEC > StatusBar.RESULT_HOLD_SEC)
+
+
+func test_cursor_point_shows_one_decimal() -> void:
+	var b := _bar()
+	b.set_cursor_point(Vector2(12.3, -4.5))
+	assert_contains(b._cursor.text, "12.3, -4.5")
+
+
+func test_selection_text_is_prefixed() -> void:
+	var b := _bar()
+	b.set_selection_text("3 shapes · 4.2×3.0")
+	assert_eq(b._selection.text, "selected  3 shapes · 4.2×3.0")

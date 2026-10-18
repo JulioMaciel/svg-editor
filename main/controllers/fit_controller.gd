@@ -50,6 +50,7 @@ func open() -> void:
 	page_opening.emit(panel)
 	panel.visible = true
 	_toolbar.set_fit_pressed(true)
+	panel.set_strength(float(Settings.get_int(SettingsKeys.SECTION_UI, SettingsKeys.UI_FIT_DETAIL, roundi(FitCanvas.DEFAULT_STRENGTH))))
 	refresh_preview()
 	var frame := ExportBounds.compute(_ctx.doc).size
 	DebugLog.line("[fit] open frame=%dx%d -> %s" % [frame.x, frame.y, OpScope.plan_outcome(plan)])
@@ -145,6 +146,7 @@ func _apply_now() -> void:
 	_ctx.end_change()
 	if not bool(res["applied"]):
 		return  # apply() rejected a stale plan -- end_change() already resynced
+	Settings.set_int(SettingsKeys.SECTION_UI, SettingsKeys.UI_FIT_DETAIL, roundi(panel.strength()))  # sticky: the last APPLIED detail
 	DebugLog.line("[fit] apply frame=%dx%d->%dx%d x%s v=%d->%d dropped=%d outlines_rebuilt=%d strength=%s" % [
 		before_frame.x, before_frame.y, after_frame.x, after_frame.y, DebugLog.num(float(p["factor"])),
 		before_v, after_v, int(p["dropped"]), int(p["outlines_rebuilt"]), DebugLog.num(panel.strength())])

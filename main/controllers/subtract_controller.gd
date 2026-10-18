@@ -81,6 +81,8 @@ func open(z: bool) -> void:
 	_pick_seen = -1
 	z_mode = z
 	panel.set_mode(z)
+	panel.set_min_area(float(Settings.get_int(SettingsKeys.SECTION_UI, _area_key(z),
+		roundi((ShapeSubtract.Z_DEFAULT_AREA if z else ShapeSubtract.DEFAULT_AREA) * 1000.0))) / 1000.0)
 	panel.visible = true
 	_toolbar.set_subtract_pressed(true, z)  # unpresses the other of the pair
 	refresh_preview()
@@ -106,6 +108,10 @@ func close() -> void:
 	_replan.reset()
 	z_mode = false
 
+
+
+static func _area_key(z: bool) -> StringName:
+	return SettingsKeys.UI_SUBTRACT_Z_MIN_AREA_MILLI if z else SettingsKeys.UI_SUBTRACT_MIN_AREA_MILLI
 
 func cancel() -> void:
 	var tag := "subtract-z" if z_mode else "subtract"
@@ -311,6 +317,8 @@ func _apply_now() -> void:
 	var vanished := int(res["vanished"])
 	if new_fids.is_empty() and vanished == 0:
 		return  # apply() rejected a stale plan -- end_change() already resynced, nothing to select
+	# Only an area that really cut something becomes the sticky default (per mode: Z has its own floor).
+	Settings.set_int(SettingsKeys.SECTION_UI, _area_key(z), roundi(panel.min_area() * 1000.0))
 	if not whole:  # a whole-asset trim leaves the selection empty, so a re-run covers the asset again
 		var to_select := new_fids.duplicate()
 		for fid in survivors:

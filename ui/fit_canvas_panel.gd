@@ -126,6 +126,12 @@ func strength() -> float:
 	return _detail_slider.value
 
 
+## Silent seed of the detail slider (the sticky last-applied value); the shell re-plans after.
+func set_strength(s: float) -> void:
+	_detail_slider.set_value_no_signal(clampf(s, 0.0, 100.0))
+	_detail_value.text = _format_detail(strength())
+
+
 func whole_cells() -> bool:
 	return _whole_cells.button_pressed
 

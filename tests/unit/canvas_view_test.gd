@@ -2762,3 +2762,68 @@ func test_frame_rect_centres_the_rect_and_fits_it() -> void:
 	var wide := c.get_zoom()
 	c.frame_rect(c.size, Rect2(10, 10, 8, 8), 0.0)
 	assert_lt(c.get_zoom(), wide, "a bigger rect zooms out")
+
+
+# --- Space-drag pan, trackpad gestures, cursor shapes ---------------------------------------------------------------
+
+func _space(c: CanvasView, down: bool) -> void:
+	c.input.space_down = func() -> bool: return down
+
+
+func test_space_left_drag_pans_and_never_reaches_the_tools() -> void:
+	var s := _pick_canvas()
+	var c: CanvasView = s["canvas"]
+	c.set_face_pick_mode(false)
+	_space(c, true)
+	var before: Vector2 = c._cam.pan
+	_mouse(c, Vector2i(4, 4), MOUSE_BUTTON_LEFT, true)
+	assert_true(c.input.panning)
+	assert_eq(c.mouse_default_cursor_shape, Control.CURSOR_DRAG)
+	var mm := InputEventMouseMotion.new()
+	mm.position = Vector2(60, 60)
+	mm.relative = Vector2(10, 5)
+	c.input.motion(mm)
+	_mouse(c, Vector2i(4, 4), MOUSE_BUTTON_LEFT, false)
+	_space(c, false)
+	assert_false(c.input.panning)
+	assert_eq(c._cam.pan, before + Vector2(10, 5))
+	assert_empty(s["seen"], "no pointer_pressed / released")
+	assert_eq(c.mouse_default_cursor_shape, Control.CURSOR_ARROW)
+
+
+func test_left_press_without_space_is_a_normal_press() -> void:
+	var s := _pick_canvas()
+	var c: CanvasView = s["canvas"]
+	c.set_face_pick_mode(false)
+	_space(c, false)
+	_mouse(c, Vector2i(4, 4), MOUSE_BUTTON_LEFT, true)
+	assert_false(c.input.panning)
+	assert_eq(s["seen"], ["pressed"] as Array[String])
+
+
+func test_pan_gesture_moves_the_view_and_magnify_zooms() -> void:
+	var s := _pick_canvas()
+	var c: CanvasView = s["canvas"]
+	var before: Vector2 = c._cam.pan
+	var pg := InputEventPanGesture.new()
+	pg.delta = Vector2(1, 2)
+	c.input.pan_gesture(pg)
+	assert_eq(c._cam.pan, before - Vector2(1, 2) * CanvasInput.PAN_GESTURE_GAIN)
+	var z := c.get_zoom()
+	var mg := InputEventMagnifyGesture.new()
+	mg.position = Vector2(50, 50)
+	mg.factor = 1.5
+	c.input.magnify(mg)
+	assert_gt(c.get_zoom(), z)
+
+
+func test_tool_cursor_is_overridden_by_pick_mode() -> void:
+	var c := CanvasView.new()
+	_mount(c)
+	c.set_tool_cursor(Control.CURSOR_CROSS)
+	assert_eq(c.mouse_default_cursor_shape, Control.CURSOR_CROSS)
+	c.set_tool_cursor(Control.CURSOR_ARROW)
+	c.set_face_pick_mode(true)
+	assert_eq(c.mouse_default_cursor_shape, Control.CURSOR_CROSS)
+	c.set_face_pick_mode(false)
+	assert_eq(c.mouse_default_cursor_shape, Control.CURSOR_ARROW)

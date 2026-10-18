@@ -900,3 +900,10 @@ func test_a_suffixed_name_is_never_handed_out_twice() -> void:
 	for n: String in ["a", "a", "a_2", "a"]:
 		names.append(c._unique_asset_name(n, used))
 	assert_eq(names, ["a", "a_2", "a_2_2", "a_3"])
+
+
+func test_failure_reason_names_the_failing_steps_and_target() -> void:
+	var r: String = AtlasExportCoordinator._failure_reason({"shader write": OK, "manifest write": ERR_CANT_CREATE}, "C:/atlas")
+	assert_contains(r, "manifest write")
+	assert_contains(r, "C:/atlas")
+	assert_false(r.contains("shader write"))

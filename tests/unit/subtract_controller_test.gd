@@ -455,3 +455,27 @@ func test_a_vertex_selection_does_not_widen_subtract_z_to_the_whole_asset() -> v
 	assert_true(shell._subtract.scope(true).is_empty())
 
 
+
+
+## The last APPLIED min area is sticky, per mode (Z has its own floor).
+func test_subtract_reopens_at_the_last_applied_min_area_per_mode() -> void:
+	var shell := await _mount_shell()
+	_two_subtract_doc(shell)
+	_open_plain_subtract(shell)
+	shell._subtract.panel.set_min_area(0.5)
+	var applied: float = shell._subtract.panel.min_area()
+	shell._subtract.apply()
+	_open_plain_subtract(shell)
+	assert_lt(absf(shell._subtract.panel.min_area() - applied), 0.001)
+	shell._subtract.open(true)
+	assert_lt(shell._subtract.panel.min_area(), 0.01, "Z keeps its own floor")
+
+
+func test_a_cancelled_subtract_min_area_is_not_remembered() -> void:
+	var shell := await _mount_shell()
+	_two_subtract_doc(shell)
+	_open_plain_subtract(shell)
+	shell._subtract.panel.set_min_area(5.0)
+	shell._subtract.cancel()
+	_open_plain_subtract(shell)
+	assert_lt(absf(shell._subtract.panel.min_area() - ShapeSubtract.DEFAULT_AREA), 0.01)

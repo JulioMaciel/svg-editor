@@ -204,3 +204,7 @@ UI (`ui/`):
   history of what was tried and rejected before landing on it (including the export shape itself —).
 - `TEXTURES.md` "Texturized colors" — the marker-substitution shader idiom, still exported
   game-wide alongside the atlas (`TextureExport.write`, now folded into this same export action).
+
+## Failure reason (2026-10-18)
+
+`AtlasExportCoordinator.last_failure` names the failing steps (Error names) and the target dir after a failed `run_export` ("" after a success); the shell hands it to `StatusBar.set_export_status(ok, reason)`, which shows it as the "export ✗ FAILED" tooltip.
