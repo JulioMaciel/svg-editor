@@ -144,7 +144,7 @@ func _bench_asset(key: String) -> void:
 
 	# Box-select every shape at once (with no Layers-panel focus narrowing what the box reaches).
 	_shell._layers.sel.clear_selection()
-	_shell._canvas.clear_edit_focus()
+	_shell._canvas.scope.clear_edit_focus()
 	_shell._selection.clear()
 	await _frames(3)
 	var bounds := ExportBounds.compute(doc)

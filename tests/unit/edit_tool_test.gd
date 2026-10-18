@@ -302,7 +302,7 @@ func test_edge_mode_hover_has_no_insert_preview() -> void:
 	assert_false(canvas.previews.has_insert())  # Edge mode selects the whole edge, no insertion
 
 
-## --- Layers-panel-driven edit scope (CanvasView.set_edit_focus) --------------------------------
+## --- Layers-panel-driven edit scope (CanvasEditScope.set_edit_focus) --------------------------------
 
 ## Regression for the bug where dragging one of a focused shape's own vertices made every other
 ## handle on that same shape disappear (a non-empty selection used to override the focused-shape
@@ -318,19 +318,19 @@ func test_dragging_one_vertex_of_focused_shape_keeps_siblings_in_scope() -> void
 	var verts: Array[int] = []
 	for v in comp["vertices"]:
 		verts.append(int(v))
-	canvas.set_edit_focus(verts)  # as if the shape's row was just left-clicked in the Layers panel
+	canvas.scope.set_edit_focus(verts)  # as if the shape's row was just left-clicked in the Layers panel
 	var corner := Vector2i(4, 4)  # loop[0]
 	canvas.set_cursor_for_test(canvas.view_cell_to_screen(corner))
 	edit.on_pressed(corner, false)  # grabs and selects just this one vertex
 	edit.on_dragged(Vector2i(10, 10))
 	edit.on_released(Vector2i(10, 10))
 	for v in verts:
-		assert_true(canvas.is_in_edit_scope(SelectionModel.Kind.VERTEX, v))  # every sibling still in scope
+		assert_true(canvas.scope.is_in_edit_scope(SelectionModel.Kind.VERTEX, v))  # every sibling still in scope
 
 
 ## Regression: a vertex freshly inserted (edge split) on a focused shape's own edge used to fall
 ## right back out of scope the moment the transient selection that briefly covered it cleared --
-## `_edit_focus_vertices` is a snapshot from before the insert, so it never knew about the new id.
+## `scope.focus` is a snapshot from before the insert, so it never knew about the new id.
 ## Looked like "the split happened but no new vertex was created" (its handle vanished, unpickable)
 ## even though the topology was correct all along.
 func test_inserted_vertex_on_focused_shape_stays_in_scope_after_deselect() -> void:
@@ -341,14 +341,14 @@ func test_inserted_vertex_on_focused_shape_stays_in_scope_after_deselect() -> vo
 	var sel: SelectionModel = s["sel"]
 	var layer := doc.layers.order()[0]
 	var fid := TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, layer, Color.RED)
-	canvas.set_edit_focus(_layer_vertices(doc, fid))  # as if the shape's row was clicked in the Layers panel
+	canvas.scope.set_edit_focus(_layer_vertices(doc, fid))  # as if the shape's row was clicked in the Layers panel
 	var mid := Vector2i(8, 4)  # on the top edge
 	canvas.set_cursor_for_test(canvas.view_cell_to_screen(mid))
 	edit.on_pressed(mid, false)
 	edit.on_released(mid)
 	var v: int = sel.of_kind(SelectionModel.Kind.VERTEX)[0]
 	sel.clear()  # any action that drops the transient selection (click elsewhere, etc.)
-	assert_true(canvas.is_in_edit_scope(SelectionModel.Kind.VERTEX, v))
+	assert_true(canvas.scope.is_in_edit_scope(SelectionModel.Kind.VERTEX, v))
 
 
 func _layer_vertices(doc: AssetDocument, fid: int) -> Array[int]:
@@ -368,7 +368,7 @@ func test_edit_focus_blocks_vertex_mode_insert_preview_on_other_layer() -> void:
 	var layer_b := doc.layers.add()
 	var fid_a := TopologyOps.add_default_shape(doc, Vector2i(30, 30), 4, layer_a, Color.RED)
 	TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, layer_b, Color.RED)
-	canvas.set_edit_focus(_layer_vertices(doc, fid_a))  # focus is elsewhere
+	canvas.scope.set_edit_focus(_layer_vertices(doc, fid_a))  # focus is elsewhere
 	var mid := Vector2i(8, 4)  # on layer_b's top edge
 	canvas.set_cursor_for_test(canvas.view_cell_to_screen(mid))
 	edit.on_hover(mid)
@@ -382,7 +382,7 @@ func test_edit_focus_allows_vertex_mode_insert_preview_on_focused_shape() -> voi
 	var canvas: CanvasView = s["canvas"]
 	var layer := doc.layers.order()[0]
 	var fid := TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, layer, Color.RED)
-	canvas.set_edit_focus(_layer_vertices(doc, fid))
+	canvas.scope.set_edit_focus(_layer_vertices(doc, fid))
 	var mid := Vector2i(8, 4)
 	canvas.set_cursor_for_test(canvas.view_cell_to_screen(mid))
 	edit.on_hover(mid)
@@ -400,7 +400,7 @@ func test_edit_focus_blocks_press_selecting_edge_on_other_layer() -> void:
 	var layer_b := doc.layers.add()
 	var fid_a := TopologyOps.add_default_shape(doc, Vector2i(30, 30), 4, layer_a, Color.RED)
 	TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, layer_b, Color.RED)
-	canvas.set_edit_focus(_layer_vertices(doc, fid_a))
+	canvas.scope.set_edit_focus(_layer_vertices(doc, fid_a))
 	var mid := Vector2i(8, 4)
 	canvas.set_cursor_for_test(canvas.view_cell_to_screen(mid))
 	edit.on_pressed(mid, false)
@@ -417,7 +417,7 @@ func test_focused_shape_scope_restricts_press_to_that_shape_only() -> void:
 	var layer := doc.layers.order()[0]
 	var fid_a := TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, layer, Color.RED)
 	TopologyOps.add_default_shape(doc, Vector2i(20, 16), 4, layer, Color.RED)
-	canvas.set_edit_focus(_layer_vertices(doc, fid_a))  # focus shape A only, same layer as shape B
+	canvas.scope.set_edit_focus(_layer_vertices(doc, fid_a))  # focus shape A only, same layer as shape B
 	var mid_b := Vector2i(20, 12)  # shape B's top edge midpoint
 	canvas.set_cursor_for_test(canvas.view_cell_to_screen(mid_b))
 	edit.on_pressed(mid_b, false)
@@ -441,7 +441,7 @@ func test_focused_shape_vertex_wins_pick_over_closer_unfocused_vertex() -> void:
 	var vb := doc.vertices.add(Vector2(4.0, 4.0))
 	# Shape A's (focused) vertex sits slightly off the press point, but still within pick tolerance.
 	var va := doc.vertices.add(Vector2(4.2, 4.0))
-	canvas.set_edit_focus([va])
+	canvas.scope.set_edit_focus([va])
 	canvas.set_cursor_for_test(_screen_for(Vector2(4.0, 4.0)))
 	edit.on_pressed(Vector2i(4, 4), false)
 	assert_true(sel.has(SelectionModel.Kind.VERTEX, va))
@@ -459,7 +459,7 @@ func test_box_select_skips_entities_outside_edit_focus() -> void:
 	var layer_b := doc.layers.add()
 	var fid_a := TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, layer_a, Color.RED)
 	TopologyOps.add_default_shape(doc, Vector2i(24, 24), 4, layer_b, Color.RED)
-	canvas.set_edit_focus(_layer_vertices(doc, fid_a))
+	canvas.scope.set_edit_focus(_layer_vertices(doc, fid_a))
 	canvas.set_cursor_for_test(canvas.view_cell_to_screen(Vector2i(0, 0)))
 	edit.on_pressed(Vector2i(0, 0), false)
 	canvas.set_cursor_for_test(canvas.view_cell_to_screen(Vector2i(40, 40)))
@@ -746,7 +746,7 @@ func test_shape_mode_hover_ignores_shape_whose_face_layer_is_hidden_but_edges_ar
 
 
 ## Real bug: box-select boxed a shape hidden via the Layers panel's own eye toggle -- only
-## VERTEX mode checked `CanvasView.vertex_visible`, EDGE/FACE/SHAPE modes never checked
+## VERTEX mode checked `CanvasEditScope.vertex_visible`, EDGE/FACE/SHAPE modes never checked
 ## `.hidden` at all. Box select must only pick up on-canvas-visible geometry, same as a click.
 func test_edge_mode_box_select_skips_hidden_edges() -> void:
 	var s := _setup()
@@ -2024,7 +2024,7 @@ func test_align_focus_restricts_candidates_to_focused_scope() -> void:
 	var v_other := doc.vertices.add(Vector2(9.2, 20))  # same x, NOT focused
 	var v_other2 := doc.vertices.add(Vector2(50, 50))
 	doc.edges.add(v_other, v_other2, layer)
-	canvas.set_edit_focus([v_drag, v_anchor])  # as if only this shape's row were selected in Layers panel
+	canvas.scope.set_edit_focus([v_drag, v_anchor])  # as if only this shape's row were selected in Layers panel
 	canvas.set_cursor_for_test(canvas.view_cell_to_screen(Vector2i(4, 4)))
 	edit.on_pressed(Vector2i(4, 4), false)
 	edit.on_dragged(Vector2i(9, 4))
@@ -2097,7 +2097,7 @@ func test_layer_drag_snaps_to_another_layers_vertex_despite_panel_focus() -> voi
 	var layer_b := doc.layers.add()
 	doc.edges.add(doc.vertices.add(Vector2(20.2, -50)), doc.vertices.add(Vector2(20.2, 50)), layer_b)
 	var focus: Array[int] = TopologyQueries.layer_tree_component(doc, layer_a)["vertices"]
-	canvas.set_edit_focus(focus)  # as a Layers-panel row click does
+	canvas.scope.set_edit_focus(focus)  # as a Layers-panel row click does
 	canvas.set_cursor_for_test(canvas.view_cell_to_screen(Vector2i(8, 8)))
 	edit.on_pressed(Vector2i(8, 8), false)
 	edit.on_dragged(Vector2i(16, 8))  # +8 lands the layer's right edge at x=20 -- 0.2 shy of layer B

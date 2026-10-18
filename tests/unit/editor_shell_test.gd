@@ -19,7 +19,7 @@ func test_toolbar_switch_to_vertex_mode_scopes_focus_to_selected_shape() -> void
 	assert_true(shell._layers.sel.shape_keys.has("%d:%d" % [layer_id, fid]))
 	var loop := shell._doc.faces.get_face(fid).loop
 	for v in loop:
-		assert_true(shell._canvas._edit_focus_vertices.has(int(v)))
+		assert_true(shell._canvas.scope.focus.has(int(v)))
 
 
 ## Vertex mode never starts with vertices already selected. Real bug: switching Shape -> Vertex with
@@ -95,7 +95,7 @@ func test_shape_row_click_in_vertex_mode_selects_only_its_vertices() -> void:
 	assert_eq(shell._tools.edit_mode(), EditTool.Mode.VERTEX)
 	for v in shell._doc.faces.get_face(fid).loop:
 		assert_true(shell._selection.has(SelectionModel.Kind.VERTEX, int(v)))
-		assert_true(shell._canvas.is_in_edit_scope(SelectionModel.Kind.VERTEX, int(v)))
+		assert_true(shell._canvas.scope.is_in_edit_scope(SelectionModel.Kind.VERTEX, int(v)))
 	assert_true(shell._selection.of_kind(SelectionModel.Kind.FACE).is_empty())
 	assert_true(shell._selection.of_kind(SelectionModel.Kind.EDGE).is_empty())
 
@@ -204,10 +204,10 @@ func test_row_click_in_vertex_mode_scopes_handles_to_that_shape_not_a_shape_shar
 	shell._tools.set_edit_mode(EditTool.Mode.VERTEX)
 	shell._layers.sel.on_shape_selected(layer_id, pair[0])
 	for v in shell._doc.faces.get_face(pair[0]).loop:
-		assert_true(shell._canvas.is_in_edit_scope(SelectionModel.Kind.VERTEX, int(v)))
+		assert_true(shell._canvas.scope.is_in_edit_scope(SelectionModel.Kind.VERTEX, int(v)))
 	for v in _private_vertices(shell._doc, pair[1], pair[0]):
-		assert_false(shell._canvas.is_in_edit_scope(SelectionModel.Kind.VERTEX, v), "the neighbour's own corner")
-	assert_false(shell._canvas.is_in_edit_scope(SelectionModel.Kind.FACE, pair[1]))
+		assert_false(shell._canvas.scope.is_in_edit_scope(SelectionModel.Kind.VERTEX, v), "the neighbour's own corner")
+	assert_false(shell._canvas.scope.is_in_edit_scope(SelectionModel.Kind.FACE, pair[1]))
 
 
 ## Edge and Curve mode draw their edges as the wireframe: a Layers-panel pick leaves only the picked shape's
@@ -244,9 +244,9 @@ func test_toolbar_switch_to_vertex_mode_focuses_the_clicked_shape_of_a_linked_cl
 	shell._on_toolbar(ToolBar.Btn.VERTEX)
 	assert_true(shell._layers.sel.shape_keys.has("%d:%d" % [layer_id, pair[1]]), "the clicked shape's row")
 	for v in shell._doc.faces.get_face(pair[1]).loop:
-		assert_true(shell._canvas.is_in_edit_scope(SelectionModel.Kind.VERTEX, int(v)))
+		assert_true(shell._canvas.scope.is_in_edit_scope(SelectionModel.Kind.VERTEX, int(v)))
 	for v in _private_vertices(shell._doc, pair[0], pair[1]):
-		assert_false(shell._canvas.is_in_edit_scope(SelectionModel.Kind.VERTEX, v), "the cluster's other shape")
+		assert_false(shell._canvas.scope.is_in_edit_scope(SelectionModel.Kind.VERTEX, v), "the cluster's other shape")
 
 
 ## Regression (2026-09-05): picking a layer row left CanvasView's edit focus EMPTY, which means "no
@@ -265,15 +265,15 @@ func test_layer_row_click_in_vertex_mode_scopes_focus_and_selects_its_vertices()
 	shell._layers.sel.on_layer_selected(layer_id)
 
 	assert_eq(shell._tools.edit_mode(), EditTool.Mode.VERTEX)
-	assert_true(shell._canvas.has_edit_focus())
+	assert_true(shell._canvas.scope.has_edit_focus())
 	for v in shell._doc.faces.get_face(fid).loop:
-		assert_true(shell._canvas.is_in_edit_scope(SelectionModel.Kind.VERTEX, int(v)))
+		assert_true(shell._canvas.scope.is_in_edit_scope(SelectionModel.Kind.VERTEX, int(v)))
 		assert_true(shell._selection.has(SelectionModel.Kind.VERTEX, int(v)))
 	for v in shell._doc.faces.get_face(sub_fid).loop:
-		assert_true(shell._canvas.is_in_edit_scope(SelectionModel.Kind.VERTEX, int(v)))
+		assert_true(shell._canvas.scope.is_in_edit_scope(SelectionModel.Kind.VERTEX, int(v)))
 		assert_true(shell._selection.has(SelectionModel.Kind.VERTEX, int(v)))
 	for v in shell._doc.faces.get_face(other_fid).loop:
-		assert_false(shell._canvas.is_in_edit_scope(SelectionModel.Kind.VERTEX, int(v)))
+		assert_false(shell._canvas.scope.is_in_edit_scope(SelectionModel.Kind.VERTEX, int(v)))
 		assert_false(shell._selection.has(SelectionModel.Kind.VERTEX, int(v)))
 	assert_true(shell._selection.of_kind(SelectionModel.Kind.FACE).is_empty())
 
@@ -292,7 +292,7 @@ func test_added_shape_is_selected_and_focused() -> void:
 	assert_true(shell._layers.sel.shape_keys.has("%d:%d" % [layer_id, fid]))
 	assert_eq(shell._tools.edit_mode(), EditTool.Mode.VERTEX)  # unchanged hand-off to Vertex mode
 	for v in shell._doc.faces.get_face(fid).loop:
-		assert_true(shell._canvas._edit_focus_vertices.has(int(v)))
+		assert_true(shell._canvas.scope.focus.has(int(v)))
 
 
 ## Dropping a second shape re-selects only the new one -- the panel's multi-select is replaced, not
@@ -478,13 +478,13 @@ func test_undo_of_a_delete_restores_the_selection_and_edit_focus() -> void:
 	for v in comp["vertices"]:
 		focus.append(int(v))
 	shell._selection.add(SelectionModel.Kind.FACE, fid)
-	shell._canvas.set_edit_focus(focus)
+	shell._canvas.scope.set_edit_focus(focus)
 	shell._commands.delete_selected()
 	assert_false(shell._doc.faces.has(fid))
 	shell._undo()
 	assert_true(shell._doc.faces.has(fid))
 	assert_true(shell._selection.has(SelectionModel.Kind.FACE, fid))
-	assert_eq(shell._canvas.edit_focus_ids().size(), focus.size())
+	assert_eq(shell._canvas.scope.edit_focus_ids().size(), focus.size())
 
 
 ## Redoing a delete leaves the captured ids pointing at nothing -- they must be filtered out, not
@@ -498,7 +498,7 @@ func test_redo_drops_ids_the_restored_document_no_longer_has() -> void:
 	shell._redo()
 	assert_false(shell._doc.faces.has(fid))
 	assert_false(shell._selection.has(SelectionModel.Kind.FACE, fid))
-	for vid in shell._canvas.edit_focus_ids():
+	for vid in shell._canvas.scope.edit_focus_ids():
 		assert_true(shell._doc.vertices.has(vid))
 
 

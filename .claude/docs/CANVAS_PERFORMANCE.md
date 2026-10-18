@@ -10,7 +10,7 @@ pointing here. Benches: `tools/bench_drag.gd`, `tools/bench_draw.gd`, `tools/ben
 **"Is it on screen?" is three shared predicates, and an edge answers with its faces.**
 `ShapeVisibility.face_visible`/`edge_visible`/`vertex_visible` are the ONLY way any pick, hover or
 selection path asks whether geometry is visible — `Picker` (which layers just its own LOCK checks on
-top), `CanvasView._vertex_on_visible_layer`, and EditTool's `_visible_only` + every `_box_*` all
+top), `CanvasEditScope.vertex_on_visible_layer`, and EditTool's `_visible_only` + every `_box_*` all
 delegate, so what a click can reach and what a box-select can reach cannot drift apart. The subtle
 one is **`edge_visible`: an edge that bounds faces has no presence of its own** (an edge draws no
 outline — Lines/Outlines were removed, see the entry below), so it is visible only while at least one
@@ -51,7 +51,7 @@ the real store — run it before and after anything touching the draw or resync 
 rides the existing `_index_add`/`_index_remove` hooks, so `set_endpoints` already maintains it;
 `FaceStore`'s is new and carries the matching rule — **never write `FaceData.loop` directly, use
 `FaceStore.set_loop`**, the exact counterpart of `set_endpoints`). Both used to scan the whole store,
-and `CanvasView._draw_vertices` asks them once PER VERTEX via `_vertex_on_visible_layer` — on the
+and `CanvasView._draw_vertices` asks them once PER VERTEX via `scope.vertex_on_visible_layer` — on the
 1447-face/15.6k-vertex asset a converted SVG produces (see "An asset has a kind"), that ONE sweep
 measured **~92 seconds per redraw**, now ~25ms. `touches_vertex` is the allocation-free
 "is it used at all" form, for gates that only ever asked that. `TopologyOps.borders_by_parent` (since removed with the per-shape Border) was
@@ -196,7 +196,7 @@ draw over every shape, not at the face's own z-slot; (2) the art pass never read
 (3) everything the overlays reuse is cached against `_art_serial` (bumped by every full redraw and,
 synchronously, by `doc.changed`): `CanvasPolyCache.face_entry_trusted`, the selection highlight paths
 (`_ensure_selection_highlight`, edges chained along each face loop, keyed by serial + `_sel_rev`),
-per-edge samples, and per-vertex handle gates (`_vertex_gate`, also keyed by `_focus_rev`); (4) the
+per-edge samples, and per-vertex handle gates (`scope.vertex_gate`, also keyed by `scope.rev`); (4) the
 curve sample unit is sticky on the way out (`SAMPLE_UNIT_SLACK`) and the INNER_EDGE / textured
 gradient bakes get a zoom-free polygon (`CanvasPolyCache.bake_polygon`, fixed `BAKE_SAMPLE_UNIT`) -- their cache
 keys used to be round-tripped through screen space, so every notch re-baked them (human: 54 ms/notch).
@@ -211,7 +211,7 @@ no `faces_along_edge`. Both halves' setters use full `queue_redraw()`. `edges_vi
 alone) still gates the hover/selection edge highlights in every mode.
 
 **The wireframe follows the Layers-panel edit focus** (user rule, 2026-10-02): with a focus it records only the
-faces and Lines whose every vertex is in `_edit_focus_vertices` (`_wire_in_focus` -- one lookup per loop vertex of
+faces and Lines whose every vertex is in `scope.focus` (`_wire_in_focus` -- one lookup per loop vertex of
 a face that already passed the cull, nothing at all without a focus), so the art READS the focus and its setters
 follow the retained-layer rule: `set_edit_focus` / `clear_edit_focus` / `add_edit_focus_vertex` do a full
 `queue_redraw()` while `edge_wire_visible()` and only repaint the overlay layers otherwise (Vertex mode pays no

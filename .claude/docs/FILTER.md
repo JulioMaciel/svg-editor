@@ -84,7 +84,7 @@ updates the underlying colour/area/vertex data without wiping the user's already
 `_after_model_change` is the correct hook (not a paint-only one) because it is the single place both
 a tool-driven edit and undo/redo land.
 
-**`CanvasView.is_in_edit_scope` (the Layers-panel focus scope) is deliberately never consulted.**
+**`CanvasEditScope.is_in_edit_scope` (the Layers-panel focus scope) is deliberately never consulted.**
 Every other selection path (`EditTool._pick`, box-select) gates through it, but it unions with
 `_selection` itself — the filter's own writes — so consulting it here would re-create exactly the
 self-collapsing loop the pinned-scope design exists to prevent. Documented as the same class of

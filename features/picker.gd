@@ -90,7 +90,7 @@ static func pick_for_mode(doc: AssetDocument, screen: Vector2, pan: Vector2, zoo
 
 
 ## Whether `vid` may ever be picked: true for an orphan vertex (no owning edge/face at all -- same
-## "always shown" rule CanvasView._vertex_on_visible_layer uses for rendering), or when at least one
+## "always shown" rule CanvasEditScope.vertex_on_visible_layer uses for rendering), or when at least one
 ## owning edge/face sits on a visible, unlocked layer and isn't itself hidden. False only when EVERY
 ## owner is hidden/on a hidden-or-locked layer -- see this file's header comment for why that case
 ## must never be pickable.

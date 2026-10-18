@@ -438,7 +438,7 @@ func test_panel_selection_changed_with_a_line_id_mirrors_into_selection_and_edit
 	shell._layer_rows.on_panel_selection_changed([{"line_id": lid}])
 	assert_true(shell._selection.has(SelectionModel.Kind.LINE, lid))
 	assert_true(shell._selection.has(SelectionModel.Kind.VERTEX, v1))
-	assert_true(shell._canvas.is_in_edit_scope(SelectionModel.Kind.VERTEX, v1))
+	assert_true(shell._canvas.scope.is_in_edit_scope(SelectionModel.Kind.VERTEX, v1))
 
 
 func test_layer_stack_z_moves_a_sub_layer_through_the_stack_in_one_undo_step() -> void:

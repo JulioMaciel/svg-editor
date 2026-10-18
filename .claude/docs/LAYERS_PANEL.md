@@ -65,7 +65,7 @@ hook, alpha ×0.6) to read as computed rather than hand-typed.
 `LayerRowsController.on_panel_selection_changed` runs them through `PanelSelection.resolve` (pure,
 `features/panel_selection.gd`) into two things:
 
-- **Edit focus** (`CanvasView.set_edit_focus`), independent of the mode: a shape via
+- **Edit focus** (`CanvasEditScope.set_edit_focus`), independent of the mode: a shape via
   `TopologyQueries.shape_component` (the shape itself -- primary + parts -- never its linked cluster), a Line via
   its chain, a layer via `TopologyQueries.layer_tree_component` (folds in that layer's own sub-layers). Focus is a
   *scope*, not a selection: it decides which vertex handles draw, which edges the Edge/Curve wireframe draws
@@ -144,7 +144,7 @@ can outlive a later canvas selection, so they are never an input to the rule.
 
 **Layer mode snaps by bounding box, against every other layer.** Every other EditTool mode's
 smart-align magnet (`MoveAlign.apply`) pairs each dragged vertex against candidates scoped by
-`CanvasView.is_in_edit_scope`. Layer mode can't use either half: the panel focus *is* the layer
+`CanvasEditScope.is_in_edit_scope`. Layer mode can't use either half: the panel focus *is* the layer
 being dragged (a Layers-panel row click sets focus AND selection, see "Edit focus ≠ selection"), so
 scoping left zero candidates and a layer was the one thing that could never snap to anything; and a
 whole-layer drag carries hundreds of vertices, so the pair loop would be millions of comparisons per

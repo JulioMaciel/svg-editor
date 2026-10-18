@@ -522,7 +522,7 @@ func test_pick_at_cursor_mode_scoped_finds_focused_vertex() -> void:
 	var doc := AssetDocument.new()
 	c.set_document(doc)
 	var v := doc.vertices.add(Vector2i(1, 0))
-	c.set_edit_focus([v])
+	c.scope.set_edit_focus([v])
 	c.set_cursor_for_test(c.view_cell_to_screen(Vector2i(1, 0)))
 	var hit := c.pick_at_cursor_mode_scoped(EditTool.Mode.VERTEX)
 	assert_eq(hit["kind"], SelectionModel.Kind.VERTEX)
@@ -748,17 +748,17 @@ func test_the_wireframe_follows_the_edit_focus() -> void:
 	c.set_show_edge_wire(true)
 	await _await_frames(2)
 	assert_eq(c.view_wire_path_count(), 3, "no focus: every visible face")
-	c.set_edit_focus(_loop_ids(doc, pair[0]))
+	c.scope.set_edit_focus(_loop_ids(doc, pair[0]))
 	await _await_frames(2)
 	assert_eq(c.view_wire_path_count(), 1, "only the focused shape -- not the one sharing its corner")
 	var serial := c._art_serial
-	c.set_edit_focus(_loop_ids(doc, pair[0]))
+	c.scope.set_edit_focus(_loop_ids(doc, pair[0]))
 	await _await_frames(2)
 	assert_eq(c._art_serial, serial, "the same focus again re-records nothing")
-	c.set_edit_focus(_loop_ids(doc, pair[1]))
+	c.scope.set_edit_focus(_loop_ids(doc, pair[1]))
 	await _await_frames(2)
 	assert_eq(c.view_wire_path_count(), 1, "the other half of the pair")
-	c.clear_edit_focus()
+	c.scope.clear_edit_focus()
 	await _await_frames(2)
 	assert_eq(c.view_wire_path_count(), 3, "no focus again: every ring")
 
@@ -770,11 +770,11 @@ func test_the_wireframe_takes_in_a_vertex_added_to_the_focus() -> void:
 	var pair := _wire_corner_pair(doc, layer)
 	var c: CanvasView = await _recorded_canvas(doc)
 	c.set_show_edge_wire(true)
-	c.set_edit_focus(_loop_ids(doc, pair[0]))
+	c.scope.set_edit_focus(_loop_ids(doc, pair[0]))
 	await _await_frames(2)
 	assert_eq(c.view_wire_path_count(), 1)
 	for v in _loop_ids(doc, pair[1]):
-		c.add_edit_focus_vertex(v)
+		c.scope.add_edit_focus_vertex(v)
 	await _await_frames(2)
 	assert_eq(c.view_wire_path_count(), 2, "the right square's vertices joined the focus")
 
@@ -795,7 +795,7 @@ func test_the_wireframe_scopes_a_line_to_the_focus_too() -> void:
 	c.set_show_edge_wire(true)
 	await _await_frames(2)
 	assert_eq(c.view_wire_path_count(), 2)
-	c.set_edit_focus([a, b] as Array[int])
+	c.scope.set_edit_focus([a, b] as Array[int])
 	await _await_frames(2)
 	assert_eq(c.view_wire_path_count(), 1, "only the focused Line's chain")
 
@@ -807,10 +807,10 @@ func test_a_focus_change_without_the_wireframe_leaves_the_art_alone() -> void:
 	var pair := _wire_corner_pair(doc, doc.layers.order()[0])
 	var c: CanvasView = await _recorded_canvas(doc)
 	var serial := c._art_serial
-	c.set_edit_focus(_loop_ids(doc, pair[0]))
+	c.scope.set_edit_focus(_loop_ids(doc, pair[0]))
 	await _await_frames(2)
 	assert_eq(c._art_serial, serial)
-	c.clear_edit_focus()
+	c.scope.clear_edit_focus()
 	await _await_frames(2)
 	assert_eq(c._art_serial, serial)
 
@@ -954,12 +954,12 @@ func test_edit_scope_focus_restricts_to_focused_vertices() -> void:
 	var v3 := doc.vertices.add(Vector2i(8, 0))
 	var v4 := doc.vertices.add(Vector2i(12, 0))
 	doc.edges.add(v3, v4, layer_b)
-	c.set_edit_focus([v1, v2])  # as if layer_a's row were selected in the Layers panel
-	assert_true(c._vertex_in_edit_scope(v1))
-	assert_false(c._vertex_in_edit_scope(v3))
-	c.set_edit_focus([v3, v4])  # switching the panel selection to layer_b instead
-	assert_false(c._vertex_in_edit_scope(v1))
-	assert_true(c._vertex_in_edit_scope(v3))
+	c.scope.set_edit_focus([v1, v2])  # as if layer_a's row were selected in the Layers panel
+	assert_true(c.scope.vertex_in_edit_scope(v1))
+	assert_false(c.scope.vertex_in_edit_scope(v3))
+	c.scope.set_edit_focus([v3, v4])  # switching the panel selection to layer_b instead
+	assert_false(c.scope.vertex_in_edit_scope(v1))
+	assert_true(c.scope.vertex_in_edit_scope(v3))
 
 
 func test_edit_scope_empty_focus_is_unrestricted() -> void:
@@ -971,7 +971,7 @@ func test_edit_scope_empty_focus_is_unrestricted() -> void:
 	var v1 := doc.vertices.add(Vector2i(0, 0))
 	var v2 := doc.vertices.add(Vector2i(4, 0))
 	doc.edges.add(v1, v2, layer_id)
-	assert_true(c._vertex_in_edit_scope(v1))  # nothing selected in the Layers panel -- no restriction
+	assert_true(c.scope.vertex_in_edit_scope(v1))  # nothing selected in the Layers panel -- no restriction
 
 
 ## A real selection is additive (union), never a replacement -- it must not hide the rest of a
@@ -990,13 +990,13 @@ func test_edit_scope_selection_adds_to_focused_shape_without_hiding_it() -> void
 	var v3 := doc.vertices.add(Vector2i(8, 0))
 	var v4 := doc.vertices.add(Vector2i(12, 0))
 	doc.edges.add(v3, v4, layer_id)
-	c.set_edit_focus([v1, v2])
+	c.scope.set_edit_focus([v1, v2])
 	var sel := SelectionModel.new()
 	c.set_selection(sel)
 	sel.add(SelectionModel.Kind.VERTEX, v1)  # select one of the focused shape's own vertices, e.g. to drag it
-	assert_true(c._vertex_in_edit_scope(v1))
-	assert_true(c._vertex_in_edit_scope(v2))  # sibling handle stays visible -- union, not override
-	assert_false(c._vertex_in_edit_scope(v3))  # still outside the focused shape
+	assert_true(c.scope.vertex_in_edit_scope(v1))
+	assert_true(c.scope.vertex_in_edit_scope(v2))  # sibling handle stays visible -- union, not override
+	assert_false(c.scope.vertex_in_edit_scope(v3))  # still outside the focused shape
 
 
 func test_edit_scope_selection_outside_focused_shape_also_shows() -> void:
@@ -1011,12 +1011,12 @@ func test_edit_scope_selection_outside_focused_shape_also_shows() -> void:
 	var v3 := doc.vertices.add(Vector2i(8, 0))
 	var v4 := doc.vertices.add(Vector2i(12, 0))
 	doc.edges.add(v3, v4, layer_id)
-	c.set_edit_focus([v1, v2])
+	c.scope.set_edit_focus([v1, v2])
 	var sel := SelectionModel.new()
 	c.set_selection(sel)
 	sel.add(SelectionModel.Kind.VERTEX, v3)  # selected via a Layers panel "Select ..." action elsewhere
-	assert_true(c._vertex_in_edit_scope(v1))  # focused shape still shows
-	assert_true(c._vertex_in_edit_scope(v3))  # union: the separately-selected vertex shows too
+	assert_true(c.scope.vertex_in_edit_scope(v1))  # focused shape still shows
+	assert_true(c.scope.vertex_in_edit_scope(v3))  # union: the separately-selected vertex shows too
 
 
 func test_clear_edit_focus_restores_unrestricted_scope() -> void:
@@ -1032,10 +1032,10 @@ func test_clear_edit_focus_restores_unrestricted_scope() -> void:
 	var v3 := doc.vertices.add(Vector2i(8, 0))
 	var v4 := doc.vertices.add(Vector2i(12, 0))
 	doc.edges.add(v3, v4, layer_b)
-	c.set_edit_focus([v1, v2])
-	c.clear_edit_focus()  # as if nothing is selected in the Layers panel anymore
-	assert_true(c._vertex_in_edit_scope(v1))
-	assert_true(c._vertex_in_edit_scope(v3))  # unrestricted -- both layers show
+	c.scope.set_edit_focus([v1, v2])
+	c.scope.clear_edit_focus()  # as if nothing is selected in the Layers panel anymore
+	assert_true(c.scope.vertex_in_edit_scope(v1))
+	assert_true(c.scope.vertex_in_edit_scope(v3))  # unrestricted -- both layers show
 
 
 func test_is_in_edit_scope_edge_and_face_restricted_by_focus() -> void:
@@ -1053,11 +1053,11 @@ func test_is_in_edit_scope_edge_and_face_restricted_by_focus() -> void:
 	var verts_a: Array[int] = []
 	for v in comp_a["vertices"]:
 		verts_a.append(int(v))
-	c.set_edit_focus(verts_a)  # as if layer_a's shape were the only thing selected in the panel
-	assert_true(c.is_in_edit_scope(SelectionModel.Kind.EDGE, eid_a))
-	assert_false(c.is_in_edit_scope(SelectionModel.Kind.EDGE, eid_b))
-	assert_true(c.is_in_edit_scope(SelectionModel.Kind.FACE, fid_a))
-	assert_false(c.is_in_edit_scope(SelectionModel.Kind.FACE, fid_b))
+	c.scope.set_edit_focus(verts_a)  # as if layer_a's shape were the only thing selected in the panel
+	assert_true(c.scope.is_in_edit_scope(SelectionModel.Kind.EDGE, eid_a))
+	assert_false(c.scope.is_in_edit_scope(SelectionModel.Kind.EDGE, eid_b))
+	assert_true(c.scope.is_in_edit_scope(SelectionModel.Kind.FACE, fid_a))
+	assert_false(c.scope.is_in_edit_scope(SelectionModel.Kind.FACE, fid_b))
 
 
 func test_is_in_edit_scope_focused_shape_excludes_sibling_on_same_layer() -> void:
@@ -1073,10 +1073,10 @@ func test_is_in_edit_scope_focused_shape_excludes_sibling_on_same_layer() -> voi
 	var verts: Array[int] = []
 	for v in comp["vertices"]:
 		verts.append(int(v))
-	c.set_edit_focus(verts)
-	assert_true(c.is_in_edit_scope(SelectionModel.Kind.FACE, fid_a))
-	assert_false(c.is_in_edit_scope(SelectionModel.Kind.FACE, fid_b))
-	assert_false(c.is_in_edit_scope(SelectionModel.Kind.EDGE, eid_b))
+	c.scope.set_edit_focus(verts)
+	assert_true(c.scope.is_in_edit_scope(SelectionModel.Kind.FACE, fid_a))
+	assert_false(c.scope.is_in_edit_scope(SelectionModel.Kind.FACE, fid_b))
+	assert_false(c.scope.is_in_edit_scope(SelectionModel.Kind.EDGE, eid_b))
 
 
 func test_is_in_edit_scope_real_selection_shows_even_outside_focus() -> void:
@@ -1092,11 +1092,11 @@ func test_is_in_edit_scope_real_selection_shows_even_outside_focus() -> void:
 	var verts_a: Array[int] = []
 	for v in comp_a["vertices"]:
 		verts_a.append(int(v))
-	c.set_edit_focus(verts_a)
+	c.scope.set_edit_focus(verts_a)
 	var sel := SelectionModel.new()
 	c.set_selection(sel)
 	sel.add(SelectionModel.Kind.FACE, fid_b)
-	assert_true(c.is_in_edit_scope(SelectionModel.Kind.FACE, fid_b))  # explicitly selected -- union includes it too
+	assert_true(c.scope.is_in_edit_scope(SelectionModel.Kind.FACE, fid_b))  # explicitly selected -- union includes it too
 
 
 func test_is_in_edit_scope_selecting_one_edge_of_focused_shape_keeps_siblings_in_scope() -> void:
@@ -1111,13 +1111,13 @@ func test_is_in_edit_scope_selecting_one_edge_of_focused_shape_keeps_siblings_in
 	var verts: Array[int] = []
 	for v in comp["vertices"]:
 		verts.append(int(v))
-	c.set_edit_focus(verts)
+	c.scope.set_edit_focus(verts)
 	var sel := SelectionModel.new()
 	c.set_selection(sel)
 	sel.add(SelectionModel.Kind.EDGE, boundary[0])  # e.g. pressing one edge to drag it
 	for eid in boundary:
-		assert_true(c.is_in_edit_scope(SelectionModel.Kind.EDGE, eid))  # every boundary edge stays in scope
-	assert_true(c.is_in_edit_scope(SelectionModel.Kind.FACE, fid))
+		assert_true(c.scope.is_in_edit_scope(SelectionModel.Kind.EDGE, eid))  # every boundary edge stays in scope
+	assert_true(c.scope.is_in_edit_scope(SelectionModel.Kind.FACE, fid))
 
 
 ## A default-styled edge (ROUND/ROUND, `EdgeData`'s own default) now DOES need the ribbon path --
@@ -1132,9 +1132,9 @@ func test_vertex_hidden_when_sole_owner_edge_hidden() -> void:
 	var v1 := doc.vertices.add(Vector2i(0, 0))
 	var v2 := doc.vertices.add(Vector2i(4, 0))
 	var eid := doc.edges.add(v1, v2, doc.layers.order()[0])
-	assert_true(c._vertex_on_visible_layer(v1))
+	assert_true(c.scope.vertex_on_visible_layer(v1))
 	doc.edges.set_hidden(eid, true)
-	assert_false(c._vertex_on_visible_layer(v1))
+	assert_false(c.scope.vertex_on_visible_layer(v1))
 
 
 func test_vertex_stays_visible_if_other_owner_unhidden() -> void:
@@ -1148,7 +1148,7 @@ func test_vertex_stays_visible_if_other_owner_unhidden() -> void:
 	var hidden_eid := doc.edges.add(v1, v2, doc.layers.order()[0])
 	doc.edges.add(v1, v3, doc.layers.order()[0])
 	doc.edges.set_hidden(hidden_eid, true)
-	assert_true(c._vertex_on_visible_layer(v1))
+	assert_true(c.scope.vertex_on_visible_layer(v1))
 
 
 func test_vertex_hidden_when_sole_owner_face_hidden() -> void:
@@ -1159,9 +1159,9 @@ func test_vertex_hidden_when_sole_owner_face_hidden() -> void:
 	var layer := doc.layers.order()[0]
 	var fid := TopologyOps.add_default_shape(doc, Vector2i(0, 0), 4, layer, Color.WHITE)
 	var v1 := doc.faces.get_face(fid).loop[0]
-	assert_true(c._vertex_on_visible_layer(v1))
+	assert_true(c.scope.vertex_on_visible_layer(v1))
 	ShapeVisibility.set_shape_hidden(doc, fid, true)
-	assert_false(c._vertex_on_visible_layer(v1))
+	assert_false(c.scope.vertex_on_visible_layer(v1))
 
 
 func test_vertex_hidden_when_owner_layer_not_visible() -> void:
@@ -1173,9 +1173,9 @@ func test_vertex_hidden_when_owner_layer_not_visible() -> void:
 	var v2 := doc.vertices.add(Vector2i(4, 0))
 	var layer := doc.layers.order()[0]
 	doc.edges.add(v1, v2, layer)
-	assert_true(c._vertex_on_visible_layer(v1))
+	assert_true(c.scope.vertex_on_visible_layer(v1))
 	doc.layers.set_visible(layer, false)
-	assert_false(c._vertex_on_visible_layer(v1))
+	assert_false(c.scope.vertex_on_visible_layer(v1))
 
 
 ## Bug: a Component/Shape-Component instance's cloned vertex must never draw its Vertex-mode dot --

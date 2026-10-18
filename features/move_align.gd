@@ -196,7 +196,7 @@ func snapshot_box() -> void:
 
 
 ## Candidate vertices this MOVE gesture's alignment snapping can match against: every vertex NOT in
-## this drag's own _move_vertices, scoped like EditMarquee._box_vertices (CanvasView.is_in_edit_scope) --
+## this drag's own _move_vertices, scoped like EditMarquee._box_vertices (CanvasEditScope.is_in_edit_scope) --
 ## EXCEPT when the Layers panel has no selection (has_edit_focus() is
 ## false): is_in_edit_scope's normal "empty focus = everywhere in scope" would make alignment snap
 ## against the WHOLE document, which this feature deliberately narrows to just the active layer
@@ -236,13 +236,13 @@ func gather() -> void:
 	# Only the scope's own vertices are walked, never the whole document: with a Layers-panel focus
 	# that is the focus set itself (is_in_edit_scope's other half -- "touched by the selection" --
 	# is exactly the vertices being dragged, which are excluded anyway), else the active layer's.
-	var pool: Array[int] = _tool.ctx.canvas.edit_focus_ids() if _tool.ctx.canvas.has_edit_focus() \
+	var pool: Array[int] = _tool.ctx.canvas.scope.edit_focus_ids() if _tool.ctx.canvas.scope.has_edit_focus() \
 		else layer_vertex_ids(_tool.ctx.active_layer)
 	pool.sort()  # document (id) order, as the whole-store walk this replaced produced
 	for vid in pool:
 		if moving.has(vid) or not _tool.ctx.doc.vertices.has(vid):
 			continue
-		if not _tool.ctx.canvas.vertex_visible(vid):
+		if not _tool.ctx.canvas.scope.vertex_visible(vid):
 			continue
 		candidates.append(vid)
 
@@ -295,7 +295,7 @@ func gather_layer(moving: Dictionary[int, bool]) -> void:
 		var any := false
 		for v in TopologyQueries.layer_component(_tool.ctx.doc, lid)["vertices"]:
 			var vid := int(v)
-			if moving.has(vid) or seen.has(vid) or not _tool.ctx.canvas.vertex_visible(vid):
+			if moving.has(vid) or seen.has(vid) or not _tool.ctx.canvas.scope.vertex_visible(vid):
 				continue
 			seen[vid] = true
 			var p := _tool.ctx.doc.vertices.get_pos(vid)

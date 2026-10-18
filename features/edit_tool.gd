@@ -7,7 +7,7 @@ extends Tool
 ## vertices, so dragging deforms the shape.
 ##
 ## Every hit-test (`_pick()`, box-select) is scoped to the Layers panel's current focus via
-## `CanvasView.is_in_edit_scope` -- hover-preview, click, drag, and right-click all treat a vertex/
+## `CanvasEditScope.is_in_edit_scope` -- hover-preview, click, drag, and right-click all treat a vertex/
 ## edge/face outside the focused layer or shape as if nothing were there at all, same as
 ## `_draw_vertices`'s handle-visibility gating (see CLAUDE.md "Layers panel drives handle
 ## visibility, not selection").
@@ -184,14 +184,14 @@ func _press(cell: Vector2i, additive: bool, alt_held: bool) -> void:
 		var v := VertexEdgeOps.insert_vertex_on_edge(ctx.doc, id, at)
 		if twin_edge != -1:
 			VertexEdgeOps.insert_vertex_on_edge(ctx.doc, twin_edge, at)
-		ctx.canvas.add_edit_focus_vertex(v)
+		ctx.canvas.scope.add_edit_focus_vertex(v)
 		ctx.selection.select_only(SelectionModel.Kind.VERTEX, v)
 		_move_vertices = [v]
 		_move_vertices.append_array(SeamTwins.of(ctx.doc, [v] as Array[int]))
 		_orig_pos = {}
 		for mv in _move_vertices:
 			_orig_pos[mv] = ctx.doc.vertices.get_pos(mv)
-			ctx.canvas.add_edit_focus_vertex(mv)
+			ctx.canvas.scope.add_edit_focus_vertex(mv)
 		_move_one_point = MoveLanding.is_one_point(_orig_pos.values())
 		_orig_gradient.clear()
 		_move_shape_instances.clear()  # a freshly minted vertex is never instance-owned
@@ -364,7 +364,7 @@ func on_secondary(cell: Vector2i) -> void:
 		if hit["kind"] == SelectionModel.Kind.EDGE:
 			ctx.begin_change()
 			var v := VertexEdgeOps.insert_vertex_on_edge(ctx.doc, hit["id"], _insert_point(cell))
-			ctx.canvas.add_edit_focus_vertex(v)
+			ctx.canvas.scope.add_edit_focus_vertex(v)
 			ctx.selection.clear()
 			for eid in ctx.doc.edges.using_vertex(v):  # select the two halves for follow-up
 				ctx.selection.add(SelectionModel.Kind.EDGE, eid)
@@ -438,7 +438,7 @@ func _loop_cells(loop: PackedInt32Array) -> Array[Vector2]:
 	return out
 
 
-## Scoped to the Layers panel's current focus (see CanvasView.is_in_edit_scope) -- a hit outside it
+## Scoped to the Layers panel's current focus (see CanvasEditScope.is_in_edit_scope) -- a hit outside it
 ## reads as nothing under the cursor, same as empty space, so hover-preview/click/drag/right-click
 ## can't touch a layer or shape that isn't the focused one. The focused shape's own geometry also
 ## gets picking PRIORITY over anything out of scope: a plain nearest/topmost pick would otherwise
@@ -454,7 +454,7 @@ func _pick() -> Dictionary:
 	if scoped["kind"] != Picker.NONE:
 		return scoped
 	var hit := _reject_instance_handle(ctx.canvas.pick_at_cursor_mode(unit()))
-	if hit["kind"] != Picker.NONE and not ctx.canvas.is_in_edit_scope(hit["kind"], hit["id"]):
+	if hit["kind"] != Picker.NONE and not ctx.canvas.scope.is_in_edit_scope(hit["kind"], hit["id"]):
 		return {"kind": Picker.NONE, "id": -1}
 	return hit
 

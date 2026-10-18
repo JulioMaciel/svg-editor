@@ -18,7 +18,7 @@ extends VBoxContainer
 ## (`sel.layer_ids`) since there's nothing else to derive it from. `panel_selection_changed`
 ## fires on every change, carrying the fully-expanded shape list — `editor_shell` resolves it into
 ## every vertex of the picked shapes THEMSELVES (never a neighbour sharing a corner) and feeds
-## `CanvasView.set_edit_focus`, scoping which vertex handles show, which edges the Edge/Curve wireframe
+## `CanvasEditScope.set_edit_focus`, scoping which vertex handles show, which edges the Edge/Curve wireframe
 ## draws AND which are interactable (see CLAUDE.md "Layers panel drives handle visibility, not selection") to
 ## whatever's selected here; nothing selected means no restriction at all. This is deliberately
 ## separate from the real canvas `SelectionModel` — hovering previews on canvas (same per-element
@@ -115,7 +115,7 @@ signal shape_select_requested(layer_id: int, seed_id: int)
 ## `{"line_id": int}` for a Line row (.claude/docs/LINES.md; all three are mutually exclusive in the
 ## multi-select, but the consumer handles every kind regardless).
 ## `LayerRowsController.on_panel_selection_changed` resolves the rows through `PanelSelection.resolve` into
-## `CanvasView.set_edit_focus` plus the live Edit mode's own handles of them in the real
+## `CanvasEditScope.set_edit_focus` plus the live Edit mode's own handles of them in the real
 ## SelectionModel (Vertex mode: their vertices, Layer mode: their whole layers, ...).
 signal panel_selection_changed(shapes: Array[Dictionary])
 signal shape_hover_requested(seed_id: int)

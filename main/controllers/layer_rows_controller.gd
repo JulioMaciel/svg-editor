@@ -521,7 +521,7 @@ func on_force_children_names_requested(id: int, value: bool) -> void:
 func on_panel_selection_changed(shapes: Array) -> void:
 	var r := PanelSelection.resolve(_ctx.doc, shapes, _svc.panel_mirror_mode())
 	var focus: Array[int] = r["focus"]
-	_ctx.canvas.set_edit_focus(focus)
+	_ctx.canvas.scope.set_edit_focus(focus)
 	_ctx.selection.select_sets(r["vertices"], r["edges"], r["faces"], r["lines"])
 
 

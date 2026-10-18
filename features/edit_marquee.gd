@@ -21,16 +21,16 @@ static func apply(ctx: ToolContext, unit: int, a: Vector2, end: Vector2) -> void
 			_box_layers(ctx, a, end)
 
 
-## Every _box_* below scope-checks (`CanvasView.is_in_edit_scope`) against candidates gathered
+## Every _box_* below scope-checks (`CanvasEditScope.is_in_edit_scope`) against candidates gathered
 ## into a local list first, and only mutates `ctx.selection` once the whole scan is done -- adding
 ## as it goes would make an already-boxed sibling (sharing a vertex/owner) start passing the
 ## selection-based scope tier mid-loop, silently widening what the rest of the box picks up.
 static func _box_vertices(ctx: ToolContext, a: Vector2, end: Vector2) -> void:
 	var hits: Array[int] = []
 	for vid in ctx.doc.vertices.ids():
-		if ctx.canvas != null and not ctx.canvas.is_in_edit_scope(SelectionModel.Kind.VERTEX, vid):
+		if ctx.canvas != null and not ctx.canvas.scope.is_in_edit_scope(SelectionModel.Kind.VERTEX, vid):
 			continue
-		if ctx.canvas != null and not ctx.canvas.vertex_visible(vid):
+		if ctx.canvas != null and not ctx.canvas.scope.vertex_visible(vid):
 			continue
 		if in_rect(ctx.doc.vertices.get_pos(vid), a, end):
 			hits.append(vid)
@@ -43,7 +43,7 @@ static func _box_edges(ctx: ToolContext, a: Vector2, end: Vector2) -> void:
 		if not ctx.doc.layers.is_visible(layer_id) or ctx.doc.layers.is_locked(layer_id):
 			continue
 		for eid in ctx.doc.edges.ids_in_layer(layer_id):
-			if ctx.canvas != null and not ctx.canvas.is_in_edit_scope(SelectionModel.Kind.EDGE, eid):
+			if ctx.canvas != null and not ctx.canvas.scope.is_in_edit_scope(SelectionModel.Kind.EDGE, eid):
 				continue
 			var e := ctx.doc.edges.get_edge(eid)
 			if not ShapeVisibility.edge_visible(ctx.doc, eid):
@@ -59,7 +59,7 @@ static func _box_faces(ctx: ToolContext, a: Vector2, end: Vector2) -> void:
 		if not ctx.doc.layers.is_visible(layer_id) or ctx.doc.layers.is_locked(layer_id):
 			continue
 		for fid in ctx.doc.faces.ids_in_layer(layer_id):
-			if ctx.canvas != null and not ctx.canvas.is_in_edit_scope(SelectionModel.Kind.FACE, fid):
+			if ctx.canvas != null and not ctx.canvas.scope.is_in_edit_scope(SelectionModel.Kind.FACE, fid):
 				continue
 			if not ShapeVisibility.face_visible(ctx.doc, fid):
 				continue
@@ -77,9 +77,9 @@ static func _box_shapes(ctx: ToolContext, a: Vector2, end: Vector2) -> void:
 	var hit_e: Dictionary[int, bool] = {}
 	var hit_f: Dictionary[int, bool] = {}
 	for vid in ctx.doc.vertices.ids():
-		if ctx.canvas != null and not ctx.canvas.is_in_edit_scope(SelectionModel.Kind.VERTEX, vid):
+		if ctx.canvas != null and not ctx.canvas.scope.is_in_edit_scope(SelectionModel.Kind.VERTEX, vid):
 			continue
-		if ctx.canvas != null and not ctx.canvas.vertex_visible(vid):
+		if ctx.canvas != null and not ctx.canvas.scope.vertex_visible(vid):
 			continue
 		if seen.has(vid) or not in_rect(ctx.doc.vertices.get_pos(vid), a, end):
 			continue
@@ -105,7 +105,7 @@ static func _box_layers(ctx: ToolContext, a: Vector2, end: Vector2) -> void:
 		if not ctx.doc.layers.is_visible(layer_id) or ctx.doc.layers.is_locked(layer_id):
 			continue
 		for eid in ctx.doc.edges.ids_in_layer(layer_id):
-			if ctx.canvas != null and not ctx.canvas.is_in_edit_scope(SelectionModel.Kind.EDGE, eid):
+			if ctx.canvas != null and not ctx.canvas.scope.is_in_edit_scope(SelectionModel.Kind.EDGE, eid):
 				continue
 			var e := ctx.doc.edges.get_edge(eid)
 			if not ShapeVisibility.edge_visible(ctx.doc, eid):
@@ -113,7 +113,7 @@ static func _box_layers(ctx: ToolContext, a: Vector2, end: Vector2) -> void:
 			if in_rect(ctx.doc.vertices.get_pos(e.a), a, end) and in_rect(ctx.doc.vertices.get_pos(e.b), a, end):
 				layer_ids[layer_id] = true
 		for fid in ctx.doc.faces.ids_in_layer(layer_id):
-			if ctx.canvas != null and not ctx.canvas.is_in_edit_scope(SelectionModel.Kind.FACE, fid):
+			if ctx.canvas != null and not ctx.canvas.scope.is_in_edit_scope(SelectionModel.Kind.FACE, fid):
 				continue
 			if not ShapeVisibility.face_visible(ctx.doc, fid):
 				continue
@@ -142,7 +142,7 @@ static func loop_in_rect(doc: AssetDocument, loop: PackedInt32Array, a: Vector2,
 ## along for free -- both Shape mode's box-select and its plain click (_select_target) flood a seed
 ## into a whole component and must filter the result before it ever reaches ctx.selection. Edges/
 ## faces are dropped by their own hidden flag + (cascading) layer visibility; vertices keep the
-## looser CanvasView.vertex_visible test, since a vertex shared with a still-visible owner must stay
+## looser CanvasEditScope.vertex_visible test, since a vertex shared with a still-visible owner must stay
 ## selectable.
 static func visible_only(doc: AssetDocument, comp: Dictionary) -> Dictionary:
 	var verts: Array[int] = []

@@ -157,7 +157,7 @@ func emit_live_change() -> void:
 ## on a 243-shape Simplify and overflowed Godot's message queue (2026-09-22).
 func select_result(ids: Dictionary) -> void:
 	for v in ids.get("vertices", []):
-		canvas.add_edit_focus_vertex(int(v))
+		canvas.scope.add_edit_focus_vertex(int(v))
 	selection.select_sets(PackedInt32Array(ids.get("vertices", [])),
 		PackedInt32Array(ids.get("edges", [])), PackedInt32Array(ids.get("faces", [])),
 		PackedInt32Array(ids.get("lines", [])))
@@ -167,6 +167,6 @@ func select_result(ids: Dictionary) -> void:
 ## selection (one add_sets(), so the face anchor survives) and extends the edit-focus the same way.
 func add_result(ids: Dictionary) -> void:
 	for v in ids.get("vertices", []):
-		canvas.add_edit_focus_vertex(int(v))
+		canvas.scope.add_edit_focus_vertex(int(v))
 	selection.add_sets(PackedInt32Array(ids.get("vertices", [])),
 		PackedInt32Array(ids.get("edges", [])), PackedInt32Array(ids.get("faces", [])))

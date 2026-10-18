@@ -167,13 +167,13 @@ func test_finish_keeps_new_line_in_scope_when_another_shape_focused() -> void:
 	var other_verts: Array[int] = []
 	for v in comp["vertices"]:
 		other_verts.append(int(v))
-	canvas.set_edit_focus(other_verts)  # as if the OTHER shape's row was clicked in the Layers panel
+	canvas.scope.set_edit_focus(other_verts)  # as if the OTHER shape's row was clicked in the Layers panel
 	_click(line, Vector2i(0, 0))
 	_click(line, Vector2i(1, 0))
 	line.confirm()
 	for id in doc.vertices.ids():
 		if not other_verts.has(id):
-			assert_true(canvas.is_in_edit_scope(SelectionModel.Kind.VERTEX, id))  # the new line's own vertex
+			assert_true(canvas.scope.is_in_edit_scope(SelectionModel.Kind.VERTEX, id))  # the new line's own vertex
 
 
 ## A fresh Line always starts at ctx.line_default_* -- ToolContext's own field default is

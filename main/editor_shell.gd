@@ -1385,7 +1385,7 @@ func _capture_ui_state() -> Dictionary:
 		"faces": _selection.of_kind(SelectionModel.Kind.FACE),
 		"edges": _selection.of_kind(SelectionModel.Kind.EDGE),
 		"vertices": _selection.of_kind(SelectionModel.Kind.VERTEX),
-		"focus": _canvas.edit_focus_ids(),
+		"focus": _canvas.scope.edit_focus_ids(),
 		"active_layer": _active_layer,
 		"panel": _layers.sel.selection_state(),
 	}
@@ -1403,7 +1403,7 @@ func _apply_ui_state(ui: Dictionary) -> void:
 	var focus: Array[int] = []
 	for vid in UiStateFilter.surviving_ids(ui, "focus", _doc.vertices.has):
 		focus.append(vid)
-	_canvas.set_edit_focus(focus)
+	_canvas.scope.set_edit_focus(focus)
 	var active: int = int(ui.get("active_layer", _active_layer))
 	_set_active_layer(active if _doc.layers.has(active) else _layers_svc.top_layer())
 	_layers.sel.set_selection_state(UiStateFilter.surviving_panel_selection(_doc, ui.get("panel", {})))

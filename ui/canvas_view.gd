@@ -39,7 +39,8 @@ var _doc: AssetDocument
 ## The per-id polygon / outline / bake / edge-sample caches (`CanvasPolyCache`), sampled at `_quantized_unit`.
 var _polys: CanvasPolyCache
 var _selection: SelectionModel
-var _edit_focus_vertices: Dictionary = {}  # vertex id -> true; union of the Layers panel's currently-selected layers/shapes/groups (empty = no restriction, everything in scope)
+## The edit scope (CanvasEditScope): the panel's edit focus, scope predicates, vertex-handle gates.
+var scope: CanvasEditScope = CanvasEditScope.new(self)
 var _texture_library: TextureLibrary  # marker-color -> recipe lookup; null = no textured faces
 var _texture_baker: TextureBaker
 var _gradient_baker: GradientBaker
@@ -251,11 +252,6 @@ var _pick_latch_until_msec := 0
 var _target_faces: Array[int] = []
 var _target_seams: Dictionary[int, bool] = {}
 var _target_seams_key: Array = []
-## Vertex-handle gate cache (see `_vertex_gate`) and the edit-focus revision it is keyed on.
-var _vtx_gate: Dictionary[int, bool] = {}
-var _vtx_locked: Dictionary = {}
-var _vtx_gate_key := Vector3i(-1, -1, -1)
-var _focus_rev := 0
 
 
 ## One retained draw layer (see `_backdrop_layer`): a plain Node2D child whose `_draw` hands itself
@@ -542,72 +538,10 @@ func set_selection(sel: SelectionModel) -> void:
 	queue_redraw()
 
 
-## The Layers panel's current selection, resolved into every vertex of every selected layer/shape/
-## Line, unioned together (`LayerRowsController.on_panel_selection_changed` recomputes and calls this on
-## every LayersPanel.panel_selection_changed) -- vertex handles, the Edge/Curve wireframe
-## (`_wire_in_focus`) and, via `is_in_edit_scope`, edit interaction are scoped to this set; empty
-## means nothing is selected in the panel, so there's no restriction at all (see
-## `_vertex_in_edit_scope`). A shape row contributes the shape itself, never the cluster of shapes
-## sharing a vertex with it (`PanelSelection.resolve`).
-func set_edit_focus(vertex_ids: Array[int]) -> void:
-	var next: Dictionary[int, bool] = {}
-	for vid in vertex_ids:
-		next[vid] = true
-	var changed := not _same_keys(next, _edit_focus_vertices)
-	_edit_focus_vertices = next
-	_focus_rev += 1
-	_focus_redraw(changed)
 
 
-## Read counterpart of set_edit_focus -- EditorShell captures this into each undo entry so a restore
-## can put the same focus scope back (and, just as importantly, overwrite ids the restore killed).
-func edit_focus_ids() -> Array[int]:
-	var out: Array[int] = []
-	for vid in _edit_focus_vertices:
-		out.append(int(vid))
-	return out
 
 
-func clear_edit_focus() -> void:
-	if _edit_focus_vertices.is_empty():
-		return
-	_edit_focus_vertices.clear()
-	_focus_rev += 1
-	_focus_redraw(true)
-
-
-## Keeps a freshly-minted vertex (e.g. Vertex/Edge mode's edge-split insert) inside the active edit
-## focus -- `_edit_focus_vertices` is a snapshot resolved before the insert, so it wouldn't otherwise
-## know the new id belongs to the same focused shape. No-op when focus is empty (unrestricted --
-## adding one id there would wrongly narrow scope down to just it).
-func add_edit_focus_vertex(vid: int) -> void:
-	if _edit_focus_vertices.is_empty():
-		return
-	var added := not _edit_focus_vertices.has(vid)
-	_edit_focus_vertices[vid] = true
-	_focus_rev += 1
-	_focus_redraw(added)
-
-
-## Repaints after the edit focus moved: always the screen-space layers (handles, outlines), and the ART
-## too when it reads the focus -- the wireframe records only the in-focus shapes (`_wire_in_focus`) -- and
-## the id set really changed. Full `queue_redraw()` because the art is the state's reader (the
-## retained-layer rule, CANVAS_PERFORMANCE.md); without the wireframe a Vertex-mode pick never re-records it.
-func _focus_redraw(changed: bool) -> void:
-	if changed and edge_wire_visible():
-		queue_redraw()
-	else:
-		_queue_overlay_redraw()
-
-
-## Whether `a` and `b` hold exactly the same keys.
-static func _same_keys(a: Dictionary, b: Dictionary) -> bool:
-	if a.size() != b.size():
-		return false
-	for k in a:
-		if not b.has(k):
-			return false
-	return true
 
 
 func get_zoom() -> float:
@@ -806,7 +740,7 @@ func pick_at_cursor_mode(mode: int) -> Dictionary:
 
 
 ## Same as pick_at_cursor_mode, but restricted to candidates already inside the current edit scope
-## (is_in_edit_scope) -- so the Layers panel's focused shape wins picking priority over out-of-scope
+## (scope.is_in_edit_scope) -- so the Layers panel's focused shape wins picking priority over out-of-scope
 ## geometry that's geometrically closer or visually on top of it (e.g. a focused shape's vertex
 ## sitting inside another shape's face). Returns NONE, not a fallback, whenever there's no active
 ## focus/selection to prioritize (nothing would be filtered anyway) or nothing in-scope is within
@@ -814,10 +748,10 @@ func pick_at_cursor_mode(mode: int) -> Dictionary:
 func pick_at_cursor_mode_scoped(mode: int) -> Dictionary:
 	if _doc == null:
 		return {"kind": Picker.NONE, "id": -1}
-	if _edit_focus_vertices.is_empty() and (_selection == null or _selection.is_empty()):
+	if scope.focus.is_empty() and (_selection == null or _selection.is_empty()):
 		return {"kind": Picker.NONE, "id": -1}
 	return Picker.pick_for_mode(_doc, _cursor_screen, _cam.pan, _cam.zoom, _cam.base_cell_px, PICK_TOL, mode,
-		func(kind: int, id: int) -> bool: return is_in_edit_scope(kind, id))
+		func(kind: int, id: int) -> bool: return scope.is_in_edit_scope(kind, id))
 
 
 ## Hit-tests the last cursor position against the bezier handle(s) of `scope_edge_ids` only.
@@ -1787,12 +1721,12 @@ func _draw_faces_and_edges() -> void:
 ## Whether a face's loop or a Line's chain draws its wireframe hairline: always without a Layers-panel edit
 ## focus, else only when EVERY vertex of it is in the focus -- the picked shape, never one that merely shares
 ## a corner with it. The selection is deliberately not an input (it would make every click re-record the art);
-## a face selected outside the focus is still outlined by the overlay. See `_focus_redraw`.
+## a face selected outside the focus is still outlined by the overlay. See `scope._focus_redraw`.
 func _wire_in_focus(ids: PackedInt32Array) -> bool:
-	if _edit_focus_vertices.is_empty():
+	if scope.focus.is_empty():
 		return true
 	for v in ids:
-		if not _edit_focus_vertices.has(v):
+		if not scope.focus.has(v):
 			return false
 	return true
 
@@ -2180,40 +2114,12 @@ func _draw_one_edge(e: EdgeData, eid: int, layer_opacity: float) -> void:
 		_ci.draw_line(a, b, color, width)
 
 
-## Whether vertex `vid`'s handle may draw at all -- on a visible layer, inside the edit scope, and
-## not Component-locked (instance geometry is self-healing every resync tick, see
-## .claude/docs/COMPONENTS.md, so its handle is never drawn -- grabbing it would only get silently
-## reverted next tick; EditTool gates the pick itself the same way). None of that depends on the view
-## or the hover, so each answer is kept until the document, the selection or the edit focus moves
-## (`_sync_vertex_gates`): a hover or a wheel notch in Vertex mode re-asks nothing. Filled lazily, for
-## the vertices actually on screen, so a drag on a huge zoomed-in asset still gates only those.
-func _vertex_gate(vid: int) -> bool:
-	if _vtx_gate.has(vid):
-		return _vtx_gate[vid]
-	if _vtx_locked.is_empty():
-		# ONE sweep for the lock set rather than a per-vertex predicate: each of the three underlying
-		# queries is a linear scan, which made a per-vertex loop quadratic.
-		_vtx_locked = {"set": ShapeComponentOps.instance_locked_vertices(_doc)}
-	var locked: Dictionary = _vtx_locked["set"]
-	var ok := _vertex_on_visible_layer(vid) and _vertex_in_edit_scope(vid) and not locked.has(vid)
-	_vtx_gate[vid] = ok
-	return ok
-
-
-## Drops every cached `_vertex_gate` answer once what they depend on has moved.
-func _sync_vertex_gates() -> void:
-	var key := Vector3i(_art_serial, _sel_rev, _focus_rev)
-	if key == _vtx_gate_key:
-		return
-	_vtx_gate_key = key
-	_vtx_gate.clear()
-	_vtx_locked = {}
 
 
 func _draw_vertices() -> void:
 	if not vertices_visible():
 		return
-	_sync_vertex_gates()
+	scope.sync_vertex_gates()
 	var unit := _cam.base_cell_px * _cam.zoom
 	# A handle is a fixed few px wide however far out the zoom is, so unlike a face this culls
 	# against the plain visible rect (grown by one handle's own reach), not a padded one -- there is
@@ -2224,7 +2130,7 @@ func _draw_vertices() -> void:
 		var world := _doc.vertices.get_pos(vid)
 		if not view.has_point(world):
 			continue
-		if not _vertex_gate(vid):
+		if not scope.vertex_gate(vid):
 			continue
 		_draw_vertex_handle(vid, _cam.pan + world * unit, false)
 
@@ -2254,13 +2160,13 @@ func _draw_hovered_vertices() -> void:
 		ids[_hover_id] = true
 	if ids.is_empty():
 		return
-	_sync_vertex_gates()
+	scope.sync_vertex_gates()
 	var view := _visible_world_rect().grow((VERTEX_RADIUS + 8.0) / (_cam.base_cell_px * _cam.zoom))
 	for vid in ids:
 		if not _doc.vertices.has(vid):
 			continue
 		var world := _doc.vertices.get_pos(vid)
-		if view.has_point(world) and _vertex_gate(vid):
+		if view.has_point(world) and scope.vertex_gate(vid):
 			_draw_vertex_handle(vid, _world_screen(world), true)
 
 
@@ -2293,103 +2199,11 @@ func _draw_orphans() -> void:
 			_ci.draw_arc(p, VERTEX_RADIUS + 3.5, 0.0, TAU, 20, ThemeProvider.COLOR_VERTEX_SELECTED, 2.0)
 
 
-## Public wrapper for `_vertex_on_visible_layer` -- lets EditTool exclude a hidden shape's vertex
-## from smart-alignment-guide candidates (drag/align-preview must ignore hidden geometry the same
-## way rendering already does).
-func vertex_visible(vid: int) -> bool:
-	return _vertex_on_visible_layer(vid)
 
 
-## A vertex has no layer of its own -- see ShapeVisibility.vertex_visible, the shared predicate every
-## pick/selection path answers this with.
-func _vertex_on_visible_layer(vid: int) -> bool:
-	return ShapeVisibility.vertex_visible(_doc, vid)
 
 
-## Which vertex handles are shown: everything, when the Layers panel has nothing selected
-## (`_edit_focus_vertices` empty -- no restriction at all); otherwise the UNION of `_edit_focus_vertices`
-## (every vertex of whatever's selected in the Layers panel -- a shape's OWN vertices, a layer's, a Line's;
-## kept in sync by `LayerRowsController.on_panel_selection_changed`) with whatever `_selection` currently
-## touches (a real on-canvas selection, or a Layers panel "Select ..." context menu action).
-## Deliberately a union, not a priority chain: selecting one vertex of a focused shape (e.g. to drag
-## it) must not hide the rest of that same shape's handles -- see DEVLOG 2026-08-02 (5).
-func _vertex_in_edit_scope(vid: int) -> bool:
-	if _edit_focus_vertices.is_empty():
-		return true
-	if _edit_focus_vertices.has(vid):
-		return true
-	return _selection != null and not _selection.is_empty() and _vertex_in_selection(vid)
 
-
-func _vertex_in_selection(vid: int) -> bool:
-	if _selection.has(SelectionModel.Kind.VERTEX, vid):
-		return true
-	for eid in _doc.edges.using_vertex(vid):
-		if _selection.has(SelectionModel.Kind.EDGE, eid):
-			return true
-	for fid in _doc.faces.using_vertex(vid):
-		if _selection.has(SelectionModel.Kind.FACE, fid):
-			return true
-	return false
-
-
-## Whether `kind`/`id` sits inside the current edit scope -- the interaction counterpart to
-## `_vertex_in_edit_scope`'s vertex-handle rendering gate, used by EditTool (see edit_tool.gd's
-## `_pick()` and box-select) so hover-preview/click/drag/right-click/box-select can't touch a layer
-## or shape the Layers panel hasn't selected. Same union: an edge/face is in scope if
-## `_edit_focus_vertices` is empty (nothing selected in the panel -- no restriction), or every vertex
-## it touches is in that set, or (not priority -- union) `_selection` touches it (directly, or via
-## every vertex it has).
-func is_in_edit_scope(kind: int, id: int) -> bool:
-	match kind:
-		SelectionModel.Kind.VERTEX:
-			return _vertex_in_edit_scope(id)
-		SelectionModel.Kind.EDGE:
-			var e := _doc.edges.get_edge(id)
-			if e == null:
-				return false
-			if _edit_focus_vertices.is_empty():
-				return true
-			if _edit_focus_vertices.has(e.a) and _edit_focus_vertices.has(e.b):
-				return true
-			return _selection != null and not _selection.is_empty() and (_selection.has(SelectionModel.Kind.EDGE, id) or (_vertex_in_selection(e.a) and _vertex_in_selection(e.b)))
-		SelectionModel.Kind.FACE:
-			var f := _doc.faces.get_face(id)
-			if f == null:
-				return false
-			if _edit_focus_vertices.is_empty():
-				return true
-			var whole_in_focus := true
-			for ring in f.rings():
-				for v in ring:
-					if not _edit_focus_vertices.has(int(v)):
-						whole_in_focus = false
-						break
-				if not whole_in_focus:
-					break
-			if whole_in_focus:
-				return true
-			return _selection != null and not _selection.is_empty() and _face_in_selection(f, id)
-		_:
-			return true
-
-
-## Whether the Layers panel currently has anything selected (edit-focus non-empty). is_in_edit_scope
-## has no public way to distinguish "focus is scoping down to specific shapes" from "nothing
-## selected, no restriction" — EditTool's alignment-candidate gathering is the one caller that needs
-## a DIFFERENT fallback (the active layer, not the whole document) specifically when this is false.
-func has_edit_focus() -> bool:
-	return not _edit_focus_vertices.is_empty()
-
-
-func _face_in_selection(f: FaceData, fid: int) -> bool:
-	if _selection.has(SelectionModel.Kind.FACE, fid):
-		return true
-	for ring in f.rings():
-		for v in ring:
-			if not _vertex_in_selection(int(v)):
-				return false
-	return true
 
 
 ## Bezier handle(s) for every edge in `curve_handle_scope_ids()` -- the hover-driven one from
