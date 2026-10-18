@@ -321,7 +321,7 @@ Other gestures:
   CurveKindPanel's "Snap Handle Grid" (`ctx.curve_handle_decimal_grid`); a handle's exact grid
   alignment matters far less than a vertex's, which is why it was unconditional for so long. They
   also magnet-snap x/y onto another handle of the same kind within the same shape
-  (`HandleAlign.snap`, drawn by CanvasView's separate `_draw_handle_alignment_guides` overlay) —
+  (`HandleAlign.snap`, drawn by CanvasGuides' separate `paint_handle_alignment` overlay) —
   that half is unaffected by the checkbox. Turning on CurveKindPanel's "Snap Handle Angle"
   (`ctx.curve_angle_snap`, opt-in) replaces both of those with an angle snap around the handle's own
   anchor instead — see "Handle angle snap" above.

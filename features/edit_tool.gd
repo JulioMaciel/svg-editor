@@ -65,11 +65,11 @@ func unit() -> int:
 
 func deactivate() -> void:
 	if ctx.canvas != null:
-		ctx.canvas.clear_select_box()
+		ctx.canvas.guides.clear_select_box()
 		ctx.canvas.clear_hover()
 		ctx.canvas.clear_curve_handles()
-		ctx.canvas.clear_alignment_guides()
-		ctx.canvas.clear_handle_alignment_guides()
+		ctx.canvas.guides.clear_alignment_guides()
+		ctx.canvas.guides.clear_handle_alignment_guides()
 	_state = IDLE
 	curve.handle_promote_cubic = false
 
@@ -79,10 +79,10 @@ func deactivate() -> void:
 func cancel() -> bool:
 	var had_gesture := _state != IDLE
 	if ctx.canvas != null:
-		ctx.canvas.clear_select_box()
+		ctx.canvas.guides.clear_select_box()
 		ctx.canvas.clear_hover()
-		ctx.canvas.clear_alignment_guides()
-		ctx.canvas.clear_handle_alignment_guides()
+		ctx.canvas.guides.clear_alignment_guides()
+		ctx.canvas.guides.clear_handle_alignment_guides()
 	if (_state == MOVE or _state == HANDLE) and _change_open:
 		if _state == HANDLE:
 			curve.apply_default_kind()  # Esc commits the bend in place, so it gets the same upgrade a release would
@@ -237,7 +237,7 @@ func _begin_box(additive: bool) -> void:
 		ctx.selection.clear()
 		ctx.deselected_empty_click.emit()
 	_state = BOX
-	ctx.canvas.set_select_box_world(_press_world, _press_world)
+	ctx.canvas.guides.set_select_box_world(_press_world, _press_world)
 
 
 func on_dragged(cell: Vector2i) -> void:
@@ -266,7 +266,7 @@ func on_dragged(cell: Vector2i) -> void:
 				f.gradient.p1 = orig["p1"] + delta
 		ctx.emit_live_change()
 	elif _state == BOX:
-		ctx.canvas.set_select_box_world(_press_world, _box_corner(cell))
+		ctx.canvas.guides.set_select_box_world(_press_world, _box_corner(cell))
 	elif _state == HANDLE:
 		curve.drag()
 
@@ -309,14 +309,14 @@ func on_released(_cell: Vector2i) -> void:
 			_log_gesture_commit()
 			ctx.end_change()
 		if ctx.canvas != null:
-			ctx.canvas.clear_alignment_guides()
-			ctx.canvas.clear_handle_alignment_guides()
+			ctx.canvas.guides.clear_alignment_guides()
+			ctx.canvas.guides.clear_handle_alignment_guides()
 	elif _state == BOX:
 		# Face mode, a plain click (no drag) on empty enclosed space fills that loop instead of
 		# box-selecting; otherwise apply the box. An Alt press never fills: it is always a marquee.
 		if _box_forced or not (mode == Mode.FACE and _cell == _press_cell and _try_fill()):
 			EditMarquee.apply(ctx, unit(), _press_world, _box_corner(_cell))
-		ctx.canvas.clear_select_box()
+		ctx.canvas.guides.clear_select_box()
 	_state = IDLE
 	_change_open = false
 	curve.handle_promote_cubic = false

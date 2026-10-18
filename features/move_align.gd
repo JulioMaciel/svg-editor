@@ -55,11 +55,11 @@ func apply(delta: Vector2) -> Vector2:
 	if _tool.unit() == EditTool.Mode.LAYER:
 		return apply_layer(delta)
 	if candidates.is_empty():
-		_tool.ctx.canvas.clear_alignment_guides()
+		_tool.ctx.canvas.guides.clear_alignment_guides()
 		return delta
 	var tol := _tool.ctx.canvas.world_align_tol()
 	if tol <= 0.0:
-		_tool.ctx.canvas.clear_alignment_guides()
+		_tool.ctx.canvas.guides.clear_alignment_guides()
 		return delta
 
 	var best_dx := INF
@@ -98,7 +98,7 @@ func apply(delta: Vector2) -> Vector2:
 	var has_x := best_dx < INF
 	var has_y := best_dy < INF
 	if not has_x and not has_y:
-		_tool.ctx.canvas.clear_alignment_guides()
+		_tool.ctx.canvas.guides.clear_alignment_guides()
 		return delta
 
 	var snapped := delta
@@ -119,7 +119,7 @@ func apply(delta: Vector2) -> Vector2:
 				highlighted.append(cid)
 			else:
 				highlighted_outside.append(cid)
-	_tool.ctx.canvas.set_alignment_guides(has_x, target_x, x_outside, has_y, target_y, y_outside, highlighted, highlighted_outside)
+	_tool.ctx.canvas.guides.set_alignment_guides(has_x, target_x, x_outside, has_y, target_y, y_outside, highlighted, highlighted_outside)
 	return snapped
 
 
@@ -136,7 +136,7 @@ func apply(delta: Vector2) -> Vector2:
 func apply_layer(delta: Vector2) -> Vector2:
 	var tol := _tool.ctx.canvas.world_align_tol()
 	if tol <= 0.0 or (cand_xs.is_empty() and cand_ys.is_empty()):
-		_tool.ctx.canvas.clear_alignment_guides()
+		_tool.ctx.canvas.guides.clear_alignment_guides()
 		return delta
 	var box := BboxAlign.anchors(bbox_min + delta, bbox_max + delta)
 	var m := BboxAlign.snap(BboxAlign.on_grid_only(box["xs"]), BboxAlign.on_grid_only(box["ys"]),
@@ -144,7 +144,7 @@ func apply_layer(delta: Vector2) -> Vector2:
 	var has_x: bool = m["has_x"]
 	var has_y: bool = m["has_y"]
 	if not has_x and not has_y:
-		_tool.ctx.canvas.clear_alignment_guides()
+		_tool.ctx.canvas.guides.clear_alignment_guides()
 		return delta
 
 	var snapped := delta
@@ -157,14 +157,14 @@ func apply_layer(delta: Vector2) -> Vector2:
 
 	# Ring-highlight every candidate VERTEX sitting on a matched line (a match against a layer's
 	# bbox anchor may have no vertex there at all -- the dashed guide line still draws, see
-	# CanvasView._draw_alignment_guides).
+	# CanvasView.guides.paint_alignment).
 	var highlighted: Array[int] = []
 	var highlighted_outside: Array[int] = []
 	for cid in candidates:
 		var cp := _tool.ctx.doc.vertices.get_pos(cid)
 		if (has_x and absf(cp.x - target_x) <= tol) or (has_y and absf(cp.y - target_y) <= tol):
 			highlighted_outside.append(cid)
-	_tool.ctx.canvas.set_alignment_guides(has_x, target_x, true, has_y, target_y, true, highlighted, highlighted_outside)
+	_tool.ctx.canvas.guides.set_alignment_guides(has_x, target_x, true, has_y, target_y, true, highlighted, highlighted_outside)
 	return snapped
 
 

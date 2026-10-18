@@ -123,17 +123,10 @@ var _show_vertices := true
 var _selection_outline_hidden := false
 var _tiling_preview := false  # draw 8 faint wrapped copies of the art around the tile (seam check)
 
-# Tile Grid overlay: bold guide lines at every _tile_grid_scale cells (default off — a view
-# preference, not document data; independent of the seamless-tiling preview above).
-var _tile_grid_on := false
-var _tile_grid_scale := SettingsKeys.DEFAULT_TILE_GRID_SCALE
+## The tool-driven guide overlays (CanvasGuides): smart-align guides, Tile Grid, select box.
+var guides: CanvasGuides = CanvasGuides.new(self)
 
 # Tool-driven overlays (set by the active tool; drawn here).
-var _box_active := false
-## World (fractional cell) space, not cells: the grid tools set these from whole cells, but the SVG
-## select tool marquees in float space. Storing floats serves both.
-var _box_a := Vector2.ZERO
-var _box_b := Vector2.ZERO
 var _reference_edit := false  # Reference tool active: draw the placement-rect handles
 
 ## The tool-preview ghosts (insert / shape / fill / Line / crop / Duplicate & Scale); the draw passes read it.
@@ -157,34 +150,8 @@ var _gradient_handle_face_id := -1
 var _gradient_handles_fully_transparent := false
 var _gradient_handles_transparent_on_approach := false
 
-# Alignment guide overlay: Figma-style smart snap guides drawn while EditTool drags a vertex/edge/
-# face/shape selection (Vertex/Edge/Face/Shape modes only — Curve mode's bend-handle drag never sets
-# this). x and y matches are independent: a drag can match only x, only y, both, or neither -- each
-# axis also carries its own "outside" flag (the matched candidate belongs to a different shape than
-# the one being dragged, vs. the dragged shape's own other vertices), so the vertical and horizontal
-# guide lines can render in different colors when their matches come from different kinds of source.
-var _align_has_x := false
-var _align_x := 0.0
-var _align_x_outside := false
-var _align_has_y := false
-var _align_y := 0.0
-var _align_y_outside := false
-var _align_highlight: Array[int] = []           # matched candidates that share the dragged shape
-var _align_highlight_outside: Array[int] = []   # matched candidates from a different shape
-
-# Handle alignment guide overlay: the same Figma-style smart-snap idea as above, scoped to a single
-# curve bend handle or gradient axis handle drag (EditTool.Mode.CURVE / GradientHandleTool) -- see
-# HandleAlign.snap. Candidates are raw world points (other handles of the same kind in the same
-# shape), not vertex ids, since a curve/gradient handle position isn't a VertexStore entry -- no
-# own-shape/outside color split either, candidates are already pre-scoped to "same shape."
-var _handle_align_has_x := false
-var _handle_align_x := 0.0
-var _handle_align_has_y := false
-var _handle_align_y := 0.0
-var _handle_align_highlight: Array[Vector2] = []
-
 # View Options panel prefs (user display toggles, independent of tool/mode; persisted via Settings
-# in editor_shell — CanvasView itself never touches Settings, same convention as _tile_grid_on).
+# in editor_shell — CanvasView itself never touches Settings, same convention as guides.tile_on).
 var _pref_grid := true
 var _pref_edges := true
 var _show_edge_wire := false  # tool-driven half of edge_wire_visible(), AND-gated with _pref_edges
@@ -467,7 +434,6 @@ func clear_face_filter_dim() -> void:
 	queue_redraw()
 
 
-
 ## Arms the Similar Colors panel's outline highlight (see _draw_svg_color_highlight) -- an
 ## empty array clears it. Replaces whatever was set before.
 func set_svg_color_highlight(ids: PackedInt32Array) -> void:
@@ -689,7 +655,6 @@ func frame_rect(host_size: Vector2, world_rect: Rect2, margin_cells: float = 1.0
 		return
 	_queue_view_redraw()
 	view_changed.emit()
-
 
 
 ## Recenters pan only (current zoom untouched) on the doc's content bounding box
@@ -993,7 +958,6 @@ func clear_svg_hover() -> void:
 	_queue_hover_redraw()
 
 
-
 ## The one edge whose bezier handle(s) should be drawn/grabbable right now (-1 for none). Set by
 ## the active tool on hover/selection change in Edge/Curve mode.
 func set_curve_handles(edge_id: int) -> void:
@@ -1073,94 +1037,6 @@ func set_gradient_handles_transparent_on_approach(on: bool) -> void:
 ## Test seam: which face (if any) currently has its gradient handles shown.
 func gradient_handle_face_id() -> int:
 	return _gradient_handle_face_id
-
-
-## Figma-style smart-align guide overlay — EditTool feeds this every drag frame with the best x/y
-## snap match (if any) against its candidate scope, an "outside" flag per axis (the matched
-## candidate belongs to a different shape than the one being dragged, vs. the dragged shape's own
-## other vertices — lets the vertical/horizontal guide render in different colors independently),
-## and every candidate vertex id that lies on the matched line(s) (not just the nearest — several
-## can share an x/y), split the same same-shape/outside way.
-func set_alignment_guides(has_x: bool, x: float, x_outside: bool, has_y: bool, y: float, y_outside: bool,
-		highlighted: Array[int], highlighted_outside: Array[int]) -> void:
-	if has_x == _align_has_x and is_equal_approx(x, _align_x) and x_outside == _align_x_outside \
-			and has_y == _align_has_y and is_equal_approx(y, _align_y) and y_outside == _align_y_outside \
-			and highlighted == _align_highlight and highlighted_outside == _align_highlight_outside:
-		return
-	_align_has_x = has_x
-	_align_x = x
-	_align_x_outside = x_outside
-	_align_has_y = has_y
-	_align_y = y
-	_align_y_outside = y_outside
-	_align_highlight = highlighted
-	_align_highlight_outside = highlighted_outside
-	_queue_hover_redraw()
-
-
-func clear_alignment_guides() -> void:
-	if not _align_has_x and not _align_has_y and _align_highlight.is_empty() and _align_highlight_outside.is_empty():
-		return
-	_align_has_x = false
-	_align_has_y = false
-	_align_highlight = []
-	_align_highlight_outside = []
-	_queue_hover_redraw()
-
-
-## Test seams for the alignment-guide overlay.
-func has_alignment_guide_x() -> bool:
-	return _align_has_x
-
-
-func alignment_guide_x() -> float:
-	return _align_x
-
-
-func alignment_guide_x_outside() -> bool:
-	return _align_x_outside
-
-
-func has_alignment_guide_y() -> bool:
-	return _align_has_y
-
-
-func alignment_guide_y_outside() -> bool:
-	return _align_y_outside
-
-
-func alignment_highlight_vertices() -> Array[int]:
-	return _align_highlight
-
-
-func alignment_highlight_outside_vertices() -> Array[int]:
-	return _align_highlight_outside
-
-
-## Handle alignment guide overlay (see HandleAlign.snap) -- fed every drag frame by EditTool's
-## Curve-mode handle drag or GradientHandleTool's axis-handle drag with the best x/y magnet match (if
-## any) against other handles of the same kind in the same shape, plus every such handle lying on the
-## matched line(s) for the highlight ring.
-func set_handle_alignment_guides(has_x: bool, x: float, has_y: bool, y: float, highlighted: Array[Vector2]) -> void:
-	if has_x == _handle_align_has_x and is_equal_approx(x, _handle_align_x) \
-			and has_y == _handle_align_has_y and is_equal_approx(y, _handle_align_y) \
-			and highlighted == _handle_align_highlight:
-		return
-	_handle_align_has_x = has_x
-	_handle_align_x = x
-	_handle_align_has_y = has_y
-	_handle_align_y = y
-	_handle_align_highlight = highlighted
-	_queue_hover_redraw()
-
-
-func clear_handle_alignment_guides() -> void:
-	if not _handle_align_has_x and not _handle_align_has_y and _handle_align_highlight.is_empty():
-		return
-	_handle_align_has_x = false
-	_handle_align_has_y = false
-	_handle_align_highlight = []
-	_queue_hover_redraw()
 
 
 ## Whether vertex handles are drawn (hidden in Face mode to reduce clutter).
@@ -1321,7 +1197,6 @@ func vertices_visible() -> bool:
 	return _show_vertices and _pref_vertices
 
 
-
 ## Whether hovered/selected edges highlight: the user's View Options "Edges" pref alone, in every
 ## tool/mode. An edge has no outline of its own, so the edges themselves draw only as the wireframe
 ## (`edge_wire_visible`).
@@ -1371,38 +1246,6 @@ func toggle_tiling_preview() -> bool:
 
 func is_tiling_preview() -> bool:
 	return _tiling_preview
-
-
-## Tile Grid overlay: bold guide lines at every `tile_cells`-cell interval across the whole
-## canvas, so art drawn bigger than one in-game tile shows exactly where it spills past the
-## boundary. View-only state, off by default, persists across docs (mirrors set_tiling_preview).
-func set_tile_grid(on: bool, tile_cells: int) -> void:
-	if on == _tile_grid_on and tile_cells == _tile_grid_scale:
-		return
-	_tile_grid_on = on
-	_tile_grid_scale = tile_cells
-	_queue_overlay_redraw()
-
-
-func is_tile_grid() -> bool:
-	return _tile_grid_on
-
-
-func tile_grid_scale() -> int:
-	return _tile_grid_scale
-
-
-## Float-space marquee, for a tool working in fractional cells (the SVG select tool).
-func set_select_box_world(a: Vector2, b: Vector2) -> void:
-	_box_active = true
-	_box_a = a
-	_box_b = b
-	_queue_hover_redraw()
-
-
-func clear_select_box() -> void:
-	_box_active = false
-	_queue_hover_redraw()
 
 
 ## Whether the reference-image placement handles are drawn (Reference tool active).
@@ -1787,12 +1630,12 @@ func _draw_overlay_items() -> void:
 	_draw_line_preview()
 	_draw_dup_scale_preview()
 	_draw_shape_ghost()
-	_draw_select_box()
-	_draw_tile_grid()
+	guides.paint_select_box()
+	guides.paint_tile_grid()
 	_draw_reference_handles()
 	_draw_crop_preview()
-	_draw_alignment_guides()
-	_draw_handle_alignment_guides()
+	guides.paint_alignment()
+	guides.paint_handle_alignment()
 
 
 func _draw_grid() -> void:
@@ -2302,7 +2145,6 @@ func _ensure_selection_highlight() -> void:
 		_add_highlight_path(_polys.edge_points_cached(eid, e, _art_serial), _edge_highlight_draw_color(e), 3.0)
 
 
-
 ## A selected edge's highlight colour as drawn: `edge_highlight_color` times its layer's opacity.
 func _edge_highlight_draw_color(e: EdgeData) -> Color:
 	var base := edge_highlight_color(e, true)
@@ -2321,9 +2163,6 @@ func _add_highlight_path(pts: PackedVector2Array, color: Color, width_px: float)
 	_hl_boxes.append(PolyMath.bounds(pts))
 	_hl_colors.append(color)
 	_hl_widths.append(width_px)
-
-
-
 
 
 ## `fid`'s outline as polylines in WORLD space: its cached rings (`_face_outline_rings`), each closed,
@@ -2593,7 +2432,6 @@ func _draw_vertex_color_fill(pts: PackedVector2Array, f: FaceData, fid: int, dim
 	_draw_face_polygon(fid, pts, Color(1.0, 1.0, 1.0, dim), FaceFillMesh.bbox_uvs(pts, bbox), tex)
 
 
-
 ## LINEAR gradient fill, geometrically clipped at the axis's t=0/t=1 lines (FaceGradient
 ## .clip_linear_regions) instead of one textured draw over the whole polygon -- see that method's
 ## own doc comment for why a per-vertex-clamped UV straddling those lines produces a visible,
@@ -2624,15 +2462,9 @@ func _draw_linear_gradient_fill(pts: PackedVector2Array, fg: FaceGradient, dim: 
 	RenderingServer.canvas_item_add_triangle_array(_ci.get_canvas_item(), indices, verts, colors)
 
 
-
 ## The cached triangles a holed face's linear gradient is clipped through; empty (clip the ring itself) otherwise.
 func _holed_tris(f: FaceData, fid: int, pts: PackedVector2Array) -> PackedInt32Array:
 	return _polys.face_indices(fid, pts) if f.has_holes() else PackedInt32Array()
-
-
-
-
-
 
 
 ## An edge has no visible outline of its own -- every visible outline comes from a face's own fill or outline, or a
@@ -3146,104 +2978,6 @@ func _draw_asset_ghost_frame() -> void:
 		_ci.draw_rect(Rect2(a, b - a), ThemeProvider.COLOR_SHAPE_PREVIEW_LINE, false, 1.5)
 
 
-## Figma-style dashed full-viewport guide line(s) through the matched x/y, plus a highlight ring on
-## every candidate vertex lying on the matched line(s) — drawn last (on top of everything else),
-## matching Figma's own always-on-top guide convention. Each axis renders in COLOR_ALIGN_GUIDE when
-## its match came from the dragged shape's own geometry, or the darker COLOR_ALIGN_GUIDE_OUTSIDE
-## when it came from a different shape — independently, so the vertical and horizontal line can
-## show two different colors on the same drag.
-func _draw_alignment_guides() -> void:
-	if not _align_has_x and not _align_has_y:
-		return
-	if _align_has_x:
-		var col_x := ThemeProvider.COLOR_ALIGN_GUIDE_OUTSIDE if _align_x_outside else ThemeProvider.COLOR_ALIGN_GUIDE
-		var sx := _world_screen(Vector2(_align_x, 0.0)).x
-		_ci.draw_dashed_line(Vector2(sx, 0.0), Vector2(sx, size.y), col_x, 1.0, 4.0)
-	if _align_has_y:
-		var col_y := ThemeProvider.COLOR_ALIGN_GUIDE_OUTSIDE if _align_y_outside else ThemeProvider.COLOR_ALIGN_GUIDE
-		var sy := _world_screen(Vector2(0.0, _align_y)).y
-		_ci.draw_dashed_line(Vector2(0.0, sy), Vector2(size.x, sy), col_y, 1.0, 4.0)
-	for vid in _align_highlight:
-		_draw_align_highlight(vid, ThemeProvider.COLOR_ALIGN_GUIDE)
-	for vid in _align_highlight_outside:
-		_draw_align_highlight(vid, ThemeProvider.COLOR_ALIGN_GUIDE_OUTSIDE)
-
-
-func _draw_align_highlight(vid: int, col: Color) -> void:
-	if not _doc.vertices.has(vid):
-		return
-	var p := _world_screen(_doc.vertices.get_pos(vid))
-	_ci.draw_circle(p, VERTEX_RADIUS_SELECTED + 3.0, Color(col, 0.28))
-	_ci.draw_arc(p, VERTEX_RADIUS_SELECTED + 1.0, 0.0, TAU, 28, col, 2.0)
-
-
-## Same dashed-guide-line + highlight-ring drawing as _draw_alignment_guides, for a curve/gradient
-## handle drag's own alignment magnet (see HandleAlign.snap) -- always COLOR_ALIGN_GUIDE, no
-## own-shape/outside split, since candidates are already pre-scoped to "same kind, same shape."
-func _draw_handle_alignment_guides() -> void:
-	if not _handle_align_has_x and not _handle_align_has_y:
-		return
-	if _handle_align_has_x:
-		var sx := _world_screen(Vector2(_handle_align_x, 0.0)).x
-		_ci.draw_dashed_line(Vector2(sx, 0.0), Vector2(sx, size.y), ThemeProvider.COLOR_ALIGN_GUIDE, 1.0, 4.0)
-	if _handle_align_has_y:
-		var sy := _world_screen(Vector2(0.0, _handle_align_y)).y
-		_ci.draw_dashed_line(Vector2(0.0, sy), Vector2(size.x, sy), ThemeProvider.COLOR_ALIGN_GUIDE, 1.0, 4.0)
-	for p in _handle_align_highlight:
-		var sp := _world_screen(p)
-		_ci.draw_circle(sp, VERTEX_RADIUS_SELECTED + 3.0, Color(ThemeProvider.COLOR_ALIGN_GUIDE, 0.28))
-		_ci.draw_arc(sp, VERTEX_RADIUS_SELECTED + 1.0, 0.0, TAU, 28, ThemeProvider.COLOR_ALIGN_GUIDE, 2.0)
-
-
-## Bold subdivision lines at every _tile_grid_scale cells (skips 0/n -- those already coincide
-## with the existing axis outline lines), so every in-game tile boundary is visible on the canvas.
-func _draw_tile_grid() -> void:
-	if not _tile_grid_on or _tile_grid_scale <= 0:
-		return
-	if _doc.tile_period > 0:
-		var n := _doc.tile_period
-		var i := _tile_grid_scale
-		while i < n:
-			var top := _cell_screen(Vector2i(i, 0))
-			var bottom := _cell_screen(Vector2i(i, n))
-			_ci.draw_line(top, bottom, ThemeProvider.COLOR_TILE_GRID, 2.0)
-			var left := _cell_screen(Vector2i(0, i))
-			var right := _cell_screen(Vector2i(n, i))
-			_ci.draw_line(left, right, ThemeProvider.COLOR_TILE_GRID, 2.0)
-			i += _tile_grid_scale
-		return
-	# Freeform: no fixed extent — subdivision lines span whatever's currently visible instead.
-	var unit := _cam.base_cell_px * _cam.zoom
-	var rect := _visible_world_rect()
-	var x0 := floori(rect.position.x / float(_tile_grid_scale)) * _tile_grid_scale
-	var x1 := ceili((rect.position.x + rect.size.x) / float(_tile_grid_scale)) * _tile_grid_scale
-	var y0 := floori(rect.position.y / float(_tile_grid_scale)) * _tile_grid_scale
-	var y1 := ceili((rect.position.y + rect.size.y) / float(_tile_grid_scale)) * _tile_grid_scale
-	var vi := x0
-	while vi <= x1:
-		var x := _cam.pan.x + vi * unit
-		_ci.draw_line(Vector2(x, 0.0), Vector2(x, size.y), ThemeProvider.COLOR_TILE_GRID, 2.0)
-		vi += _tile_grid_scale
-	var hj := y0
-	while hj <= y1:
-		var y := _cam.pan.y + hj * unit
-		_ci.draw_line(Vector2(0.0, y), Vector2(size.x, y), ThemeProvider.COLOR_TILE_GRID, 2.0)
-		hj += _tile_grid_scale
-
-
-func _draw_select_box() -> void:
-	if not _box_active:
-		return
-	var pa := _world_screen(_box_a)
-	var pb := _world_screen(_box_b)
-	var r := Rect2(pa, pb - pa).abs()
-	_ci.draw_rect(r, ThemeProvider.COLOR_SELECT_BOX, true)
-	_ci.draw_rect(r, ThemeProvider.COLOR_SELECT_BOX_BORDER, false, 1.0)
-
-
-
-
-
 ## Test seam: face `f`'s boundary in SCREEN space under the current view. Pass the face's own id to
 ## go through `CanvasPolyCache.faces` (what `tools/bench_draw.gd` times); -1 samples it fresh.
 func _face_points(f: FaceData, fid: int = -1) -> PackedVector2Array:
@@ -3264,7 +2998,6 @@ func _face_outline_rings(fid: int, pts: PackedVector2Array) -> Array[PackedVecto
 	return out
 
 
-
 ## Fill draw for `f`'s own painted outline (FaceData.has_outline() already checked by the caller) --
 ## drawn AFTER the fill (Figma's default outline-over-fill, matching SvgFlatten.node_geometry's own
 ## append order). Resolves through the same `FaceOutline.resolve_regions` AtlasBoundarySampler bakes
@@ -3282,16 +3015,12 @@ func _draw_face_outline(f: FaceData, fid: int, dim: float, group: Array = []) ->
 		_draw_indexed_polygon(idx_list[i], world_list[i], c)
 
 
-
 ## Every polygon in `world_list` projected to screen -- the test seams' view of a world-space cache.
 func _project_list(world_list: Array) -> Array:
 	var out: Array = []
 	for world: PackedVector2Array in world_list:
 		out.append(_project_world(world))
 	return out
-
-
-
 
 
 ## Fill draw for `l`'s own painted outline -- `_draw_face_outline`'s Line twin. A Line has no separate
@@ -3307,10 +3036,6 @@ func _draw_line_outline(l: LineData, lid: int, dim: float) -> void:
 	var c := Color(l.outline_color.r, l.outline_color.g, l.outline_color.b, l.outline_color.a * dim)
 	for i in idx_list.size():
 		_draw_indexed_polygon(idx_list[i], world_list[i], c)
-
-
-
-
 
 
 ## The art pass for an SVG-model document, the counterpart of `_draw_faces_and_edges`. Walks the
@@ -3455,7 +3180,6 @@ func _draw_svg_color_highlight() -> void:
 	_end_world()
 
 
-
 ## One of a node's polygons. A gradient-filled one reuses the exact same two paths a grid face uses
 ## (`_draw_linear_gradient_fill` for LINEAR, a baked GradientBaker texture for RADIAL), so gradients
 ## look identical across both asset kinds; everything else is a flat cached fill.
@@ -3478,16 +3202,6 @@ func _draw_svg_polygon(cached: Dictionary, i: int, pts: PackedVector2Array, colo
 	_draw_indexed_polygon((cached["idx"] as Array)[i], pts, color)
 
 
-
-
-
-
-
-
-
-
-
-
 ## Applies the current pan/zoom to a world-space polyline in one pass.
 func _project_world(world: PackedVector2Array) -> PackedVector2Array:
 	var unit := _cam.base_cell_px * _cam.zoom
@@ -3496,8 +3210,6 @@ func _project_world(world: PackedVector2Array) -> PackedVector2Array:
 	for i in world.size():
 		out[i] = _cam.pan + world[i] * unit
 	return out
-
-
 
 
 ## The screen px per grid cell curve sample counts are computed for -- a power of two at or above the

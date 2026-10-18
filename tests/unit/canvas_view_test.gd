@@ -533,12 +533,12 @@ func test_tile_grid_toggles() -> void:
 	var c := CanvasView.new()
 	_mount(c)
 	c.set_document(AssetDocument.new())
-	assert_false(c.is_tile_grid())
-	c.set_tile_grid(true, 16)
-	assert_true(c.is_tile_grid())
-	assert_eq(c.tile_grid_scale(), 16)
-	c.set_tile_grid(false, 16)
-	assert_false(c.is_tile_grid())
+	assert_false(c.guides.is_tile_grid())
+	c.guides.set_tile_grid(true, 16)
+	assert_true(c.guides.is_tile_grid())
+	assert_eq(c.guides.tile_grid_scale(), 16)
+	c.guides.set_tile_grid(false, 16)
+	assert_false(c.guides.is_tile_grid())
 
 
 func test_view_option_prefs_toggle() -> void:

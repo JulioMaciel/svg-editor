@@ -469,7 +469,7 @@ func _build_canvas_column(view: HBoxContainer) -> void:
 func _apply_view_prefs() -> void:
 	var tile_grid_on := Settings.get_bool(SettingsKeys.SECTION_UI, SettingsKeys.UI_TILE_GRID_ENABLED, SettingsKeys.DEFAULT_TILE_GRID_ENABLED)
 	var tile_grid_scale := Settings.get_int(SettingsKeys.SECTION_UI, SettingsKeys.UI_TILE_GRID_SCALE, SettingsKeys.DEFAULT_TILE_GRID_SCALE)
-	_canvas.set_tile_grid(tile_grid_on, tile_grid_scale)
+	_canvas.guides.set_tile_grid(tile_grid_on, tile_grid_scale)
 
 	var view_show_grid := Settings.get_bool(SettingsKeys.SECTION_UI, SettingsKeys.UI_VIEW_SHOW_GRID, SettingsKeys.DEFAULT_VIEW_SHOW_GRID)
 	var view_show_edges := Settings.get_bool(SettingsKeys.SECTION_UI, SettingsKeys.UI_VIEW_SHOW_EDGES, SettingsKeys.DEFAULT_VIEW_SHOW_EDGES)
@@ -1491,7 +1491,7 @@ func _on_tile_grid_scale_chosen(cells: int) -> void:
 	Settings.set_int(SettingsKeys.SECTION_UI, SettingsKeys.UI_TILE_GRID_SCALE, cells)
 	Settings.set_bool(SettingsKeys.SECTION_UI, SettingsKeys.UI_TILE_GRID_ENABLED, true)
 	_view_options.set_tile_grid_active(true)
-	_canvas.set_tile_grid(true, cells)
+	_canvas.guides.set_tile_grid(true, cells)
 
 
 ## Recenter the camera on the artwork's content bounding box, keeping the current zoom.
@@ -1517,7 +1517,7 @@ func _on_view_option_toggled(option: int, on: bool) -> void:
 			_canvas.set_pref_curve_handles(on)
 		ViewOptionsPanel.Option.TILE_GRID:
 			Settings.set_bool(SettingsKeys.SECTION_UI, SettingsKeys.UI_TILE_GRID_ENABLED, on)
-			_canvas.set_tile_grid(on, _canvas.tile_grid_scale())
+			_canvas.guides.set_tile_grid(on, _canvas.guides.tile_grid_scale())
 			DebugLog.line("[view] tile grid %s" % ("on" if on else "off"))
 		ViewOptionsPanel.Option.DECIMAL_GRID:
 			Settings.set_bool(SettingsKeys.SECTION_UI, SettingsKeys.UI_VIEW_SHOW_DECIMAL_GRID, on)
@@ -1533,7 +1533,7 @@ func _on_view_option_toggled(option: int, on: bool) -> void:
 func _toggle_view_pref(option: int) -> void:
 	_on_view_option_toggled(option, not _current_view_pref(option))
 	_view_options.set_state(_canvas.is_pref_grid(), _canvas.is_pref_edges(),
-		_canvas.is_pref_vertices(), _canvas.is_pref_curve_handles(), _canvas.is_tile_grid(),
+		_canvas.is_pref_vertices(), _canvas.is_pref_curve_handles(), _canvas.guides.is_tile_grid(),
 		_canvas.is_pref_decimal_grid(), _canvas.is_pref_seams())
 
 
@@ -1543,7 +1543,7 @@ func _current_view_pref(option: int) -> bool:
 		ViewOptionsPanel.Option.EDGES: return _canvas.is_pref_edges()
 		ViewOptionsPanel.Option.VERTICES: return _canvas.is_pref_vertices()
 		ViewOptionsPanel.Option.CURVE_HANDLES: return _canvas.is_pref_curve_handles()
-		ViewOptionsPanel.Option.TILE_GRID: return _canvas.is_tile_grid()
+		ViewOptionsPanel.Option.TILE_GRID: return _canvas.guides.is_tile_grid()
 		ViewOptionsPanel.Option.DECIMAL_GRID: return _canvas.is_pref_decimal_grid()
 		ViewOptionsPanel.Option.SEAMS: return _canvas.is_pref_seams()
 	return false

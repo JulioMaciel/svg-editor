@@ -28,7 +28,7 @@ var _handle_idx := -1
 func deactivate() -> void:
 	if ctx.canvas != null:
 		ctx.canvas.clear_gradient_handles()
-		ctx.canvas.clear_handle_alignment_guides()
+		ctx.canvas.guides.clear_handle_alignment_guides()
 		ctx.canvas.mouse_default_cursor_shape = Control.CURSOR_ARROW
 	gradient_target_changed.emit(-1)
 	if _state == HANDLE and _change_open:
@@ -56,7 +56,7 @@ func cancel() -> bool:
 	if _state == HANDLE and _change_open:
 		ctx.end_change()
 	if ctx.canvas != null:
-		ctx.canvas.clear_handle_alignment_guides()
+		ctx.canvas.guides.clear_handle_alignment_guides()
 	_state = IDLE
 	_change_open = false
 	return had_gesture
@@ -94,7 +94,7 @@ func on_released(_cell: Vector2i) -> void:
 	if _state == HANDLE and _change_open:
 		ctx.end_change()
 	if ctx.canvas != null:
-		ctx.canvas.clear_handle_alignment_guides()
+		ctx.canvas.guides.clear_handle_alignment_guides()
 	_state = IDLE
 	_change_open = false
 
@@ -156,7 +156,7 @@ func _drag_handle() -> void:
 	var world := ctx.canvas.cursor_world()
 	if _handle_idx == 1 and ctx.gradient_angle_snap:
 		world = HandleAlign.snap_angle(f.gradient.p0, world, ctx.handle_angle_snap_deg)
-		ctx.canvas.clear_handle_alignment_guides()
+		ctx.canvas.guides.clear_handle_alignment_guides()
 	else:
 		world = (world * 10.0).round() / 10.0
 		world = _apply_handle_alignment(f, world)
@@ -174,5 +174,5 @@ func _apply_handle_alignment(f: FaceData, raw: Vector2) -> Vector2:
 	var other := f.gradient.p1 if _handle_idx == 0 else f.gradient.p0
 	var candidates: Array[Vector2] = [other]
 	var res := HandleAlign.snap(raw, candidates, ctx.canvas.world_align_tol())
-	ctx.canvas.set_handle_alignment_guides(res["has_x"], res["x"], res["has_y"], res["y"], res["highlight"])
+	ctx.canvas.guides.set_handle_alignment_guides(res["has_x"], res["x"], res["has_y"], res["y"], res["highlight"])
 	return res["point"]

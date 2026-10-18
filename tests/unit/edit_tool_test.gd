@@ -657,8 +657,8 @@ func test_vertex_mode_box_uses_free_cursor_position() -> void:
 	edit.on_pressed(Vector2i(2, 2), false)
 	canvas.set_cursor_world_for_test(Vector2(4.5, 4.5))
 	edit.on_dragged(Vector2i(5, 5))
-	assert_true(canvas._box_a.distance_to(Vector2(2.2, 2.2)) < 0.001)
-	assert_true(canvas._box_b.distance_to(Vector2(4.5, 4.5)) < 0.001)
+	assert_true(canvas.guides.box_a.distance_to(Vector2(2.2, 2.2)) < 0.001)
+	assert_true(canvas.guides.box_b.distance_to(Vector2(4.5, 4.5)) < 0.001)
 	edit.on_released(Vector2i(5, 5))
 	assert_true(sel.has(SelectionModel.Kind.VERTEX, near))
 	assert_false(sel.has(SelectionModel.Kind.VERTEX, far))
@@ -1675,7 +1675,7 @@ func test_align_ignores_an_off_grid_candidate_coordinate() -> void:
 	canvas.set_cursor_for_test(canvas.view_cell_to_screen(Vector2i(4, 4)))
 	edit.on_pressed(Vector2i(4, 4), false)
 	edit.on_dragged(Vector2i(9, 4))
-	assert_false(canvas.has_alignment_guide_x())
+	assert_false(canvas.guides.has_alignment_guide_x())
 	assert_eq(doc.vertices.get_pos(v).x, 9.0)
 	edit.on_released(Vector2i(9, 4))
 
@@ -1719,7 +1719,7 @@ func test_layer_drag_ignores_an_off_grid_candidate_coordinate() -> void:
 	canvas.set_cursor_for_test(canvas.view_cell_to_screen(Vector2i(8, 8)))
 	edit.on_pressed(Vector2i(8, 8), false)
 	edit.on_dragged(Vector2i(16, 8))  # +8 lands the layer's right edge at x=20 -- 0.25 shy of layer B
-	assert_false(canvas.has_alignment_guide_x())
+	assert_false(canvas.guides.has_alignment_guide_x())
 	assert_eq(doc.vertices.get_pos(v0).x, 12.0)
 	edit.on_released(Vector2i(16, 8))
 
@@ -1880,11 +1880,11 @@ func test_drag_snaps_to_candidate_x_and_shows_guide() -> void:
 	canvas.set_cursor_for_test(canvas.view_cell_to_screen(Vector2i(4, 4)))
 	edit.on_pressed(Vector2i(4, 4), false)
 	edit.on_dragged(Vector2i(9, 4))  # plain integer drag lands at (9,4) -- 0.2 shy of c1's x
-	assert_true(canvas.has_alignment_guide_x())
-	assert_true(absf(canvas.alignment_guide_x() - 9.2) < 0.0001)  # float32 Vector2.x vs. a float64 literal -- exact eq is unreliable
+	assert_true(canvas.guides.has_alignment_guide_x())
+	assert_true(absf(canvas.guides.alignment_guide_x() - 9.2) < 0.0001)  # float32 Vector2.x vs. a float64 literal -- exact eq is unreliable
 	assert_true(absf(doc.vertices.get_pos(v).x - 9.2) < 0.0001)  # snapped past the integer grid onto c1
 	edit.on_released(Vector2i(9, 4))
-	assert_false(canvas.has_alignment_guide_x())  # guide clears once the gesture ends
+	assert_false(canvas.guides.has_alignment_guide_x())  # guide clears once the gesture ends
 
 
 ## Edge mode drags both endpoints as one rigid translation -- only one endpoint is near a candidate,
@@ -1936,8 +1936,8 @@ func test_align_highlights_every_candidate_on_matched_line() -> void:
 	canvas.set_cursor_for_test(canvas.view_cell_to_screen(Vector2i(4, 4)))
 	edit.on_pressed(Vector2i(4, 4), false)
 	edit.on_dragged(Vector2i(9, 4))  # lands exactly on x=9, shared by c1 and c2
-	assert_true(canvas.alignment_guide_x_outside())
-	var hl: Array[int] = canvas.alignment_highlight_outside_vertices()
+	assert_true(canvas.guides.alignment_guide_x_outside())
+	var hl: Array[int] = canvas.guides.alignment_highlight_outside_vertices()
 	assert_has_all(hl, [c1, c2])
 	edit.on_released(Vector2i(9, 4))
 
@@ -1960,12 +1960,12 @@ func test_align_axis_colors_differ_by_match_shape() -> void:
 	canvas.set_cursor_for_test(canvas.view_cell_to_screen(Vector2i(4, 4)))
 	edit.on_pressed(Vector2i(4, 4), false)
 	edit.on_dragged(Vector2i(9, 1))  # lands exactly on v_out's x (9) and v_same's y (1)
-	assert_true(canvas.has_alignment_guide_x())
-	assert_true(canvas.alignment_guide_x_outside())
-	assert_true(canvas.has_alignment_guide_y())
-	assert_false(canvas.alignment_guide_y_outside())
-	assert_has(canvas.alignment_highlight_outside_vertices(), v_out)
-	assert_has(canvas.alignment_highlight_vertices(), v_same)
+	assert_true(canvas.guides.has_alignment_guide_x())
+	assert_true(canvas.guides.alignment_guide_x_outside())
+	assert_true(canvas.guides.has_alignment_guide_y())
+	assert_false(canvas.guides.alignment_guide_y_outside())
+	assert_has(canvas.guides.alignment_highlight_outside_vertices(), v_out)
+	assert_has(canvas.guides.alignment_highlight_vertices(), v_same)
 	edit.on_released(Vector2i(9, 1))
 
 
@@ -1983,8 +1983,8 @@ func test_align_excludes_dragged_vertices_from_their_own_candidate_set() -> void
 	canvas.set_cursor_for_test(canvas.view_cell_to_screen(corner))
 	edit.on_pressed(corner, false)
 	edit.on_dragged(Vector2i(10, 10))
-	assert_false(canvas.has_alignment_guide_x())
-	assert_false(canvas.has_alignment_guide_y())
+	assert_false(canvas.guides.has_alignment_guide_x())
+	assert_false(canvas.guides.has_alignment_guide_y())
 	edit.on_released(Vector2i(10, 10))
 
 
@@ -2004,7 +2004,7 @@ func test_align_fallback_excludes_candidate_on_other_layer() -> void:
 	canvas.set_cursor_for_test(canvas.view_cell_to_screen(Vector2i(4, 4)))
 	edit.on_pressed(Vector2i(4, 4), false)
 	edit.on_dragged(Vector2i(9, 4))  # would land exactly on c1's x if it counted
-	assert_false(canvas.has_alignment_guide_x())
+	assert_false(canvas.guides.has_alignment_guide_x())
 	assert_eq(doc.vertices.get_pos(v), Vector2(9, 4))  # plain unsnapped grid move
 	edit.on_released(Vector2i(9, 4))
 
@@ -2028,7 +2028,7 @@ func test_align_focus_restricts_candidates_to_focused_scope() -> void:
 	canvas.set_cursor_for_test(canvas.view_cell_to_screen(Vector2i(4, 4)))
 	edit.on_pressed(Vector2i(4, 4), false)
 	edit.on_dragged(Vector2i(9, 4))
-	var hl: Array[int] = canvas.alignment_highlight_vertices()
+	var hl: Array[int] = canvas.guides.alignment_highlight_vertices()
 	assert_has(hl, v_anchor)
 	assert_false(hl.has(v_other))
 	edit.on_released(Vector2i(9, 4))
@@ -2048,9 +2048,9 @@ func test_align_guide_clears_on_cancel() -> void:
 	canvas.set_cursor_for_test(canvas.view_cell_to_screen(Vector2i(4, 4)))
 	edit.on_pressed(Vector2i(4, 4), false)
 	edit.on_dragged(Vector2i(9, 4))
-	assert_true(canvas.has_alignment_guide_x())
+	assert_true(canvas.guides.has_alignment_guide_x())
 	edit.cancel()
-	assert_false(canvas.has_alignment_guide_x())
+	assert_false(canvas.guides.has_alignment_guide_x())
 
 
 ## Curve mode's HANDLE-state drag (bending a curve) never touches alignment -- sanity check the
@@ -2073,8 +2073,8 @@ func test_curve_mode_handle_drag_never_shows_alignment_guide() -> void:
 	edit.on_hover(mid)
 	edit.on_pressed(mid, false)  # grabs the QUAD handle (HANDLE state, not MOVE)
 	edit.on_dragged(Vector2i(8, 1))
-	assert_false(canvas.has_alignment_guide_x())
-	assert_false(canvas.has_alignment_guide_y())
+	assert_false(canvas.guides.has_alignment_guide_x())
+	assert_false(canvas.guides.has_alignment_guide_y())
 	edit.on_released(Vector2i(8, 1))
 
 
@@ -2101,11 +2101,11 @@ func test_layer_drag_snaps_to_another_layers_vertex_despite_panel_focus() -> voi
 	canvas.set_cursor_for_test(canvas.view_cell_to_screen(Vector2i(8, 8)))
 	edit.on_pressed(Vector2i(8, 8), false)
 	edit.on_dragged(Vector2i(16, 8))  # +8 lands the layer's right edge at x=20 -- 0.2 shy of layer B
-	assert_true(canvas.has_alignment_guide_x())
-	assert_true(absf(canvas.alignment_guide_x() - 20.2) < 0.0001)
+	assert_true(canvas.guides.has_alignment_guide_x())
+	assert_true(absf(canvas.guides.alignment_guide_x() - 20.2) < 0.0001)
 	assert_true(absf(doc.vertices.get_pos(v0).x - 12.2) < 0.0001)  # whole layer carried the +0.2
 	edit.on_released(Vector2i(16, 8))
-	assert_false(canvas.has_alignment_guide_x())
+	assert_false(canvas.guides.has_alignment_guide_x())
 
 
 ## The dragged layer's bbox anchors match a candidate LAYER's bbox anchors, not just its vertices --
@@ -2124,8 +2124,8 @@ func test_layer_drag_snaps_center_to_another_layers_center() -> void:
 	canvas.set_cursor_for_test(canvas.view_cell_to_screen(Vector2i(8, 8)))
 	edit.on_pressed(Vector2i(8, 8), false)
 	edit.on_dragged(Vector2i(45, 8))  # +37 puts A's center at 45.0 -- 0.2 shy of B's center (45.2)
-	assert_true(canvas.has_alignment_guide_x())
-	assert_true(absf(canvas.alignment_guide_x() - 45.2) < 0.0001)  # no vertex sits there -- it's B's bbox center
+	assert_true(canvas.guides.has_alignment_guide_x())
+	assert_true(absf(canvas.guides.alignment_guide_x() - 45.2) < 0.0001)  # no vertex sits there -- it's B's bbox center
 	assert_true(absf(doc.vertices.get_pos(v0).x - 41.2) < 0.0001)
 	edit.on_released(Vector2i(45, 8))
 
@@ -2145,7 +2145,7 @@ func test_layer_drag_ignores_a_locked_layers_candidates() -> void:
 	canvas.set_cursor_for_test(canvas.view_cell_to_screen(Vector2i(8, 8)))
 	edit.on_pressed(Vector2i(8, 8), false)
 	edit.on_dragged(Vector2i(16, 8))
-	assert_false(canvas.has_alignment_guide_x())
+	assert_false(canvas.guides.has_alignment_guide_x())
 	assert_eq(doc.vertices.get_pos(v0).x, 12.0)  # plain integer drag, no magnet
 	edit.on_released(Vector2i(16, 8))
 
@@ -2166,7 +2166,7 @@ func test_layer_drag_has_no_candidates_from_its_own_layer() -> void:
 	canvas.set_cursor_for_test(canvas.view_cell_to_screen(Vector2i(8, 8)))
 	edit.on_pressed(Vector2i(8, 8), false)
 	edit.on_dragged(Vector2i(15, 8))
-	assert_false(canvas.has_alignment_guide_x())
+	assert_false(canvas.guides.has_alignment_guide_x())
 	assert_eq(doc.vertices.get_pos(v0).x, 11.0)
 	edit.on_released(Vector2i(15, 8))
 

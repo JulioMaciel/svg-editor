@@ -286,7 +286,7 @@ func drag() -> void:
 		# forcing an already-precise trig position onto the 0.1 grid would fight the snap.
 		var anchor := e.handle_anchors(pa, pb)[handle_idx]
 		world = HandleAlign.snap_angle(anchor, world, _tool.ctx.handle_angle_snap_deg)
-		_tool.ctx.canvas.clear_handle_alignment_guides()
+		_tool.ctx.canvas.guides.clear_handle_alignment_guides()
 	else:
 		if _tool.ctx.curve_handle_decimal_grid:
 			world = (world * 10.0).round() / 10.0
@@ -321,5 +321,5 @@ func apply_alignment(raw: Vector2) -> Vector2:
 				continue  # the handle being dragged isn't a candidate for itself
 			candidates.append(pts[i])
 	var res := HandleAlign.snap(raw, candidates, _tool.ctx.canvas.world_align_tol())
-	_tool.ctx.canvas.set_handle_alignment_guides(res["has_x"], res["x"], res["has_y"], res["y"], res["highlight"])
+	_tool.ctx.canvas.guides.set_handle_alignment_guides(res["has_x"], res["x"], res["has_y"], res["y"], res["highlight"])
 	return res["point"]

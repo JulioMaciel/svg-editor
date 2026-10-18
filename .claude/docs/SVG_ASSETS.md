@@ -44,7 +44,7 @@ all work on an SVG asset for free.
 The second seam is input: **`CanvasView.cursor_world()` already existed**. Every float-space tool in
 this codebase (EditTool's curve handles, LineTool, GradientHandleTool, ReferenceTool) ignores the
 `cell: Vector2i` the canvas hands it and reads that instead. The SVG tools do the same, so no new
-canvas signal was needed — only the marquee grew a float variant (`set_select_box_world`).
+canvas signal was needed — only the marquee grew a float variant (`guides.set_select_box_world`).
 
 ## Why a field on AssetDocument, not a second document class
 

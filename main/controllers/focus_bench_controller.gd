@@ -192,7 +192,7 @@ func _apply_view_prefs() -> void:
 		c.set_pref_curve_handles(false)
 		c.set_pref_decimal_grid(false)
 		c.set_pref_seams(false)
-		c.set_tile_grid(false, 1)
+		c.guides.set_tile_grid(false, 1)
 
 
 # --- Keyboard -------------------------------------------------------------------------------------------------

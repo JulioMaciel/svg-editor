@@ -45,7 +45,7 @@ func cancel() -> bool:
 		DebugLog.line("[svg-select] move cancel")
 	_reset()
 	if ctx.canvas != null:
-		ctx.canvas.clear_select_box()
+		ctx.canvas.guides.clear_select_box()
 	return true
 
 
@@ -81,7 +81,7 @@ func on_dragged(_cell: Vector2i) -> void:
 		return
 	var world := ctx.canvas.cursor_world()
 	if _state == BOX:
-		ctx.canvas.set_select_box_world(_press_world, world)
+		ctx.canvas.guides.set_select_box_world(_press_world, world)
 		return
 	var delta := TopologyOps.snap_decimal(world - _press_world)
 	if delta.is_equal_approx(_last_applied):
@@ -104,7 +104,7 @@ func on_released(_cell: Vector2i) -> void:
 		return
 	if _state == BOX:
 		var rect := _box(ctx.canvas.cursor_world())
-		ctx.canvas.clear_select_box()
+		ctx.canvas.guides.clear_select_box()
 		if rect.size.length() > MOVE_EPSILON:
 			ctx.svg_selection.select_many(SvgPicker.nodes_in_rect(ctx.doc.svg, rect))
 	elif _changed:
