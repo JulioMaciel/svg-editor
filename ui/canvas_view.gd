@@ -20,8 +20,6 @@ signal hover_changed(kind: int, id: int)   # the element under the cursor change
 signal face_picked(fid: int)               # face pick mode: a left press landed on this shape (TargetPick); nothing else is emitted for it
 signal face_pick_cancelled                 # face pick mode: a right press -- the shell disarms the pick
 
-const WHEEL_ZOOM_STEP := 1.1  # zoom factor of one wheel notch
-const SIDE_BUTTON_NOTCHES := 5  # a side mouse button (4 in / 5 out) zooms this many wheel notches
 const VERTEX_RADIUS := 3.5
 const VERTEX_RADIUS_SELECTED := 5.0
 const GRADIENT_HANDLE_RADIUS := 6.0  # p0 (circle) / p1 (square) axis handles
@@ -29,7 +27,6 @@ const GRADIENT_HANDLE_DIM_ALPHA := 0.2  # each handle's own alpha when cursor is
 const GRADIENT_HANDLE_APPROACH_RADIUS := 40.0  # px: cursor distance where a handle starts solidifying
 const PICK_TOL := 9.0
 const GRADIENT_PICK_TOL := 14.0  # bigger than PICK_TOL — gradient handles are otherwise fiddly to land a click on
-const MIDDLE_CLICK_MOVE_TOL := 4.0  # px moved during a middle-button press before it counts as a pan drag, not a click
 const ALIGN_TOL := 8.0  # screen px within which a dragged vertex's x/y magnet-snaps to a candidate's
 const HOVER_EDGE_WIDTH := 6.0  # floor for a hovered edge's on-screen width — markedly thicker than its own outline width
 const TILING_GHOST_ALPHA := 0.28  # opacity of the 8 wrapped tile copies in seamless-tiling preview
@@ -82,11 +79,8 @@ var ghosts: CanvasGhosts = CanvasGhosts.new()
 var _cam: CanvasCamera = CanvasCamera.new()
 var _cursor_cell := Vector2i.ZERO
 var _cursor_screen := Vector2.ZERO
-var _panning := false
-var _dragging := false
-var _middle_press_screen := Vector2.ZERO
-var _middle_moved := false
-var _middle_alt := false  # Alt was held when the middle button went down (or comes up) -- a different gesture
+## The mouse handling (CanvasInput).
+var input: CanvasInput = CanvasInput.new(self)
 
 # Hover + mode (set by the active tool / shell; drive highlight drawing).
 var _show_vertices := true
@@ -204,13 +198,10 @@ var _sel_rev := 0
 ## FACE PICK MODE (.claude/docs/TARGET_PICK.md): while armed the canvas takes a left press as "this shape is
 ## the target" and emits `face_picked` INSTEAD of `pointer_pressed`, so no tool ever sees the gesture
 ## (ToolController would clear the selection on a miss, EditTool would select/drag or fill an enclosed
-## loop). `_pick_swallow_release` owes the press its release even after the mode ended on that press, and
-## `_pick_latch_until_msec` swallows the second press of a fast double-click for the same reason.
+## loop). `CanvasInput.pick_swallow_release` owes the press its release even after the mode ended on that press, and
+## `CanvasInput.pick_latch_until_msec` swallows the second press of a fast double-click for the same reason.
 ## App-only view state, cleared by set_document.
-const PICK_DOUBLE_CLICK_LATCH_MSEC := 500
 var _face_pick_mode := false
-var _pick_swallow_release := false
-var _pick_latch_until_msec := 0
 
 
 ## One retained draw layer (see `_backdrop_layer`): a plain Node2D child whose `_draw` hands itself
@@ -387,7 +378,7 @@ func set_document(doc: AssetDocument) -> void:
 		_doc.changed.disconnect(_on_doc_changed)
 	_doc = doc
 	set_face_pick_mode(false)  # a pick is scoped to the document it was armed against, face ids restart
-	_pick_swallow_release = false
+	input.pick_swallow_release = false
 	highlights.target = []
 	_polys.set_document(doc)  # ids restart from 1 in every AssetDocument -- a stale entry would draw the wrong shape
 	svg_paint.filter_dim.clear()  # SvgNode ids restart per document too, same reason as the caches above
@@ -1033,131 +1024,13 @@ func set_reference_edit(on: bool) -> void:
 
 func _gui_input(event: InputEvent) -> void:
 	if event is InputEventMouseButton:
-		_handle_button(event)
+		input.button(event)
 	elif event is InputEventMouseMotion:
-		_handle_motion(event)
+		input.motion(event)
 
 
-func _handle_button(mb: InputEventMouseButton) -> void:
-	_cursor_screen = mb.position
-	if mb.button_index == MOUSE_BUTTON_MIDDLE:
-		if mb.pressed:
-			_panning = true
-			_middle_press_screen = mb.position
-			_middle_moved = false
-			_middle_alt = mb.alt_pressed
-		else:
-			_panning = false
-			if not _middle_moved:
-				middle_clicked.emit(get_global_mouse_position(), _middle_alt or mb.alt_pressed)
-		accept_event()
-		return
-	if mb.button_index == MOUSE_BUTTON_WHEEL_UP and mb.pressed:
-		if previews.has_shape() or previews.has_dup_scale() or previews.has_line():
-			pointer_scrolled.emit(1)  # Alt+scroll fine-step is polled inside the tool itself
-		else:
-			zoom_at(mb.position, WHEEL_ZOOM_STEP)
-		accept_event()
-		return
-	if mb.button_index == MOUSE_BUTTON_WHEEL_DOWN and mb.pressed:
-		if previews.has_shape() or previews.has_dup_scale() or previews.has_line():
-			pointer_scrolled.emit(-1)  # Alt+scroll fine-step is polled inside the tool itself
-		else:
-			zoom_at(mb.position, 1.0 / WHEEL_ZOOM_STEP)
-		accept_event()
-		return
-	if mb.button_index == MOUSE_BUTTON_XBUTTON1 or mb.button_index == MOUSE_BUTTON_XBUTTON2:
-		if mb.pressed:  # always a zoom: unlike the wheel it never feeds a tool preview
-			var notches := SIDE_BUTTON_NOTCHES if mb.button_index == MOUSE_BUTTON_XBUTTON1 else -SIDE_BUTTON_NOTCHES
-			zoom_at(mb.position, pow(WHEEL_ZOOM_STEP, notches))
-		accept_event()
-		return
-	if (_face_pick_mode or _pick_swallow_release or Time.get_ticks_msec() < _pick_latch_until_msec) \
-			and _handle_pick_button(mb):
-		return
-	if mb.button_index == MOUSE_BUTTON_RIGHT and mb.pressed:
-		secondary_pressed.emit(_cell_at(mb.position))
-		accept_event()
-		return
-	if mb.button_index == MOUSE_BUTTON_LEFT:
-		var cell := _cell_at(mb.position)
-		if mb.pressed:
-			_dragging = true
-			if mb.double_click:
-				pointer_double_clicked.emit(cell)
-			else:
-				pointer_pressed.emit(cell, mb.shift_pressed)
-		else:
-			_dragging = false
-			pointer_released.emit(cell)
-		accept_event()
 
 
-## Face pick mode's share of `_handle_button` (middle button and wheel were already handled, so pan and
-## zoom keep working). A left press is the pick -- a shape under the cursor emits `face_picked`, a miss
-## emits nothing and stays armed; a right press cancels; either way the press and its release never reach
-## the tools. Also swallows the release a pick press still owes and the second press of a fast
-## double-click that lands just after the mode ended. Returns true when it consumed `mb`.
-func _handle_pick_button(mb: InputEventMouseButton) -> bool:
-	if mb.button_index == MOUSE_BUTTON_LEFT:
-		if not mb.pressed:
-			if _face_pick_mode or _pick_swallow_release:
-				_pick_swallow_release = false
-				accept_event()
-				return true
-			return false
-		if not _face_pick_mode:
-			if not mb.double_click:
-				return false
-			_pick_swallow_release = true  # the second click of a pick's double-click: eat it and its release
-			accept_event()
-			return true
-		_pick_swallow_release = true
-		_pick_latch_until_msec = Time.get_ticks_msec() + PICK_DOUBLE_CLICK_LATCH_MSEC
-		var fid := _face_under_cursor()
-		if fid != -1:
-			face_picked.emit(fid)
-		accept_event()
-		return true
-	if mb.button_index == MOUSE_BUTTON_RIGHT and mb.pressed and _face_pick_mode:
-		face_pick_cancelled.emit()
-		accept_event()
-		return true
-	return false
-
-
-## The topmost visible, unlocked shape under the cursor, or -1 -- what a pick lands on.
-func _face_under_cursor() -> int:
-	if _doc == null or _doc.is_svg():
-		return -1
-	return Picker.topmost_face(_doc, _cursor_screen, _cam.pan, _cam.zoom, _cam.base_cell_px)
-
-
-func _handle_motion(mm: InputEventMouseMotion) -> void:
-	_cursor_screen = mm.position
-	if _panning:
-		_cam.pan += mm.relative
-		if mm.position.distance_to(_middle_press_screen) > MIDDLE_CLICK_MOVE_TOL:
-			_middle_moved = true
-		_queue_view_redraw()
-		view_changed.emit()
-		return
-	var cell := _cell_at(mm.position)
-	if cell != _cursor_cell:
-		_cursor_cell = cell
-		cursor_moved.emit(cell)
-		_queue_hover_redraw()
-	if _face_pick_mode:
-		# The tools hear nothing while armed: hover is the shape a click would pick.
-		var hit := _face_under_cursor()
-		highlights.set_hover(SelectionModel.Kind.FACE if hit != -1 else Picker.NONE, hit)
-		return
-	if _dragging:
-		pointer_dragged.emit(cell)
-	else:
-		# Re-pick on every motion (not just cell changes) — the pick tolerance is finer than a cell,
-		# so proximity hover must track sub-cell movement or it misses edges within the current cell.
-		pointer_hovered.emit(cell)
 
 
 func _cell_at(screen: Vector2) -> Vector2i:

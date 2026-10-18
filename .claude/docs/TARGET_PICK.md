@@ -49,12 +49,12 @@ the Subtract panel is another member, with a `TargetPickRow` of its own for the 
 
 ## Face pick mode is canvas-level, never a Tool
 
-While armed, `CanvasView._handle_button` / `_handle_motion` consume the gesture BEFORE anything is emitted: a
+While armed, `CanvasInput.button` / `CanvasInput.motion` consume the gesture BEFORE anything is emitted: a
 left press on a shape emits `face_picked(fid)` INSTEAD of `pointer_pressed`; a miss emits nothing and stays
 armed; a right press emits `face_pick_cancelled` (not `secondary_pressed`, which opens the arrange menu);
 motion hovers the shape under the cursor instead of emitting `pointer_hovered`. Pan (middle drag) and wheel
-zoom keep working. The press owes its release (`_pick_swallow_release`), and the second press of a fast
-double-click lands after the mode ended (`_pick_latch_until_msec`): both are swallowed too.
+zoom keep working. The press owes its release (`CanvasInput.pick_swallow_release`), and the second press of a fast
+double-click lands after the mode ended (`CanvasInput.pick_latch_until_msec`): both are swallowed too.
 
 Why not a Tool: `ToolController._on_pressed` clears the selection on ANY empty-canvas click and `EditTool`
 would select, drag or bucket-fill, which would wipe "selection = the other shapes". A Tool would also

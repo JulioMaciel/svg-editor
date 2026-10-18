@@ -113,7 +113,7 @@ func clear_dup_scale() -> void:
 	changed.emit()
 
 
-## Also gates wheel routing (see CanvasView._handle_button), same convention as has_shape().
+## Also gates wheel routing (see CanvasInput.button), same convention as has_shape().
 func has_dup_scale() -> bool:
 	return dup_on
 

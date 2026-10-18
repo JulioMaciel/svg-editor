@@ -316,7 +316,7 @@ Other gestures:
   runs this first and falls through when it returns false), and an edge always sits next to a face,
   so a stray bend would be a surprising answer to a hide click. Alt+middle-click never cycles — it is
   the eyedrop everywhere. A middle-button *drag* still pans — the click only fires
-  when the button came back up within `CanvasView.MIDDLE_CLICK_MOVE_TOL`.
+  when the button came back up within `CanvasInput.MIDDLE_CLICK_MOVE_TOL`.
 - **Handle drags snap to the nearest 0.1 cell** — on by default, and now switchable off via
   CurveKindPanel's "Snap Handle Grid" (`ctx.curve_handle_decimal_grid`); a handle's exact grid
   alignment matters far less than a vertex's, which is why it was unconditional for so long. They

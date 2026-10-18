@@ -121,7 +121,7 @@ func _canvas_click(shell: Node, cell: Vector2i, button: int = MOUSE_BUTTON_LEFT)
 		mb.button_index = button
 		mb.pressed = pressed
 		mb.position = at
-		shell._canvas._handle_button(mb)
+		shell._canvas.input.button(mb)
 
 
 func _shape_in(shell: EditorShell) -> int:

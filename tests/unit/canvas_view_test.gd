@@ -51,7 +51,7 @@ func test_side_button_4_zooms_in_five_wheel_notches() -> void:
 	var c := CanvasView.new()
 	_mount(c)
 	c.set_document(AssetDocument.new())
-	c._handle_button(_side_button(MOUSE_BUTTON_XBUTTON1, true))
+	c.input.button(_side_button(MOUSE_BUTTON_XBUTTON1, true))
 	assert_true(absf(c.get_zoom() - pow(1.1, 5.0)) < 0.0001)
 
 
@@ -59,7 +59,7 @@ func test_side_button_5_zooms_out_five_wheel_notches() -> void:
 	var c := CanvasView.new()
 	_mount(c)
 	c.set_document(AssetDocument.new())
-	c._handle_button(_side_button(MOUSE_BUTTON_XBUTTON2, true))
+	c.input.button(_side_button(MOUSE_BUTTON_XBUTTON2, true))
 	assert_true(absf(c.get_zoom() - pow(1.1, -5.0)) < 0.0001)
 
 
@@ -67,8 +67,8 @@ func test_side_button_release_does_not_zoom() -> void:
 	var c := CanvasView.new()
 	_mount(c)
 	c.set_document(AssetDocument.new())
-	c._handle_button(_side_button(MOUSE_BUTTON_XBUTTON1, false))
-	c._handle_button(_side_button(MOUSE_BUTTON_XBUTTON2, false))
+	c.input.button(_side_button(MOUSE_BUTTON_XBUTTON1, false))
+	c.input.button(_side_button(MOUSE_BUTTON_XBUTTON2, false))
 	assert_eq(c.get_zoom(), 1.0)
 
 
@@ -79,7 +79,7 @@ func test_side_buttons_zoom_even_during_a_shape_preview() -> void:
 	c.previews.set_shape([Vector2i(0, 0), Vector2i(1, 0), Vector2i(1, 1), Vector2i(0, 1)])
 	var scrolled := [false]
 	c.pointer_scrolled.connect(func(_d: int) -> void: scrolled[0] = true)
-	c._handle_button(_side_button(MOUSE_BUTTON_XBUTTON1, true))
+	c.input.button(_side_button(MOUSE_BUTTON_XBUTTON1, true))
 	assert_gt(c.get_zoom(), 1.0)
 	assert_false(scrolled[0])
 
@@ -95,7 +95,7 @@ func test_wheel_zooms_when_no_shape_preview() -> void:
 	mb.pressed = true
 	mb.position = Vector2(50, 50)
 	var before := c.get_zoom()
-	c._handle_button(mb)
+	c.input.button(mb)
 	assert_gt(c.get_zoom(), before)
 	assert_false(scrolled[0])
 
@@ -112,7 +112,7 @@ func test_ctrl_wheel_zooms_like_a_plain_wheel() -> void:
 	mb.ctrl_pressed = true
 	mb.position = Vector2(50, 50)
 	var before := c.get_zoom()
-	c._handle_button(mb)
+	c.input.button(mb)
 	assert_gt(c.get_zoom(), before)
 
 
@@ -126,7 +126,7 @@ func test_alt_wheel_up_zooms_like_plain_wheel() -> void:
 	mb.alt_pressed = true
 	mb.position = Vector2(50, 50)
 	var before := c.get_zoom()
-	c._handle_button(mb)
+	c.input.button(mb)
 	assert_gt(c.get_zoom(), before)
 
 
@@ -143,7 +143,7 @@ func test_alt_wheel_defers_to_dup_scale_preview_fine_step() -> void:
 	mb.pressed = true
 	mb.alt_pressed = true
 	mb.position = Vector2(50, 50)
-	c._handle_button(mb)
+	c.input.button(mb)
 	assert_eq(deltas, [1])
 
 
@@ -158,11 +158,11 @@ func test_wheel_emits_pointer_scrolled_when_shape_preview_active() -> void:
 	var up := InputEventMouseButton.new()
 	up.button_index = MOUSE_BUTTON_WHEEL_UP
 	up.pressed = true
-	c._handle_button(up)
+	c.input.button(up)
 	var down := InputEventMouseButton.new()
 	down.button_index = MOUSE_BUTTON_WHEEL_DOWN
 	down.pressed = true
-	c._handle_button(down)
+	c.input.button(down)
 	assert_eq(deltas, [1, -1])
 	assert_eq(c.get_zoom(), before)  # zoom untouched while previewing
 
@@ -421,10 +421,10 @@ func test_hover_re_picks_on_sub_cell_motion() -> void:
 	c.cursor_moved.connect(func(_cell: Vector2i) -> void: cell_moves.append(_cell))
 	var m1 := InputEventMouseMotion.new()
 	m1.position = Vector2(100, 100)
-	c._handle_motion(m1)
+	c.input.motion(m1)
 	var m2 := InputEventMouseMotion.new()
 	m2.position = Vector2(103, 102)  # a few px away — same grid cell (2,2) at the default view
-	c._handle_motion(m2)
+	c.input.motion(m2)
 	assert_eq(hovers.size(), 2)      # hover re-picks on both motions
 	assert_eq(cell_moves.size(), 1)  # but the cell only changed once
 	assert_eq(hovers[0], hovers[1])  # ...and both motions are in the same cell
@@ -2499,13 +2499,13 @@ func _mouse(c: CanvasView, cell: Vector2i, button: int, pressed: bool, double: b
 	mb.pressed = pressed
 	mb.double_click = double
 	mb.position = c.view_cell_to_screen(cell)
-	c._handle_button(mb)
+	c.input.button(mb)
 
 
 func _motion(c: CanvasView, cell: Vector2i) -> void:
 	var mm := InputEventMouseMotion.new()
 	mm.position = c.view_cell_to_screen(cell)
-	c._handle_motion(mm)
+	c.input.motion(mm)
 
 
 func test_pick_press_emits_face_picked_and_no_pointer_signals() -> void:
@@ -2588,7 +2588,7 @@ func test_pick_lets_the_wheel_and_the_middle_button_through() -> void:
 	wheel.button_index = MOUSE_BUTTON_WHEEL_UP
 	wheel.pressed = true
 	wheel.position = Vector2(50, 50)
-	c._handle_button(wheel)
+	c.input.button(wheel)
 	assert_gt(c.get_zoom(), before, "zoom still works while armed")
 	var clicks: Array[bool] = []
 	c.middle_clicked.connect(func(_at: Vector2, _alt: bool) -> void: clicks.append(true))

@@ -89,13 +89,13 @@ func _bench_asset(key: String) -> void:
 	# A sweep in and back out: crosses power-of-two sample units, which re-tessellates.
 	var sweep := await _time(func(i: int) -> void: canvas.zoom_at(center, 1.1 if i < REPS / 2 else 1.0 / 1.1))
 	# A middle-drag step, through the same motion handler a real drag uses.
-	canvas._panning = true
+	canvas.input.panning = true
 	var pan := await _time(func(i: int) -> void:
 		var ev := InputEventMouseMotion.new()
 		ev.position = center
 		ev.relative = Vector2(7.0, 3.0) * (1.0 if i % 2 == 0 else -1.0)
-		canvas._handle_motion(ev))
-	canvas._panning = false
+		canvas.input.motion(ev))
+	canvas.input.panning = false
 	_row("redraw (still)", still, base)
 	_row("zoom notch", notch, base)
 	_row("zoom sweep", sweep, base)
