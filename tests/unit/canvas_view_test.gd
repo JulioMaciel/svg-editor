@@ -1268,7 +1268,7 @@ func test_curved_faces_on_reverses_sample_when_edge_runs_opposite_to_loop() -> v
 
 ## Real bug, 2026-09-19: a dense curve sample on a heavily-refit boundary (Subtract Z's chained-
 ## boolean output, .claude/docs/SUBTRACT.md) can come back genuinely self-intersecting at sample
-## resolution -- direct ear-clipping then fails outright and `_draw_indexed_polygon`'s
+## resolution -- direct ear-clipping then fails outright and `CanvasDraw.indexed_polygon`'s
 ## `idx.is_empty()` guard drew NOTHING for the fill, while the boundary/outline (which never goes
 ## through this triangulation) kept drawing fine: a shape that "loses its color" while its outline
 ## still traces correctly. Hit on a real asset with one region ~60k cells² (a hood's main body).

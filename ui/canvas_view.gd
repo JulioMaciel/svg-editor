@@ -1640,11 +1640,6 @@ func _draw_overlay_items() -> void:
 	guides.paint_handle_alignment()
 
 
-
-
-
-
-
 ## The 8 wrapped tile copies (faint), drawn behind the real art so the tile-edge seams are visible.
 func _draw_tiling_ghosts() -> void:
 	if not _tiling_preview or _doc.is_freeform():
@@ -1668,7 +1663,7 @@ func _draw_ghost_copy(offset: Vector2i) -> void:
 			if f.has_holes():
 				for p: Vector2 in _polys.face_entry_trusted(f, fid, _art_serial)["world"]:
 					pts.append(p + offset_v)
-				_draw_indexed_polygon(_polys.face_indices(fid, pts), pts, _ghost(f.fill))
+				CanvasDraw.indexed_polygon(_ci, _polys.face_indices(fid, pts), pts, _ghost(f.fill))
 				continue
 			for vid in f.loop:
 				pts.append(_doc.vertices.get_pos(vid) + offset_v)  # world space: this is the art pass
@@ -1863,7 +1858,7 @@ func _seam_wire_paths(own_seams: PackedInt32Array, drawn: Dictionary[Vector4, bo
 ## tint + outline, each selected face's outline, each hovered/selected edge, each hovered/selected
 ## Line's skeleton. Walks only the hovered and selected ids -- never the whole document -- so a
 ## hover or a click costs what it highlights. Outlines are drawn from the cached WORLD polygons
-## through a view transform (`_begin_world`), so nothing is re-projected point by point either.
+## through a view transform (`CanvasDraw.begin_world`), so nothing is re-projected point by point either.
 func _draw_face_overlays() -> void:
 	var cull := _cull_rect()
 	var unit := _cam.base_cell_px * _cam.zoom
@@ -1873,7 +1868,7 @@ func _draw_face_overlays() -> void:
 	if _hover_kind == SelectionModel.Kind.FACE and _hover_id != -1:
 		hovered[_hover_id] = true
 	var seams := _hover_seam_edges(hovered)
-	_begin_world()
+	CanvasDraw.begin_world(_ci, _cam)
 	if not _target_faces.is_empty():
 		# The armed op's target, under hover and selection so those still read over it.
 		var target_seams := _target_seam_edges()
@@ -1881,7 +1876,7 @@ func _draw_face_overlays() -> void:
 			var entry := _overlay_face_entry(fid, cull)
 			if entry.is_empty():
 				continue
-			_draw_indexed_polygon(entry["idx"], entry["world"], ThemeProvider.COLOR_TARGET_FILL)
+			CanvasDraw.indexed_polygon(_ci, entry["idx"], entry["world"], ThemeProvider.COLOR_TARGET_FILL)
 			for path in _face_outline_paths(fid, entry, target_seams):
 				_ci.draw_polyline(path, ThemeProvider.COLOR_TARGET, 3.0 / unit)
 	if not _warn_faces.is_empty():
@@ -1890,21 +1885,21 @@ func _draw_face_overlays() -> void:
 			var entry := _overlay_face_entry(fid, cull)
 			if entry.is_empty():
 				continue
-			_draw_indexed_polygon(entry["idx"], entry["world"], ThemeProvider.COLOR_WARN_FILL)
+			CanvasDraw.indexed_polygon(_ci, entry["idx"], entry["world"], ThemeProvider.COLOR_WARN_FILL)
 			for path in _face_outline_paths(fid, entry, {}):
 				_ci.draw_polyline(path, ThemeProvider.COLOR_ORPHAN, 3.0 / unit)
 	for fid in hovered:
 		var entry := _overlay_face_entry(fid, cull)
 		if entry.is_empty():
 			continue
-		_draw_indexed_polygon(entry["idx"], entry["world"], ThemeProvider.COLOR_FACE_HOVER)
+		CanvasDraw.indexed_polygon(_ci, entry["idx"], entry["world"], ThemeProvider.COLOR_FACE_HOVER)
 		for path in _face_outline_paths(fid, entry, seams):
 			_ci.draw_polyline(path, ThemeProvider.COLOR_FACE_HOVER_OUTLINE, 3.0 / unit)
 	_ensure_selection_highlight()
 	for i in _hl_paths.size():
 		if cull.intersects(_hl_boxes[i]):
 			_ci.draw_polyline(_hl_paths[i], _hl_colors[i], _hl_widths[i] / unit)
-	_end_world()
+	CanvasDraw.end_world(_ci)
 	if edges_visible():
 		_draw_edge_highlights(cull, seams)
 	_draw_line_overlays(cull)
@@ -2138,57 +2133,6 @@ func _draw_line_overlays(cull: Rect2) -> void:
 			_ci.draw_polyline(skel, ThemeProvider.COLOR_FACE_SELECTED_OUTLINE, 2.0)
 
 
-## Switches the current layer's following draws to WORLD coordinates (the art layer's own mapping)
-## -- for an overlay that reuses cached world polygons instead of projecting them point by point.
-## Line widths passed while it is on are in cells, so divide a pixel width by the unit.
-func _begin_world() -> void:
-	var unit := _cam.base_cell_px * _cam.zoom
-	_ci.draw_set_transform(_cam.pan, 0.0, Vector2(unit, unit))
-
-
-func _end_world() -> void:
-	_ci.draw_set_transform(Vector2.ZERO)
-
-
-## Traces each closed ring in `rings` (world space, under `_begin_world`).
-func _draw_world_outline(rings: Array, color: Color, width: float, closed: bool = true) -> void:
-	for ring: PackedVector2Array in rings:
-		if ring.size() < 2:
-			continue
-		if not closed:
-			_ci.draw_polyline(ring, color, width)
-			continue
-		var loop := ring.duplicate()
-		loop.append(ring[0])
-		_ci.draw_polyline(loop, color, width)
-
-
-## `draw_colored_polygon`'s cached equivalent, and the reason `CanvasPolyCache.faces` stores a
-## triangulation at all: `draw_colored_polygon` re-triangulates its polygon on the CPU on EVERY
-## call (RenderingServer.canvas_item_add_polygon -> Geometry2D.triangulate_polygon, ear clipping,
-## quadratic in the point count), which on a curve-sampled face is the single most expensive thing
-## in a redraw — and `_draw` runs on every motion event of every drag. This submits the same
-## triangles directly, reusing the indices cached alongside the face's own points. Same
-## `canvas_item_add_triangle_array` idiom `_draw_linear_gradient_fill` already uses; a one-entry
-## `colors` array is the engine's own "one flat color for every vertex" form.
-func _draw_face_polygon(fid: int, pts: PackedVector2Array, color: Color,
-		uvs: PackedVector2Array = PackedVector2Array(), tex: Texture2D = null) -> void:
-	_draw_indexed_polygon(_polys.face_indices(fid, pts), pts, color, uvs, tex)
-
-
-## The shared submit step behind every cached polygon fill, grid faces and SVG nodes alike: hand
-## RenderingServer a triangle list we already have indices for. Never route a filled polygon through
-## `draw_colored_polygon` -- it re-runs ear clipping on the CPU on EVERY call (see CLAUDE.md "Face
-## polygons are tessellated and triangulated once").
-func _draw_indexed_polygon(idx: PackedInt32Array, pts: PackedVector2Array, color: Color,
-		uvs: PackedVector2Array = PackedVector2Array(), tex: Texture2D = null) -> void:
-	if idx.is_empty():
-		return  # degenerate/self-intersecting: draw_colored_polygon would have failed the same way
-	var tex_rid := tex.get_rid() if tex != null else RID()
-	RenderingServer.canvas_item_add_triangle_array(_ci.get_canvas_item(), idx, pts,
-		PackedColorArray([color]), uvs, PackedInt32Array(), PackedFloat32Array(), tex_rid)
-
-
 ## If `f.pattern_recipe` is linked: the recipe's pattern, tinted OVER by whichever tint the face
 ## currently has (gradient wins over vertex-color wins over flat, same priority the no-texture case
 ## below uses) — gradient tint (`TexturedGradientBaker`) and vertex-color tint
@@ -2210,18 +2154,18 @@ func _draw_face_fill(f: FaceData, pts: PackedVector2Array, fid: int, dim: float 
 				var bbox := PolyMath.bounds(poly)
 				var ctex := _textured_gradient_baker.get_texture(fid, linked, f.gradient, bbox, poly, float(_doc.px_per_cell))
 				if ctex != null:
-					_draw_face_polygon(fid, pts, Color(1.0, 1.0, 1.0, dim), FaceFillMesh.bbox_uvs(pts, bbox), ctex)
+					CanvasDraw.face_polygon(_ci, _polys, fid, pts, Color(1.0, 1.0, 1.0, dim), FaceFillMesh.bbox_uvs(pts, bbox), ctex)
 					return
 			elif not vcolors.is_empty():
 				var vctex := _textured_vertex_color_baker.get_texture(fid, _doc, f, linked)
 				if vctex != null:
 					var vcbbox := _textured_vertex_color_baker.get_bbox(fid, _doc, f)
-					_draw_face_polygon(fid, pts, Color(1.0, 1.0, 1.0, dim), FaceFillMesh.bbox_uvs(pts, vcbbox), vctex)
+					CanvasDraw.face_polygon(_ci, _polys, fid, pts, Color(1.0, 1.0, 1.0, dim), FaceFillMesh.bbox_uvs(pts, vcbbox), vctex)
 					return
 			else:
 				var ltex := _texture_baker.get_texture(linked, f.fill)
 				if ltex != null:
-					_draw_face_polygon(fid, pts, Color(1.0, 1.0, 1.0, dim), FaceFillMesh.face_uvs(pts, linked, float(_doc.px_per_cell)), ltex)
+					CanvasDraw.face_polygon(_ci, _polys, fid, pts, Color(1.0, 1.0, 1.0, dim), FaceFillMesh.face_uvs(pts, linked, float(_doc.px_per_cell)), ltex)
 					return
 		_draw_face_tint_fallback(f, pts, fid, dim)
 		return
@@ -2233,23 +2177,23 @@ func _draw_face_fill(f: FaceData, pts: PackedVector2Array, fid: int, dim: float 
 			var ibbox := PolyMath.bounds(ipoly)
 			var itex := _inner_edge_gradient_baker.get_texture(fid, f.gradient, ibbox, ipoly, float(_doc.px_per_cell))
 			if itex != null:
-				_draw_face_polygon(fid, pts, Color(1.0, 1.0, 1.0, dim), FaceFillMesh.bbox_uvs(pts, ibbox), itex)
+				CanvasDraw.face_polygon(_ci, _polys, fid, pts, Color(1.0, 1.0, 1.0, dim), FaceFillMesh.bbox_uvs(pts, ibbox), itex)
 		else:
 			var gtex := _gradient_baker.get_texture(fid, f.gradient)
-			_draw_face_polygon(fid, pts, Color(1.0, 1.0, 1.0, dim), FaceFillMesh.gradient_uvs(pts, f.gradient), gtex)
+			CanvasDraw.face_polygon(_ci, _polys, fid, pts, Color(1.0, 1.0, 1.0, dim), FaceFillMesh.gradient_uvs(pts, f.gradient), gtex)
 		return
 	if not vcolors.is_empty():
 		_draw_vertex_color_fill(pts, f, fid, dim)
 		return
 	var recipe: TextureRecipe = _texture_library.recipe_for_color(f.fill) if _texture_library != null else null
 	if recipe == null or _texture_baker == null:
-		_draw_face_polygon(fid, pts, Color(f.fill.r, f.fill.g, f.fill.b, f.fill.a * dim))
+		CanvasDraw.face_polygon(_ci, _polys, fid, pts, Color(f.fill.r, f.fill.g, f.fill.b, f.fill.a * dim))
 		return
 	var tex := _texture_baker.get_texture(recipe)
 	if tex == null:
-		_draw_face_polygon(fid, pts, Color(f.fill.r, f.fill.g, f.fill.b, f.fill.a * dim))
+		CanvasDraw.face_polygon(_ci, _polys, fid, pts, Color(f.fill.r, f.fill.g, f.fill.b, f.fill.a * dim))
 		return
-	_draw_face_polygon(fid, pts, Color(1.0, 1.0, 1.0, dim), FaceFillMesh.face_uvs(pts, recipe, float(_doc.px_per_cell)), tex)
+	CanvasDraw.face_polygon(_ci, _polys, fid, pts, Color(1.0, 1.0, 1.0, dim), FaceFillMesh.face_uvs(pts, recipe, float(_doc.px_per_cell)), tex)
 
 
 ## Fallback while a linked-texture bake is still in flight (or its recipe id no longer resolves):
@@ -2265,16 +2209,16 @@ func _draw_face_tint_fallback(f: FaceData, pts: PackedVector2Array, fid: int, di
 			var ibbox := PolyMath.bounds(ipoly)
 			var itex := _inner_edge_gradient_baker.get_texture(fid, f.gradient, ibbox, ipoly, float(_doc.px_per_cell))
 			if itex != null:
-				_draw_face_polygon(fid, pts, Color(1.0, 1.0, 1.0, dim), FaceFillMesh.bbox_uvs(pts, ibbox), itex)
+				CanvasDraw.face_polygon(_ci, _polys, fid, pts, Color(1.0, 1.0, 1.0, dim), FaceFillMesh.bbox_uvs(pts, ibbox), itex)
 		else:
 			var gtex := _gradient_baker.get_texture(fid, f.gradient)
-			_draw_face_polygon(fid, pts, Color(1.0, 1.0, 1.0, dim), FaceFillMesh.gradient_uvs(pts, f.gradient), gtex)
+			CanvasDraw.face_polygon(_ci, _polys, fid, pts, Color(1.0, 1.0, 1.0, dim), FaceFillMesh.gradient_uvs(pts, f.gradient), gtex)
 		return
 	var vcolors := _face_vertex_colors(f)
 	if not vcolors.is_empty():
 		_draw_vertex_color_fill(pts, f, fid, dim)
 		return
-	_draw_face_polygon(fid, pts, Color(f.fill.r, f.fill.g, f.fill.b, f.fill.a * dim))
+	CanvasDraw.face_polygon(_ci, _polys, fid, pts, Color(f.fill.r, f.fill.g, f.fill.b, f.fill.a * dim))
 
 
 ## Whether `f` has any explicit per-vertex paint override -- see VertexStore.set_color. Empty
@@ -2304,10 +2248,10 @@ func _face_vertex_colors(f: FaceData) -> PackedColorArray:
 func _draw_vertex_color_fill(pts: PackedVector2Array, f: FaceData, fid: int, dim: float) -> void:
 	var tex := _vertex_color_baker.get_texture(fid, _doc, f)
 	if tex == null:
-		_draw_face_polygon(fid, pts, Color(f.fill.r, f.fill.g, f.fill.b, f.fill.a * dim))
+		CanvasDraw.face_polygon(_ci, _polys, fid, pts, Color(f.fill.r, f.fill.g, f.fill.b, f.fill.a * dim))
 		return
 	var bbox := _vertex_color_baker.get_bbox(fid, _doc, f)
-	_draw_face_polygon(fid, pts, Color(1.0, 1.0, 1.0, dim), FaceFillMesh.bbox_uvs(pts, bbox), tex)
+	CanvasDraw.face_polygon(_ci, _polys, fid, pts, Color(1.0, 1.0, 1.0, dim), FaceFillMesh.bbox_uvs(pts, bbox), tex)
 
 
 ## LINEAR gradient fill, geometrically clipped at the axis's t=0/t=1 lines (FaceGradient
@@ -2789,7 +2733,7 @@ func _draw_ghost_ring(ring_i: int, layer_opacity: float) -> void:
 	var idx := ghosts.ring_tris[ring_i] if ring_i < ghosts.ring_tris.size() else PackedInt32Array()
 	var color: Color = ghosts.ring_colors[ring_i] if ring_i < ghosts.ring_colors.size() else ThemeProvider.COLOR_SHAPE_PREVIEW_FILL
 	color.a *= layer_opacity
-	_draw_indexed_polygon(idx, ring, color)  # world space: this is the art pass
+	CanvasDraw.indexed_polygon(_ci, idx, ring, color)  # world space: this is the art pass
 
 
 ## Ghost of a planned whole-shape rewrite. Subtract's own look (unchanged): one filled polygon +
@@ -2810,10 +2754,10 @@ func _draw_shape_ghost() -> void:
 	if unit <= 0.0:
 		return
 	if ghosts.in_place:
-		_begin_world()
-		_draw_world_outline(ghosts.outline_rings, ThemeProvider.COLOR_SHAPE_PREVIEW_LINE, 1.5 / unit,
+		CanvasDraw.begin_world(_ci, _cam)
+		CanvasDraw.world_outline(_ci, ghosts.outline_rings, ThemeProvider.COLOR_SHAPE_PREVIEW_LINE, 1.5 / unit,
 			not ghosts.open_outlines)
-		_end_world()
+		CanvasDraw.end_world(_ci)
 		for p in ghosts.smooth_dots:
 			_ci.draw_circle(_world_screen(p), 3.0, ThemeProvider.COLOR_SHAPE_PREVIEW_LINE)
 		for p in ghosts.corner_dots:
@@ -2823,7 +2767,7 @@ func _draw_shape_ghost() -> void:
 			_ci.draw_dashed_line(_world_screen(ghosts.axis_a), _world_screen(ghosts.axis_b),
 				ThemeProvider.COLOR_SHAPE_PREVIEW_LINE, 1.5, 6.0)
 		return
-	_begin_world()
+	CanvasDraw.begin_world(_ci, _cam)
 	for i in ghosts.ring_pts.size():
 		var ring := ghosts.ring_pts[i]
 		if ring.size() < 3:
@@ -2832,10 +2776,10 @@ func _draw_shape_ghost() -> void:
 		fill_color.a = 0.55
 		_ci.draw_colored_polygon(ring, fill_color)
 		if ghosts.outline_rings.is_empty():
-			_draw_world_outline([ring], ThemeProvider.COLOR_SHAPE_PREVIEW_LINE, 1.5 / unit)
+			CanvasDraw.world_outline(_ci, [ring], ThemeProvider.COLOR_SHAPE_PREVIEW_LINE, 1.5 / unit)
 	if not ghosts.outline_rings.is_empty():
-		_draw_world_outline(ghosts.outline_rings, ThemeProvider.COLOR_SHAPE_PREVIEW_LINE, 1.5 / unit)
-	_end_world()
+		CanvasDraw.world_outline(_ci, ghosts.outline_rings, ThemeProvider.COLOR_SHAPE_PREVIEW_LINE, 1.5 / unit)
+	CanvasDraw.end_world(_ci)
 
 
 ## The whole-asset ghost (see `ghosts.exclusive`): every ring submitted in WORLD space (the art pass)
@@ -2845,7 +2789,7 @@ func _draw_asset_ghost() -> void:
 	for i in ghosts.ring_pts.size():
 		var idx := ghosts.ring_tris[i] if i < ghosts.ring_tris.size() else PackedInt32Array()
 		var color: Color = ghosts.ring_colors[i] if i < ghosts.ring_colors.size() else ThemeProvider.COLOR_SHAPE_PREVIEW_FILL
-		_draw_indexed_polygon(idx, ghosts.ring_pts[i], color)
+		CanvasDraw.indexed_polygon(_ci, idx, ghosts.ring_pts[i], color)
 
 
 ## The whole-asset ghost's target export frame, outlined over it (overlay pass, screen space).
@@ -2890,7 +2834,7 @@ func _draw_face_outline(f: FaceData, fid: int, dim: float, group: Array = []) ->
 	var world_list: Array = entry["world"]
 	var c := Color(f.outline_color.r, f.outline_color.g, f.outline_color.b, f.outline_color.a * dim)
 	for i in idx_list.size():
-		_draw_indexed_polygon(idx_list[i], world_list[i], c)
+		CanvasDraw.indexed_polygon(_ci, idx_list[i], world_list[i], c)
 
 
 ## Every polygon in `world_list` projected to screen -- the test seams' view of a world-space cache.
@@ -2913,7 +2857,7 @@ func _draw_line_outline(l: LineData, lid: int, dim: float) -> void:
 	var world_list: Array = entry["world"]
 	var c := Color(l.outline_color.r, l.outline_color.g, l.outline_color.b, l.outline_color.a * dim)
 	for i in idx_list.size():
-		_draw_indexed_polygon(idx_list[i], world_list[i], c)
+		CanvasDraw.indexed_polygon(_ci, idx_list[i], world_list[i], c)
 
 
 ## The art pass for an SVG-model document, the counterpart of `_draw_faces_and_edges`. Walks the
@@ -2960,7 +2904,7 @@ func _draw_svg_overlays() -> void:
 	var unit := _cam.base_cell_px * _cam.zoom
 	if unit <= 0.0:
 		return
-	_begin_world()
+	CanvasDraw.begin_world(_ci, _cam)
 	if _svg_hover_id != -1:
 		for id: int in _svg_drawn:
 			if id != _svg_hover_id and not tree.is_ancestor_of(_svg_hover_id, id):
@@ -2974,14 +2918,14 @@ func _draw_svg_overlays() -> void:
 				var pts: PackedVector2Array = world[i]
 				if pts.size() < 3:
 					continue
-				_draw_indexed_polygon(idx[i], pts, ThemeProvider.COLOR_FACE_HOVER)
-				_draw_world_outline([pts], ThemeProvider.COLOR_FACE_HOVER_OUTLINE, 3.0 / unit)
+				CanvasDraw.indexed_polygon(_ci, idx[i], pts, ThemeProvider.COLOR_FACE_HOVER)
+				CanvasDraw.world_outline(_ci, [pts], ThemeProvider.COLOR_FACE_HOVER_OUTLINE, 3.0 / unit)
 	if _svg_selection != null:
 		for id in _svg_selection.ids():
 			var cached: Dictionary = _polys.svgs.get(int(id), {}) if _svg_drawn.has(int(id)) else {}
 			if not cached.is_empty():
-				_draw_world_outline(cached["world"], ThemeProvider.COLOR_FACE_SELECTED_OUTLINE, 1.5 / unit)
-	_end_world()
+				CanvasDraw.world_outline(_ci, cached["world"], ThemeProvider.COLOR_FACE_SELECTED_OUTLINE, 1.5 / unit)
+	CanvasDraw.end_world(_ci)
 
 
 ## Anchors and bezier handles for the SVG nodes being edited -- the SVG twin of `_draw_vertices` plus
@@ -3041,7 +2985,7 @@ func _draw_svg_color_highlight() -> void:
 		return
 	var col := ThemeProvider.COLOR_SVG_HIGHLIGHT
 	var fill := Color(col.r, col.g, col.b, 0.16)
-	_begin_world()
+	CanvasDraw.begin_world(_ci, _cam)
 	for id in _svg_color_highlight:
 		var cached: Dictionary = _polys.svgs.get(int(id), {}) if _svg_drawn.has(int(id)) else {}
 		if cached.is_empty():
@@ -3053,9 +2997,9 @@ func _draw_svg_color_highlight() -> void:
 			if pts.size() < 2:
 				continue
 			if pts.size() >= 3:
-				_draw_indexed_polygon(idx[i], pts, fill)
-			_draw_world_outline([pts], col, 2.0 / unit)
-	_end_world()
+				CanvasDraw.indexed_polygon(_ci, idx[i], pts, fill)
+			CanvasDraw.world_outline(_ci, [pts], col, 2.0 / unit)
+	CanvasDraw.end_world(_ci)
 
 
 ## One of a node's polygons. A gradient-filled one reuses the exact same two paths a grid face uses
@@ -3074,10 +3018,10 @@ func _draw_svg_polygon(cached: Dictionary, i: int, pts: PackedVector2Array, colo
 			# face ids the grid path keys the same baker by.
 			var gtex := _gradient_baker.get_texture(node.id, fg)
 			if gtex != null:
-				_draw_indexed_polygon((cached["idx"] as Array)[i], pts,
+				CanvasDraw.indexed_polygon(_ci, (cached["idx"] as Array)[i], pts,
 					Color(1.0, 1.0, 1.0, color.a), FaceFillMesh.gradient_uvs(pts, fg), gtex)
 				return
-	_draw_indexed_polygon((cached["idx"] as Array)[i], pts, color)
+	CanvasDraw.indexed_polygon(_ci, (cached["idx"] as Array)[i], pts, color)
 
 
 ## Applies the current pan/zoom to a world-space polyline in one pass.

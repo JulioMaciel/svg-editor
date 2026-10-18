@@ -1,7 +1,7 @@
 extends SceneTree
 ## Perf regression check for the DRAW half of the live-drag hot path -- the companion to
 ## tools/bench_drag.gd, which measures only the model half. For every asset in the REAL store, times
-## CanvasView's per-face boundary work (curve sampling + the triangulation `_draw_face_polygon`
+## CanvasView's per-face boundary work (curve sampling + the triangulation `CanvasDraw.face_polygon`
 ## caches) in the three shapes a real frame takes it:
 ##   still   -- a redraw with nothing changed (hover, selection, a tool overlay): pure cache hits
 ##   bend    -- one curve handle moved, i.e. ONE face's signature changed: the drag case

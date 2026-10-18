@@ -2,7 +2,7 @@ class_name FaceFillMesh
 extends RefCounted
 ## The pure mesh half of a face fill: the UV per boundary point for a textured / gradient / composite fill
 ## and the flat / per-vertex-colour triangle batches a linear gradient is submitted as. `CanvasView` owns the
-## draw calls (`_draw_face_polygon`, the cached triangles); nothing here touches a canvas item.
+## draw calls (`CanvasDraw.face_polygon`, the cached triangles); nothing here touches a canvas item.
 ## .claude/docs/CANVAS_PERFORMANCE.md
 
 static func append_linear_regions(verts: PackedVector2Array, colors: PackedColorArray, indices: PackedInt32Array,

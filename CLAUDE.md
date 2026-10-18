@@ -254,7 +254,7 @@ build_exe.ps1                     # release -> build\svg-editor.exe (PCK embedde
   pick, hover and box select. An edge bounding faces is visible only while one of its faces is.
 - **The per-frame draw path stays linear**: no per-item store scans (`find_between`, `using_vertex` are
   indexed), viewport culling, a density floor on every grid overlay.
-- **Face fills go through `_draw_face_polygon`** (cached triangles) — never `draw_colored_polygon` on a face.
+- **Face fills go through `CanvasDraw.face_polygon`** (cached triangles) — never `draw_colored_polygon` on a face.
   Fill chain = `FillTriangulator`; a failed triangulation falls back to `SvgFlatten.planarize`; outlines trace `rings`.
 - **Retained layers**: five `_Layer` children; draw through `_ci`, never a bare `draw_*`. Art is recorded in
   world space and moved on pan/zoom. A setter whose state the art reads must call full `queue_redraw()`.

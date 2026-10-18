@@ -225,9 +225,9 @@ everything the tessellation reads — composed transform, every anchor and handl
 resolved into the cache, the quantized zoom — then a separate view key. Editing one node rebuilds
 one entry; a wheel notch re-projects and rebuilds nothing. **Both standing decisions about the draw
 path apply here unchanged**, including never routing a fill through `draw_colored_polygon`
-(`_draw_face_polygon` and the SVG path share `_draw_indexed_polygon`).
+(`CanvasDraw.face_polygon` and the SVG path share `CanvasDraw.indexed_polygon`).
 
-**A self-crossing ring gets one self-union pass before `_draw_indexed_polygon` gives up on it.** A
+**A self-crossing ring gets one self-union pass before `CanvasDraw.indexed_polygon` gives up on it.** A
 hand-authored nonzero-fill subpath can legitimately cross itself (a figure-eight, a looped flourish),
 and `Geometry2D.triangulate_polygon` (ear-clipping) requires a simple polygon — it silently returns an
 empty index array on a self-intersecting one, which used to mean `CanvasPolyCache._build_svg_entry` just drew nothing

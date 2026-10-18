@@ -121,7 +121,7 @@ func face_signature(f: FaceData) -> PackedFloat32Array:
 ## A dense curve sample (thousands of points on a heavily-refit boundary, e.g. Subtract Z's chained-
 ## boolean output -- .claude/docs/SUBTRACT.md) can come back genuinely self-intersecting at sample
 ## resolution even though the authored curve isn't; `Geometry2D.triangulate_polygon` then returns
-## EMPTY, and `_draw_indexed_polygon`'s `idx.is_empty()` guard makes that face's FILL silently
+## EMPTY, and `CanvasDraw.indexed_polygon`'s `idx.is_empty()` guard makes that face's FILL silently
 ## invisible while its edges/outline (which never go through this triangulation) keep drawing fine
 ## -- a shape that looks like it "lost its color" while its boundary still traces correctly. Real
 ## bug, 2026-09-19, hit by Subtract Z on the hood layer of a real converted asset (one region alone
@@ -167,7 +167,7 @@ static func entry_outline_rings(entry: Dictionary) -> Array:
 	return [entry["world"]] if rings.is_empty() else rings
 
 
-## The triangulation for the polygon `face_entry(f, fid)` last cached — see `_draw_face_polygon`
+## The triangulation for the polygon `face_entry(f, fid)` last cached — see `CanvasDraw.face_polygon`
 ## for why this is cached rather than left to `draw_colored_polygon`. Falls back to triangulating
 ## `pts` outright for a face that never went through the cache.
 func face_indices(fid: int, pts: PackedVector2Array) -> PackedInt32Array:

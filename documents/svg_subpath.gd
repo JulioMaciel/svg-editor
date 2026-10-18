@@ -62,7 +62,7 @@ func is_straight() -> bool:
 ## Flattened polyline in this subpath's own coordinate space. `unit` is units-per-cell (screen px
 ## while drawing, texels while baking) and drives the flatness rule -- see Bezier.cubic_steps. The
 ## closing point of a closed subpath is NOT repeated: every consumer here (Geometry2D, PolygonSdf,
-## CanvasView._draw_face_polygon) treats a point list as implicitly closed, matching
+## CanvasDraw.face_polygon) treats a point list as implicitly closed, matching
 ## FaceBoundarySampler.face_polygon's own contract.
 func sample(unit: float, flatness: float = Bezier.FLATNESS_PX) -> PackedVector2Array:
 	var n := anchors.size()

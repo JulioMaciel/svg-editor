@@ -102,7 +102,7 @@ on the same 251-vertex asset zoomed in, now ~0.9ms. Two independent causes, both
 **`draw_colored_polygon` re-triangulates on the CPU on EVERY call** — `RenderingServer
 .canvas_item_add_polygon` runs `Geometry2D.triangulate_polygon` (ear clipping, quadratic in the point
 count) internally, so a curve-sampled face paid for its own triangulation once per redraw, i.e. once
-per motion event. Every face fill now goes through **`_draw_face_polygon`**, which submits
+per motion event. Every face fill now goes through **`CanvasDraw.face_polygon`**, which submits
 `canvas_item_add_triangle_array` with indices cached next to the face's own points (the same idiom
 `_draw_linear_gradient_fill` already used) — **never call `draw_colored_polygon` on a face polygon
 again**; it stays only for previews and tiling ghosts, which are small and rebuilt from scratch
@@ -122,7 +122,7 @@ a mounted EditorShell (zoom, pan, hover, Shift+click, panel Ctrl+click, box sele
 ear clipping) can genuinely fail on a heavily-refit boundary that's self-intersecting at SAMPLE
 resolution even though the authored curve isn't — Subtract Z's chained-boolean output
 (`.claude/docs/SUBTRACT.md`) is exactly this shape, and real bug (2026-09-19): one region alone
-(~60k cells², a hood's main body) came back with an EMPTY triangulation, and `_draw_indexed_polygon`'s
+(~60k cells², a hood's main body) came back with an EMPTY triangulation, and `CanvasDraw.indexed_polygon`'s
 `idx.is_empty()` guard silently skipped the whole fill while the boundary/outline (a separate draw
 call, no triangulation involved) kept tracing fine — a shape that looks like it "lost its color"
 while its selection outline still shows exactly where it is. `SvgFlatten.planarize(ring)` —
