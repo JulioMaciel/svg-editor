@@ -514,10 +514,10 @@ func test_shape_mode_hover_previews_whole_component_not_just_picked_edge() -> vo
 	canvas.set_cursor_for_test(canvas.view_cell_to_screen(Vector2i(8, 4)))
 	edit.on_hover(Vector2i(8, 4))
 	for e in comp["edges"]:
-		assert_true(canvas._hover_preview_e.has(int(e)))
-	assert_true(canvas._hover_preview_f.has(fid))
+		assert_true(canvas.highlights.preview_e.has(int(e)))
+	assert_true(canvas.highlights.preview_f.has(fid))
 	# Plain single-element hover must be cleared -- the preview set is the only hover state now.
-	assert_eq(canvas._hover_kind, Picker.NONE)
+	assert_eq(canvas.highlights.hover_kind, Picker.NONE)
 
 
 func test_face_mode_hover_previews_fill() -> void:
@@ -741,8 +741,8 @@ func test_shape_mode_hover_ignores_shape_whose_face_layer_is_hidden_but_edges_ar
 	_hidden_layer_with_stray_visible_edges(doc)
 	canvas.set_cursor_for_test(canvas.view_cell_to_screen(Vector2i(8, 4)))
 	edit.on_hover(Vector2i(8, 4))
-	assert_empty(canvas._hover_preview_e)
-	assert_empty(canvas._hover_preview_f)
+	assert_empty(canvas.highlights.preview_e)
+	assert_empty(canvas.highlights.preview_f)
 
 
 ## Real bug: box-select boxed a shape hidden via the Layers panel's own eye toggle -- only
@@ -1016,8 +1016,8 @@ func test_layer_mode_hover_previews_every_shape_on_the_layer() -> void:
 	var fid_b := TopologyOps.add_default_shape(doc, Vector2i(24, 8), 4, layer, Color.RED)  # in-tile (period 32)
 	canvas.set_cursor_for_test(canvas.view_cell_to_screen(Vector2i(8, 8)))
 	edit.on_hover(Vector2i(8, 8))
-	assert_true(canvas._hover_preview_f.has(fid_a))
-	assert_true(canvas._hover_preview_f.has(fid_b))
+	assert_true(canvas.highlights.preview_f.has(fid_a))
+	assert_true(canvas.highlights.preview_f.has(fid_b))
 
 
 func test_edge_mode_right_click_inserts_vertex() -> void:

@@ -303,7 +303,7 @@ func test_leaving_before_clears_its_hover() -> void:
 	var before: CanvasView = shell._focus.bench.before
 	var seen: Array[int] = []
 	before.hover_changed.connect(func(kind: int, _id: int) -> void: seen.append(kind))
-	before.set_hover(SelectionModel.Kind.FACE, f["r1"])
+	before.highlights.set_hover(SelectionModel.Kind.FACE, f["r1"])
 	before.mouse_exited.emit()
 	assert_eq(seen.back(), Picker.NONE, "the hover highlight is dropped when the cursor leaves")
 	shell._focus.finish()

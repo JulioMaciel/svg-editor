@@ -527,11 +527,11 @@ func on_panel_selection_changed(shapes: Array) -> void:
 
 ## Hovering a shape row previews the shape's connected geometry on the canvas without touching the selection.
 func on_shape_hover(seed_id: int) -> void:
-	_ctx.canvas.set_hover_preview(TopologyQueries.connected_component(_ctx.doc, SelectionModel.Kind.FACE, seed_id))
+	_ctx.canvas.highlights.set_hover_preview(TopologyQueries.connected_component(_ctx.doc, SelectionModel.Kind.FACE, seed_id))
 
 
 func on_shape_hover_cleared() -> void:
-	_ctx.canvas.clear_hover_preview()
+	_ctx.canvas.highlights.clear_hover_preview()
 
 
 ## Hovering a layer row previews every direct child shape at once, unioned into one hover-preview set.
@@ -550,7 +550,7 @@ func on_layer_hover(layer_id: int) -> void:
 			edges[e] = true
 		for f in comp["faces"]:
 			faces[f] = true
-	_ctx.canvas.set_hover_preview({"vertices": verts.keys(), "edges": edges.keys(), "faces": faces.keys()})
+	_ctx.canvas.highlights.set_hover_preview({"vertices": verts.keys(), "edges": edges.keys(), "faces": faces.keys()})
 
 
 ## The reverse of the row -> canvas preview: the element under the cursor lights its row / tile (a face's shape unit =

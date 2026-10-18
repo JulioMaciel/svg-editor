@@ -466,7 +466,7 @@ func test_grow_apply_is_one_undo_step_selects_the_keeper_and_closes_the_panel() 
 	assert_false(shell._toolbar._grow_btn.button_pressed)
 	assert_eq(shell._target_pick.target(), -1)
 	assert_true(shell._selection.has(SelectionModel.Kind.FACE, f[0]), "the result is selected")
-	assert_empty(shell._canvas.target_faces())
+	assert_empty(shell._canvas.highlights.target_faces())
 	shell._undo()
 	assert_eq(shell._doc.faces.get_face(f[0]).loop, before)
 
@@ -481,7 +481,7 @@ func test_grow_pick_on_a_part_targets_the_whole_compound() -> void:
 	_open_grow(shell)
 	shell._on_canvas_face_picked(f[1])
 	assert_eq(shell._target_pick.target(), f[0])
-	assert_eq(shell._canvas.target_faces(), [f[0], f[1]] as Array[int])
+	assert_eq(shell._canvas.highlights.target_faces(), [f[0], f[1]] as Array[int])
 
 
 ## What Subtract leaves: flush neighbours, each on its own vertices (twins). They link by position, so
@@ -616,7 +616,7 @@ func test_picking_on_the_canvas_sets_the_target_and_disarms() -> void:
 	assert_false(shell._target_pick.is_picking())
 	assert_false(shell._canvas.is_face_pick_mode())
 	assert_false(shell._target_ops.panel.target_row().pick_button().button_pressed)
-	assert_eq(shell._canvas.target_faces(), [f[0]] as Array[int])
+	assert_eq(shell._canvas.highlights.target_faces(), [f[0]] as Array[int])
 	assert_eq(shell._selection.of_kind(SelectionModel.Kind.FACE).size(), 2, "the selection was not touched")
 	assert_true(shell._selection.has(SelectionModel.Kind.FACE, f[1]))
 
@@ -698,7 +698,7 @@ func test_the_target_is_dropped_when_its_shape_is_deleted() -> void:
 	CompoundOps.delete_parts(shell._doc, [f[1]] as Array[int])
 	shell._ctx.end_change()
 	assert_eq(shell._target_pick.target(), -1)
-	assert_empty(shell._canvas.target_faces())
+	assert_empty(shell._canvas.highlights.target_faces())
 	assert_true(shell._target_ops.panel.visible)
 
 

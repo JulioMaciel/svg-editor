@@ -42,7 +42,7 @@ is symmetric in the two shapes), so a real refusal shows at once and only a lega
 | `TargetPickPanel` | `ui/target_pick_panel.gd` | ONE instance serves every op via `configure(spec)`. Holds no document reference: the controller pushes the name, the others count and the plan in. |
 | `TargetOpController` | `main/controllers/target_op_controller.gd` | The page: Grow / Hull / Bridge gates, open / close / Apply, the sticky delete modes. The pick ROUTING (`_on_target_pick_changed`, `_on_canvas_face_picked`, `_on_canvas_face_pick_cancelled`) stays in the shell because Subtract shares the session. |
 | Face pick mode | `CanvasView.set_face_pick_mode` | Takes a left press as a pick. |
-| Target highlight | `CanvasView.set_target_faces` | Green outline + tint (`ThemeProvider.COLOR_TARGET`), drawn in `_draw_face_overlays`; compound seams skipped. |
+| Target highlight | `CanvasHighlights.set_target_faces` | Green outline + tint (`ThemeProvider.COLOR_TARGET`), drawn in `_draw_face_overlays`; compound seams skipped. |
 
 The page is a member of the mutually-exclusive op-page group (`_close_op_pages`);
 the Subtract panel is another member, with a `TargetPickRow` of its own for the cutter.

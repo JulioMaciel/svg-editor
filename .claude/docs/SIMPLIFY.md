@@ -382,7 +382,7 @@ overlay + thin outline, `ghosts.in_place == false`) is completely unchanged.
 `CanvasView.set_selection_outline_hidden(true)` (called from `SimplifyController.open`, undone in
 `SimplifyController.close` — which every close path already funnels through: Cancel, Close, Apply, Esc,
 opening a sibling op page, a document-kind switch) gates ONLY the `selected` half of a
-face's own outline, a Line's own outline, `_draw_one_edge`'s highlight, and the selected edges'
+face's own outline, a Line's own outline, `CanvasHighlights.paint_one_edge`'s highlight, and the selected edges'
 **pinned curve handles** — hover is untouched. The edge highlight is the one that actually mattered:
 **Shape mode selects every edge of a shape** (CLAUDE.md's `CurveMatch` note), so before this fix the
 whole boundary of the very shape being previewed drew in amber UNDER the ghost's own preview line,

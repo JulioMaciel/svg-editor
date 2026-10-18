@@ -195,7 +195,7 @@ reads MUST use the full `queue_redraw()`. Consequences: (1) selection outlines a
 draw over every shape, not at the face's own z-slot; (2) the art pass never reads hover or selection;
 (3) everything the overlays reuse is cached against `_art_serial` (bumped by every full redraw and,
 synchronously, by `doc.changed`): `CanvasPolyCache.face_entry_trusted`, the selection highlight paths
-(`_ensure_selection_highlight`, edges chained along each face loop, keyed by serial + `_sel_rev`),
+(`CanvasHighlights.ensure_selection`, edges chained along each face loop, keyed by serial + `_sel_rev`),
 per-edge samples, and per-vertex handle gates (`scope.vertex_gate`, also keyed by `scope.rev`); (4) the
 curve sample unit is sticky on the way out (`SAMPLE_UNIT_SLACK`) and the INNER_EDGE / textured
 gradient bakes get a zoom-free polygon (`CanvasPolyCache.bake_polygon`, fixed `BAKE_SAMPLE_UNIT`) -- their cache

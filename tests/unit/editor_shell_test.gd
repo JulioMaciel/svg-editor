@@ -323,9 +323,9 @@ func test_canvas_hover_lights_the_shapes_layers_row() -> void:
 	var fid := _shape_in(shell)
 	var part := TopologyOps.add_default_shape(shell._doc, Vector2i(8, 4), 2, shell._doc.layers.order()[0], Color.RED)
 	shell._doc.faces.get_face(part).part_of = fid
-	shell._canvas.set_hover(SelectionModel.Kind.FACE, part)
+	shell._canvas.highlights.set_hover(SelectionModel.Kind.FACE, part)
 	assert_eq(shell._layers._canvas_hover, {"kind": "shape", "id": fid})
-	shell._canvas.set_hover(SelectionModel.Kind.VERTEX, int(shell._doc.faces.get_face(fid).loop[0]))
+	shell._canvas.highlights.set_hover(SelectionModel.Kind.VERTEX, int(shell._doc.faces.get_face(fid).loop[0]))
 	assert_eq(shell._layers._canvas_hover, {"kind": "", "id": -1})
 
 

@@ -1854,7 +1854,7 @@ func _refresh_tool_ui() -> void:
 	# Edges have no outline of their own: the modes that pick them draw them as a wireframe.
 	_canvas.set_show_edge_wire(edit_mode == EditTool.Mode.EDGE or edit_mode == EditTool.Mode.CURVE)
 	_target_pick.set_picking(false)  # a tool/mode change ends an armed pick (the panel itself stays open)
-	_canvas.clear_hover()
+	_canvas.highlights.clear_hover()
 	# Curve handles are Curve mode's own overlay: clear them on every other tool / mode so a stale handle from an
 	# interrupted drag cannot survive a switch.
 	if not (_tools.active_id() == ToolController.Id.EDIT and _tools.edit_mode() == EditTool.Mode.CURVE):

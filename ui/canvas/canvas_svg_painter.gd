@@ -26,7 +26,7 @@ var color_highlight := PackedInt32Array()
 
 var show_anchors := false
 
-## SVG-Nodes panel row hover -- the SVG kind's counterpart of `_hover_preview_f`. A single id since
+## SVG-Nodes panel row hover -- the SVG kind's counterpart of `CanvasHighlights.preview_f`. A single id since
 ## an SVG node has no separate connected-component notion; a hovered group highlights its whole
 ## subtree instead (see _draw_svg_tree), so no wider set needs collecting here.
 var hover_id := -1

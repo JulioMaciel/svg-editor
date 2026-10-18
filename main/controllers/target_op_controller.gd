@@ -131,7 +131,7 @@ func close() -> void:
 	panel.visible = false
 	_toolbar.set_target_op_pressed(-1)
 	_pick.clear()
-	_ctx.canvas.clear_target_faces()
+	_ctx.canvas.highlights.clear_target_faces()
 
 
 func cancel() -> void:
@@ -216,7 +216,7 @@ func refresh_preview() -> void:
 	if tid != -1:
 		shown.append(tid)
 		shown.append_array(CompoundOps.find_parts(_ctx.doc, tid))  # a compound is outlined whole
-	_ctx.canvas.set_target_faces(shown)
+	_ctx.canvas.highlights.set_target_faces(shown)
 
 
 ## Re-plans itself rather than trusting `plan`, checks the refusal BEFORE begin_change (a refused Apply leaves

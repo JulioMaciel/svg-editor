@@ -403,7 +403,7 @@ Face mode is how a single face of a multi-face shape gets cut, Shape mode how a 
 
 Every control funnels into one recompute path, `SubtractController.refresh_preview()`: re-run `plan()` over the
 picked cutter and `_selection.of_kind(FACE)`, push the picks + report into the panel, outline the cutter's
-whole shape green (`CanvasView.set_target_faces`), arm or clear the ghost. The pick is the shared
+whole shape green (`CanvasHighlights.set_target_faces`), arm or clear the ghost. The pick is the shared
 `TargetPick` session; `_on_target_pick_changed` re-plans only when the cutter really changed, not when the
 pick merely armed or disarmed. A cutter lost to undo or a delete is dropped synchronously
 (`_target_pick.sync`) before the re-plan.

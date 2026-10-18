@@ -97,7 +97,7 @@ func close() -> void:
 	if panel.visible:
 		_ctx.canvas.ghosts.clear()
 		_pick.clear()
-		_ctx.canvas.clear_target_faces()
+		_ctx.canvas.highlights.clear_target_faces()
 	panel.visible = false
 	_toolbar.set_subtract_pressed(false)
 	plan = {}
@@ -143,7 +143,7 @@ func refresh_preview() -> void:
 		panel.set_pick_enabled(_scope.face_shape_mode())
 		var shown: Array[int] = []
 		shown.assign(c["cutters"])
-		_ctx.canvas.set_target_faces(shown)  # the cutter's whole shape, green
+		_ctx.canvas.highlights.set_target_faces(shown)  # the cutter's whole shape, green
 	panel.set_report(plan)
 	_arm_preview()
 

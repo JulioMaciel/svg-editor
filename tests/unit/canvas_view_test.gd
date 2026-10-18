@@ -437,9 +437,9 @@ func test_set_hover_emits_hover_changed_on_a_change_only() -> void:
 	c.set_document(AssetDocument.new())
 	var got: Array[Vector2i] = []
 	c.hover_changed.connect(func(kind: int, id: int) -> void: got.append(Vector2i(kind, id)))
-	c.set_hover(SelectionModel.Kind.FACE, 3)
-	c.set_hover(SelectionModel.Kind.FACE, 3)
-	c.clear_hover()
+	c.highlights.set_hover(SelectionModel.Kind.FACE, 3)
+	c.highlights.set_hover(SelectionModel.Kind.FACE, 3)
+	c.highlights.clear_hover()
 	assert_eq(got, [Vector2i(SelectionModel.Kind.FACE, 3), Vector2i(Picker.NONE, -1)])
 
 
@@ -447,25 +447,25 @@ func test_set_hover_preview_populates_and_clear_resets() -> void:
 	var c := CanvasView.new()
 	_mount(c)
 	c.set_document(AssetDocument.new())
-	c.set_hover_preview({"vertices": [1, 2], "edges": [5], "faces": [9]})
-	assert_true(c._hover_preview_v.has(1))
-	assert_true(c._hover_preview_v.has(2))
-	assert_true(c._hover_preview_e.has(5))
-	assert_true(c._hover_preview_f.has(9))
-	c.clear_hover_preview()
-	assert_true(c._hover_preview_v.is_empty())
-	assert_true(c._hover_preview_e.is_empty())
-	assert_true(c._hover_preview_f.is_empty())
+	c.highlights.set_hover_preview({"vertices": [1, 2], "edges": [5], "faces": [9]})
+	assert_true(c.highlights.preview_v.has(1))
+	assert_true(c.highlights.preview_v.has(2))
+	assert_true(c.highlights.preview_e.has(5))
+	assert_true(c.highlights.preview_f.has(9))
+	c.highlights.clear_hover_preview()
+	assert_true(c.highlights.preview_v.is_empty())
+	assert_true(c.highlights.preview_e.is_empty())
+	assert_true(c.highlights.preview_f.is_empty())
 
 
 func test_set_hover_preview_replaces_previous_contents() -> void:
 	var c := CanvasView.new()
 	_mount(c)
 	c.set_document(AssetDocument.new())
-	c.set_hover_preview({"vertices": [1], "edges": [], "faces": []})
-	c.set_hover_preview({"vertices": [2], "edges": [], "faces": []})
-	assert_false(c._hover_preview_v.has(1))
-	assert_true(c._hover_preview_v.has(2))
+	c.highlights.set_hover_preview({"vertices": [1], "edges": [], "faces": []})
+	c.highlights.set_hover_preview({"vertices": [2], "edges": [], "faces": []})
+	assert_false(c.highlights.preview_v.has(1))
+	assert_true(c.highlights.preview_v.has(2))
 
 
 func test_set_svg_hover_and_clear_svg_hover() -> void:
@@ -1537,7 +1537,7 @@ func test_outline_poly_cache_clears_on_document_switch() -> void:
 func test_edge_highlight_color_cubic_selection_is_its_own_orange() -> void:
 	var e := EdgeData.new()
 	e.curve = EdgeData.CurveKind.CUBIC
-	assert_eq(CanvasView.edge_highlight_color(e, true), ThemeProvider.COLOR_EDGE_SELECTED_CUBIC)
+	assert_eq(CanvasHighlights.edge_color(e, true), ThemeProvider.COLOR_EDGE_SELECTED_CUBIC)
 	assert_ne(ThemeProvider.COLOR_EDGE_SELECTED_CUBIC, ThemeProvider.COLOR_EDGE_SELECTED)
 
 
@@ -1545,8 +1545,8 @@ func test_edge_highlight_color_straight_and_quad_share_the_selection_amber() -> 
 	var straight := EdgeData.new()
 	var quad := EdgeData.new()
 	quad.curve = EdgeData.CurveKind.QUAD
-	assert_eq(CanvasView.edge_highlight_color(straight, true), ThemeProvider.COLOR_EDGE_SELECTED)
-	assert_eq(CanvasView.edge_highlight_color(quad, true), ThemeProvider.COLOR_EDGE_SELECTED)
+	assert_eq(CanvasHighlights.edge_color(straight, true), ThemeProvider.COLOR_EDGE_SELECTED)
+	assert_eq(CanvasHighlights.edge_color(quad, true), ThemeProvider.COLOR_EDGE_SELECTED)
 
 
 ## Hover means one thing canvas-wide, so it stays cyan regardless of curve kind.
@@ -1554,7 +1554,7 @@ func test_edge_highlight_color_hover_is_cyan_for_every_kind() -> void:
 	for kind in [EdgeData.CurveKind.STRAIGHT, EdgeData.CurveKind.QUAD, EdgeData.CurveKind.CUBIC]:
 		var e := EdgeData.new()
 		e.curve = kind
-		assert_eq(CanvasView.edge_highlight_color(e, false), ThemeProvider.COLOR_EDGE_HOVER)
+		assert_eq(CanvasHighlights.edge_color(e, false), ThemeProvider.COLOR_EDGE_HOVER)
 
 
 ## --- SVG asset kind draw path -------------------------------------------------------------------
@@ -2359,17 +2359,17 @@ func test_a_selected_shapes_highlight_is_joined_and_cached() -> void:
 	var comp := TopologyQueries.connected_component(doc, SelectionModel.Kind.FACE, fid)
 	sel.select_sets(PackedInt32Array(comp["vertices"]), PackedInt32Array(comp["edges"]),
 		PackedInt32Array(comp["faces"]), PackedInt32Array())
-	c._ensure_selection_highlight()
-	assert_eq(c._hl_paths.size(), 2, "one face outline + one closed edge chain")
-	var chain: PackedVector2Array = c._hl_paths[1]
+	c.highlights.ensure_selection()
+	assert_eq(c.highlights.paths.size(), 2, "one face outline + one closed edge chain")
+	var chain: PackedVector2Array = c.highlights.paths[1]
 	assert_true(chain[0].is_equal_approx(chain[chain.size() - 1]), "the chain closes round the loop")
-	var key := c._hl_key
-	c.set_hover(SelectionModel.Kind.FACE, fid)
-	c._ensure_selection_highlight()
-	assert_eq(c._hl_key, key, "a hover rebuilt nothing")
+	var key := c.highlights.key
+	c.highlights.set_hover(SelectionModel.Kind.FACE, fid)
+	c.highlights.ensure_selection()
+	assert_eq(c.highlights.key, key, "a hover rebuilt nothing")
 	sel.clear()
-	c._ensure_selection_highlight()
-	assert_empty(c._hl_paths)
+	c.highlights.ensure_selection()
+	assert_empty(c.highlights.paths)
 
 
 ## Two pieces of one compound meeting along a cut (each with its own vertices, as a split holed region
@@ -2409,7 +2409,7 @@ func _select_whole(sel: SelectionModel, doc: AssetDocument, fids: Array[int]) ->
 func _highlight_length_and_cut(c: CanvasView) -> Array:
 	var total := 0.0
 	var on_cut := false
-	for path in c._hl_paths:
+	for path in c.highlights.paths:
 		for i in range(1, path.size()):
 			total += path[i - 1].distance_to(path[i])
 			if is_equal_approx(path[i - 1].x, 2.0) and is_equal_approx(path[i].x, 2.0):
@@ -2425,7 +2425,7 @@ func test_a_selected_compound_outlines_its_silhouette_not_its_cut() -> void:
 	var doc: AssetDocument = made[1]
 	var sel: SelectionModel = made[2]
 	_select_whole(sel, doc, [made[3], made[4]] as Array[int])
-	c._ensure_selection_highlight()
+	c.highlights.ensure_selection()
 	var got := _highlight_length_and_cut(c)
 	assert_false(got[1], "no highlight runs along the shared cut")
 	assert_lt(absf(float(got[0]) - 24.0), 0.001, "the 12-cell silhouette, once as outline, once as edges")
@@ -2438,7 +2438,7 @@ func test_a_lone_compound_piece_outlines_its_cut_side() -> void:
 	var doc: AssetDocument = made[1]
 	var sel: SelectionModel = made[2]
 	_select_whole(sel, doc, [made[3]] as Array[int])
-	c._ensure_selection_highlight()
+	c.highlights.ensure_selection()
 	assert_true(_highlight_length_and_cut(c)[1])
 
 
@@ -2447,7 +2447,7 @@ func test_hovering_a_whole_compound_finds_its_cut_edges() -> void:
 	var c: CanvasView = made[0]
 	var doc: AssetDocument = made[1]
 	var hovered: Dictionary[int, bool] = {made[3]: true, made[4]: true}
-	var seams := c._hover_seam_edges(hovered)
+	var seams := c.highlights.hover_seam_edges(hovered)
 	assert_eq(seams.size(), 2)
 	for eid: int in seams:
 		var e := doc.edges.get_edge(eid)
@@ -2638,13 +2638,13 @@ func test_target_faces_are_set_cleared_and_dropped_with_the_document() -> void:
 	var s := _pick_canvas()
 	var c: CanvasView = s["canvas"]
 	var fid: int = s["fid"]
-	c.set_target_faces([fid] as Array[int])
-	assert_eq(c.target_faces(), [fid] as Array[int])
-	c.clear_target_faces()
-	assert_empty(c.target_faces())
-	c.set_target_faces([fid] as Array[int])
+	c.highlights.set_target_faces([fid] as Array[int])
+	assert_eq(c.highlights.target_faces(), [fid] as Array[int])
+	c.highlights.clear_target_faces()
+	assert_empty(c.highlights.target_faces())
+	c.highlights.set_target_faces([fid] as Array[int])
 	c.set_document(AssetDocument.new())
-	assert_empty(c.target_faces(), "face ids restart per document")
+	assert_empty(c.highlights.target_faces(), "face ids restart per document")
 	assert_false(c.is_face_pick_mode(), "so does an armed pick")
 
 
@@ -2733,13 +2733,13 @@ func test_warn_faces_are_set_cleared_and_dropped_with_the_document() -> void:
 	var c := CanvasView.new()
 	_mount(c)
 	c.set_document(AssetDocument.new())
-	c.set_warn_faces([3, 4] as Array[int])
-	assert_eq(c.warn_faces(), [3, 4] as Array[int])
-	c.clear_warn_faces()
-	assert_empty(c.warn_faces())
-	c.set_warn_faces([3] as Array[int])
+	c.highlights.set_warn_faces([3, 4] as Array[int])
+	assert_eq(c.highlights.warn_faces(), [3, 4] as Array[int])
+	c.highlights.clear_warn_faces()
+	assert_empty(c.highlights.warn_faces())
+	c.highlights.set_warn_faces([3] as Array[int])
 	c.set_document(AssetDocument.new())
-	assert_empty(c.warn_faces())
+	assert_empty(c.highlights.warn_faces())
 
 
 func test_view_center_round_trips_through_set_view_center() -> void:

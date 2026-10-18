@@ -51,7 +51,7 @@ var _modifier_override = null  # test seam: null = poll live Input; true/false =
 func set_mode(m: int) -> void:
 	mode = m
 	if ctx.canvas != null:
-		ctx.canvas.clear_hover()
+		ctx.canvas.highlights.clear_hover()
 		ctx.canvas.clear_curve_handles()
 
 
@@ -66,7 +66,7 @@ func unit() -> int:
 func deactivate() -> void:
 	if ctx.canvas != null:
 		ctx.canvas.guides.clear_select_box()
-		ctx.canvas.clear_hover()
+		ctx.canvas.highlights.clear_hover()
 		ctx.canvas.clear_curve_handles()
 		ctx.canvas.guides.clear_alignment_guides()
 		ctx.canvas.guides.clear_handle_alignment_guides()
@@ -80,7 +80,7 @@ func cancel() -> bool:
 	var had_gesture := _state != IDLE
 	if ctx.canvas != null:
 		ctx.canvas.guides.clear_select_box()
-		ctx.canvas.clear_hover()
+		ctx.canvas.highlights.clear_hover()
 		ctx.canvas.guides.clear_alignment_guides()
 		ctx.canvas.guides.clear_handle_alignment_guides()
 	if (_state == MOVE or _state == HANDLE) and _change_open:
@@ -104,13 +104,13 @@ func on_hover(cell: Vector2i) -> void:
 	# shape's face), or hovering near an edge would preview just that edge while Face/Vertex mode
 	# hovers over the same spot preview correctly.
 	if (unit() == Mode.SHAPE or unit() == Mode.LAYER) and hit["kind"] != Picker.NONE:
-		ctx.canvas.clear_hover()
+		ctx.canvas.highlights.clear_hover()
 		var hover_comp := EditMarquee.visible_only(ctx.doc, TopologyQueries.connected_component(ctx.doc, hit["kind"], hit["id"])) if unit() == Mode.SHAPE \
 			else TopologyQueries.layer_component(ctx.doc, TopologyQueries.layer_of(ctx.doc, hit["kind"], hit["id"]))
-		ctx.canvas.set_hover_preview(hover_comp)
+		ctx.canvas.highlights.set_hover_preview(hover_comp)
 	else:
-		ctx.canvas.clear_hover_preview()
-		ctx.canvas.set_hover(hit["kind"], hit["id"])
+		ctx.canvas.highlights.clear_hover_preview()
+		ctx.canvas.highlights.set_hover(hit["kind"], hit["id"])
 	# Vertex mode over an edge: a press inserts a vertex at `_insert_point(cell)` — preview that
 	# point.
 	if mode == Mode.VERTEX and hit["kind"] == SelectionModel.Kind.EDGE:

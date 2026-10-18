@@ -294,5 +294,5 @@ func _restore_view(canvas: CanvasView) -> void:
 
 ## The cursor left Before: drop the hover highlight (and any Layers-panel style preview) so nothing lingers on the art.
 func _on_before_exited() -> void:
-	before.clear_hover()
-	before.clear_hover_preview()
+	before.highlights.clear_hover()
+	before.highlights.clear_hover_preview()

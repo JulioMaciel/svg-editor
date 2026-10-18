@@ -51,7 +51,7 @@ two POSITIONS the other way (pieces meet by position, each with its own vertices
 `_face_outline_paths` then traces that face's other sides only, and the selected-edge chains skip it
 too. Only pieces BOTH in the set count, so a lone selected piece (Face mode) still outlines its own cut
 sides, and Vertex/Edge mode shows the seam edges as the real, editable edges they are. Selection seams
-are computed once per `_ensure_selection_highlight` rebuild, hover seams cached per
+are computed once per `CanvasHighlights.ensure_selection` rebuild, hover seams cached per
 [art serial, hovered ids] (`_hover_seam_edges`); a set with no compound part costs one pass over it.
 All of them go through `CompoundSeams.sides` (face -> its seam sides' edges): positions are matched
 first and an edge resolved only for a side with a twin.

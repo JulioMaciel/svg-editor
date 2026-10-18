@@ -331,10 +331,10 @@ Other gestures:
 ## On canvas
 
 An edge has no outline of its own — every visible rim comes from a face's fill, a ribbon-shape
-line, or a Layer Outline shape. `CanvasView._draw_one_edge` draws only the selection/hover highlight, so an
+line, or a Layer Outline shape. `CanvasView.highlights.paint_one_edge` draws only the selection/hover highlight, so an
 edge stays locatable while editing.
 
-`CanvasView.edge_highlight_color(e, selected)` picks it:
+`CanvasHighlights.edge_color(e, selected)` picks it:
 
 | state | colour |
 |---|---|

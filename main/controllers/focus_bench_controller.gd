@@ -168,8 +168,8 @@ func close() -> void:
 	bench.visible = false
 	FocusCursor.apply(FocusCursor.Kind.NONE)
 	bench.before.set_face_pick_mode(false)
-	bench.before.clear_target_faces()
-	bench.before.clear_warn_faces()
+	bench.before.highlights.clear_target_faces()
+	bench.before.highlights.clear_warn_faces()
 	bench.before.clear_focus_dim()
 	bench.after.clear_focus_dim()
 	bench.after.ghosts.clear()
@@ -326,13 +326,13 @@ func _refresh_before() -> void:
 	bench.selection.select_sets(verts, PackedInt32Array(), faces, PackedInt32Array())
 	if FocusOps.needs_target(tab):
 		var tgt := int(session.targets.get(tab, -1))
-		bench.before.set_target_faces(FocusOps.faces_of(_doc, [tgt] as Array[int]) if tgt != -1 and _doc.faces.has(tgt) else ([] as Array[int]))
+		bench.before.highlights.set_target_faces(FocusOps.faces_of(_doc, [tgt] as Array[int]) if tgt != -1 and _doc.faces.has(tgt) else ([] as Array[int]))
 	else:
-		bench.before.clear_target_faces()
+		bench.before.highlights.clear_target_faces()
 	if tab == FocusOps.Tab.SELECT:
-		bench.before.set_warn_faces(FocusOps.faces_of(_doc, session.marks))
+		bench.before.highlights.set_warn_faces(FocusOps.faces_of(_doc, session.marks))
 	else:
-		bench.before.clear_warn_faces()
+		bench.before.highlights.clear_warn_faces()
 	var bridge := tab == FocusOps.Tab.BRIDGE
 	bench.before.set_pref_vertices(bridge)
 	bench.before.set_face_pick_mode(not bridge or _picking)

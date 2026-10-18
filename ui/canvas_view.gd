@@ -16,7 +16,7 @@ signal pointer_hovered(cell: Vector2i)     # per-motion: fires on every move so 
 signal secondary_pressed(cell: Vector2i)
 signal pointer_scrolled(delta: int)        # wheel while previews.has_shape()/previews.has_dup_scale()/previews.has_line() is true; delta = +1 up / -1 down
 signal middle_clicked(at: Vector2, alt: bool)  # middle button pressed+released with no pan drag; at = global screen pos, alt = Alt held
-signal hover_changed(kind: int, id: int)   # the element under the cursor changed (set_hover) -- the Layers panel lights its row
+signal hover_changed(kind: int, id: int)   # the element under the cursor changed (highlights.set_hover) -- the Layers panel lights its row
 signal face_picked(fid: int)               # face pick mode: a left press landed on this shape (TargetPick); nothing else is emitted for it
 signal face_pick_cancelled                 # face pick mode: a right press -- the shell disarms the pick
 
@@ -72,8 +72,8 @@ var _face_filter_dim: Dictionary[int, bool] = {}
 var _focus_keep: Dictionary[int, bool] = {}
 var _focus_dim_alpha: float = 1.0
 var _focus_dim_on: bool = false
-## Focus Bench: shapes suggested for removal, outlined and filled red over the art (`set_warn_faces`).
-var _warn_faces: Array[int] = []
+## The hover / selection / target highlights (CanvasHighlights).
+var highlights: CanvasHighlights = CanvasHighlights.new(self)
 ## When true a resize never re-fits a bounded doc (Focus Bench frames its own view and syncs two panes).
 var keep_view_on_resize: bool = false
 ## The live whole-shape-rewrite ghost (Subtract / Simplify / Layer Outline / Fit): state + setters; the draw passes read it.
@@ -89,17 +89,12 @@ var _middle_moved := false
 var _middle_alt := false  # Alt was held when the middle button went down (or comes up) -- a different gesture
 
 # Hover + mode (set by the active tool / shell; drive highlight drawing).
-var _hover_kind := Picker.NONE
-var _hover_id := -1
-var _hover_preview_v: Dictionary[int, bool] = {}
-var _hover_preview_e: Dictionary[int, bool] = {}
-var _hover_preview_f: Dictionary[int, bool] = {}
 var _show_vertices := true
 ## ShapeSimplify's own preview aid (.claude/docs/SIMPLIFY.md): while its panel is open, the amber
 ## selected-face/edge/line outline is suppressed so the in-place ghost's own thin preview line and
 ## survivor dots are what the user actually reads, rather than an amber outline racing the ghost for
 ## attention on the very shape being previewed. Hover is untouched -- gates ONLY the `selected` half
-## of `_draw_faces_and_edges`' face/Line outline, `_draw_one_edge`'s highlight, and the selected
+## of `_draw_faces_and_edges`' face/Line outline, `highlights.paint_one_edge`'s highlight, and the selected
 ## edges' pinned curve handles (`curve_handle_scope_ids`). App-only view
 ## state, cleared by the caller (editor_shell) on every panel close/Apply/Cancel/Esc/document switch
 ## the same way `ghosts.armed` itself is, not reset in `set_document` here.
@@ -205,19 +200,7 @@ var _art_cull := Rect2()
 ## wheel sweep back and forth does not re-tessellate every face at every doubling.
 var _sample_unit := 0.0
 const SAMPLE_UNIT_SLACK := 4.0
-## The selection's highlight paths (see `_ensure_selection_highlight`): world-space polylines with
-## their bboxes, colours and SCREEN-px widths, valid while `_hl_key` matches. `_sel_rev` counts
-## selection changes (SelectionModel has no revision of its own).
-var _hl_paths: Array[PackedVector2Array] = []
-var _hl_boxes: Array[Rect2] = []
-var _hl_colors := PackedColorArray()
-var _hl_widths := PackedFloat32Array()
-var _hl_key := Vector4i(-1, -1, -1, -1)
 var _sel_rev := 0
-## The hovered faces' compound seam edges (`_hover_seam_edges`), valid while `_hover_seams_key`
-## ([art serial, sorted hovered ids]) matches.
-var _hover_seams: Dictionary[int, bool] = {}
-var _hover_seams_key: Array = []
 ## FACE PICK MODE (.claude/docs/TARGET_PICK.md): while armed the canvas takes a left press as "this shape is
 ## the target" and emits `face_picked` INSTEAD of `pointer_pressed`, so no tool ever sees the gesture
 ## (ToolController would clear the selection on a miss, EditTool would select/drag or fill an enclosed
@@ -228,12 +211,6 @@ const PICK_DOUBLE_CLICK_LATCH_MSEC := 500
 var _face_pick_mode := false
 var _pick_swallow_release := false
 var _pick_latch_until_msec := 0
-## The target shape(s) of an armed op, outlined green over the art (`set_target_faces`): a list because
-## Subtract's cutter is a whole compound. `_target_seams` is their compound seam edges, valid while
-## `_target_seams_key` ([art serial, ids]) matches -- `_hover_seams`' own idiom.
-var _target_faces: Array[int] = []
-var _target_seams: Dictionary[int, bool] = {}
-var _target_seams_key: Array = []
 
 
 ## One retained draw layer (see `_backdrop_layer`): a plain Node2D child whose `_draw` hands itself
@@ -375,24 +352,7 @@ func focus_dim_alpha() -> float:
 	return _focus_dim_alpha if _focus_dim_on else 1.0
 
 
-## Focus Bench: outlines `fids` red over the art (shapes suggested for removal). Replaces whatever was set before.
-func set_warn_faces(fids: Array[int]) -> void:
-	if fids == _warn_faces:
-		return
-	_warn_faces.assign(fids)
-	_queue_overlay_redraw()
 
-
-func clear_warn_faces() -> void:
-	if _warn_faces.is_empty():
-		return
-	_warn_faces = []
-	_queue_overlay_redraw()
-
-
-## Test seam: the shapes currently outlined red.
-func warn_faces() -> Array[int]:
-	return _warn_faces
 
 
 func clear_face_filter_dim() -> void:
@@ -411,33 +371,15 @@ func set_face_pick_mode(on: bool) -> void:
 		return
 	_face_pick_mode = on
 	mouse_default_cursor_shape = Control.CURSOR_CROSS if on else Control.CURSOR_ARROW
-	clear_hover_preview()
-	clear_hover()
+	highlights.clear_hover_preview()
+	highlights.clear_hover()
 
 
 func is_face_pick_mode() -> bool:
 	return _face_pick_mode
 
 
-## Outlines `fids` in the TARGET colour over the art -- the main shape of an armed op. An empty list
-## clears it. Replaces whatever was set before.
-func set_target_faces(fids: Array[int]) -> void:
-	if fids == _target_faces:
-		return
-	_target_faces.assign(fids)
-	_queue_overlay_redraw()
 
-
-func clear_target_faces() -> void:
-	if _target_faces.is_empty():
-		return
-	_target_faces = []
-	_queue_overlay_redraw()
-
-
-## Test seam: the shapes currently outlined as the target.
-func target_faces() -> Array[int]:
-	return _target_faces
 
 
 func set_document(doc: AssetDocument) -> void:
@@ -446,14 +388,14 @@ func set_document(doc: AssetDocument) -> void:
 	_doc = doc
 	set_face_pick_mode(false)  # a pick is scoped to the document it was armed against, face ids restart
 	_pick_swallow_release = false
-	_target_faces = []
+	highlights.target = []
 	_polys.set_document(doc)  # ids restart from 1 in every AssetDocument -- a stale entry would draw the wrong shape
 	svg_paint.filter_dim.clear()  # SvgNode ids restart per document too, same reason as the caches above
 	svg_paint.color_highlight = PackedInt32Array()  # same reason -- ids restart per document too
 	_face_filter_dim.clear()  # face ids restart from 1 in every AssetDocument too, same reason
 	_focus_keep.clear()  # same reason
 	_focus_dim_on = false
-	_warn_faces = []
+	highlights.warn = []
 	ghosts.reset()  # a ghost plan is scoped to the document it was armed against
 	_orphan_vertices.clear()  # vertex/edge ids restart per document too -- the shell re-pushes the new doc's scan
 	_orphan_edges.clear()
@@ -784,45 +726,9 @@ func view_svg_cache_size() -> int:
 
 
 # --- Tool overlay setters ---------------------------------------------------
-## The entity to highlight under the cursor (kind = SelectionModel.Kind or Picker.NONE).
-func set_hover(kind: int, id: int) -> void:
-	if kind == _hover_kind and id == _hover_id:
-		return
-	_hover_kind = kind
-	_hover_id = id
-	_queue_hover_redraw()
-	hover_changed.emit(kind, id)
 
 
-func clear_hover() -> void:
-	set_hover(Picker.NONE, -1)
-	previews.clear_insert()
-	previews.clear_fill()
 
-
-## Highlights a whole connected_component-shaped {"vertices","edges","faces"} group with the same
-## per-element hover styling `_hover_kind`/`_hover_id` already draws for a single hovered element —
-## used by the Layers panel's shape rows to preview a shape on canvas without changing selection.
-func set_hover_preview(comp: Dictionary) -> void:
-	_hover_preview_v.clear()
-	_hover_preview_e.clear()
-	_hover_preview_f.clear()
-	for v in comp.get("vertices", []):
-		_hover_preview_v[int(v)] = true
-	for e in comp.get("edges", []):
-		_hover_preview_e[int(e)] = true
-	for f in comp.get("faces", []):
-		_hover_preview_f[int(f)] = true
-	_queue_hover_redraw()
-
-
-func clear_hover_preview() -> void:
-	if _hover_preview_v.is_empty() and _hover_preview_e.is_empty() and _hover_preview_f.is_empty():
-		return
-	_hover_preview_v.clear()
-	_hover_preview_e.clear()
-	_hover_preview_f.clear()
-	_queue_hover_redraw()
 
 
 
@@ -1244,7 +1150,7 @@ func _handle_motion(mm: InputEventMouseMotion) -> void:
 	if _face_pick_mode:
 		# The tools hear nothing while armed: hover is the shape a click would pick.
 		var hit := _face_under_cursor()
-		set_hover(SelectionModel.Kind.FACE if hit != -1 else Picker.NONE, hit)
+		highlights.set_hover(SelectionModel.Kind.FACE if hit != -1 else Picker.NONE, hit)
 		return
 	if _dragging:
 		pointer_dragged.emit(cell)
@@ -1462,7 +1368,7 @@ func _draw_outline_pass(layer: CanvasItem) -> void:
 		if _doc.is_svg():
 			svg_paint.paint_overlays()
 		else:
-			_draw_face_overlays()
+			highlights.paint_faces()
 		svg_paint.paint_anchors()
 		svg_paint.paint_color_highlight()
 	_ci = self
@@ -1545,7 +1451,7 @@ func _ghost(c: Color) -> Color:
 ## The grid kind's art: per layer, in back-to-front paint order, every face's fill then its own
 ## outline, in FaceStore's z-order, then that layer's Lines. WORLD space -- this runs in the art pass
 ## (see `_art_layer`), recorded once and moved by the layer's transform on pan/zoom. Nothing here
-## depends on hover or selection: those are the overlay's (`_draw_face_overlays`), which is what
+## depends on hover or selection: those are the overlay's (`highlights.paint_faces`), which is what
 ## lets a hover, a click or a wheel notch skip this whole walk.
 func _draw_faces_and_edges() -> void:
 	var cull := _art_cull
@@ -1614,7 +1520,7 @@ func _draw_faces_and_edges() -> void:
 					_draw_face_outline(f, fid, face_dim, outline_members[fid])
 			if wire and _wire_in_focus(f.loop):
 				# A face's outline rings trace its edges' own samples, so they ARE its edges -- minus
-				# its seams while those are dimmed (`_face_outline_paths`, the hover outline's own split).
+				# its seams while those are dimmed (`highlights.face_outline_paths`, the hover outline's own split).
 				var own_seams: PackedInt32Array = seam_sides.get(fid, PackedInt32Array())
 				for path: PackedVector2Array in _wire_outline_paths(fid, entry, own_seams):
 					wire_paths.append(path)
@@ -1686,18 +1592,18 @@ func _wire_seam_sides() -> Dictionary[int, PackedInt32Array]:
 
 
 ## Face `fid`'s wireframe outline: its closed rings, or with `own_seams` (its seam sides' edges) the
-## runs of its other sides (`_face_outline_paths`), kept on the face's polygon entry until the face or
+## runs of its other sides (`highlights.face_outline_paths`), kept on the face's polygon entry until the face or
 ## its seams change -- building the runs walks every side's samples, too much to redo on every
 ## re-record of a drag over a converted asset's many-piece silhouette.
 func _wire_outline_paths(fid: int, entry: Dictionary, own_seams: PackedInt32Array) -> Array[PackedVector2Array]:
 	var seams: Dictionary[int, bool] = {}
 	if own_seams.is_empty():
-		return _face_outline_paths(fid, entry, seams)
+		return highlights.face_outline_paths(fid, entry, seams)
 	if entry.get("wire_seams", PackedInt32Array()) != own_seams:
 		for eid in own_seams:
 			seams[eid] = true
 		entry["wire_seams"] = own_seams
-		entry["wire_paths"] = _face_outline_paths(fid, entry, seams)
+		entry["wire_paths"] = highlights.face_outline_paths(fid, entry, seams)
 	return entry["wire_paths"]
 
 
@@ -1721,238 +1627,13 @@ func _seam_wire_paths(own_seams: PackedInt32Array, drawn: Dictionary[Vector4, bo
 	return out
 
 
-## The grid kind's hover/selection overlay, drawn OVER all art in screen space: the hovered face's
-## tint + outline, each selected face's outline, each hovered/selected edge, each hovered/selected
-## Line's skeleton. Walks only the hovered and selected ids -- never the whole document -- so a
-## hover or a click costs what it highlights. Outlines are drawn from the cached WORLD polygons
-## through a view transform (`CanvasDraw.begin_world`), so nothing is re-projected point by point either.
-func _draw_face_overlays() -> void:
-	var cull := _cull_rect()
-	var unit := _cam.base_cell_px * _cam.zoom
-	if unit <= 0.0:
-		return
-	var hovered: Dictionary[int, bool] = _hover_preview_f.duplicate()
-	if _hover_kind == SelectionModel.Kind.FACE and _hover_id != -1:
-		hovered[_hover_id] = true
-	var seams := _hover_seam_edges(hovered)
-	CanvasDraw.begin_world(_ci, _cam)
-	if not _target_faces.is_empty():
-		# The armed op's target, under hover and selection so those still read over it.
-		var target_seams := _target_seam_edges()
-		for fid in _target_faces:
-			var entry := _overlay_face_entry(fid, cull)
-			if entry.is_empty():
-				continue
-			CanvasDraw.indexed_polygon(_ci, entry["idx"], entry["world"], ThemeProvider.COLOR_TARGET_FILL)
-			for path in _face_outline_paths(fid, entry, target_seams):
-				_ci.draw_polyline(path, ThemeProvider.COLOR_TARGET, 3.0 / unit)
-	if not _warn_faces.is_empty():
-		# Focus Bench's removal suggestions: red fill + outline, under hover and selection like the target.
-		for fid in _warn_faces:
-			var entry := _overlay_face_entry(fid, cull)
-			if entry.is_empty():
-				continue
-			CanvasDraw.indexed_polygon(_ci, entry["idx"], entry["world"], ThemeProvider.COLOR_WARN_FILL)
-			for path in _face_outline_paths(fid, entry, {}):
-				_ci.draw_polyline(path, ThemeProvider.COLOR_ORPHAN, 3.0 / unit)
-	for fid in hovered:
-		var entry := _overlay_face_entry(fid, cull)
-		if entry.is_empty():
-			continue
-		CanvasDraw.indexed_polygon(_ci, entry["idx"], entry["world"], ThemeProvider.COLOR_FACE_HOVER)
-		for path in _face_outline_paths(fid, entry, seams):
-			_ci.draw_polyline(path, ThemeProvider.COLOR_FACE_HOVER_OUTLINE, 3.0 / unit)
-	_ensure_selection_highlight()
-	for i in _hl_paths.size():
-		if cull.intersects(_hl_boxes[i]):
-			_ci.draw_polyline(_hl_paths[i], _hl_colors[i], _hl_widths[i] / unit)
-	CanvasDraw.end_world(_ci)
-	if edges_visible():
-		_draw_edge_highlights(cull, seams)
-	_draw_line_overlays(cull)
 
 
-## `CompoundSeams.edges` of the hovered faces, cached until the hover set or the art moves -- a
-## hover redraw runs on every mouse motion, and a whole hovered compound can be thousands of sides.
-func _hover_seam_edges(hovered: Dictionary[int, bool]) -> Dictionary[int, bool]:
-	var ids: Array[int] = []
-	for fid in hovered:
-		ids.append(fid)
-	ids.sort()
-	var key := [_art_serial, ids]
-	if key != _hover_seams_key:
-		_hover_seams_key = key
-		_hover_seams = CompoundSeams.edges(_doc, ids)
-	return _hover_seams
 
 
-## `CompoundSeams.edges` of the target shapes, cached until they or the art move.
-func _target_seam_edges() -> Dictionary[int, bool]:
-	var ids: Array[int] = []
-	ids.assign(_target_faces)
-	ids.sort()
-	var key := [_art_serial, ids]
-	if key != _target_seams_key:
-		_target_seams_key = key
-		_target_seams = CompoundSeams.edges(_doc, ids)
-	return _target_seams
 
 
-## `fid`'s cached polygon for an overlay outline, or `{}` when the face draws nothing right now
-## (gone, hidden, on a hidden layer, replaced by an armed ghost, off-screen, degenerate) -- the same
-## gates the art pass applies before drawing it. An empty `cull` skips the off-screen test.
-func _overlay_face_entry(fid: int, cull: Rect2 = Rect2()) -> Dictionary:
-	var f := _doc.faces.get_face(fid)
-	if f == null or f.hidden or ghosts.hidden.has(fid) or not _doc.layers.is_visible(f.layer):
-		return {}
-	if cull.has_area() and not _loop_intersects(f.loop, cull):
-		return {}
-	var entry := _polys.face_entry_trusted(f, fid, _art_serial)
-	if (entry["world"] as PackedVector2Array).size() < 3:
-		return {}
-	return entry
 
-
-## Builds the selection's highlight paths (`_hl_paths`) unless the ones cached are still current:
-## each selected, visible face's outline, then every selected, visible edge (`_draw_one_edge`'s
-## look), all in WORLD space with their widths in screen px. An edge is walked along its face's own
-## loop, so a run of consecutive same-coloured edges joins into ONE polyline -- a fully selected
-## shape is one or two draw calls, not one per edge -- and an edge two selected faces share is drawn
-## once. Rebuilt only when the selection, the outline/edge view options or the art serial moved: a
-## zoom notch or a hover over a 1000-element selection re-submits these paths as they are, where it
-## used to re-sample and re-test every selected edge on every frame (~11 ms for a 139-shape asset).
-## A compound shape selected whole outlines its silhouette only: the cut lines its pieces share
-## (`CompoundSeams.edges`) are skipped by both the face outlines and the edge chains.
-func _ensure_selection_highlight() -> void:
-	var key := Vector4i(_art_serial, _sel_rev, 1 if _selection_outline_hidden else 0, 1 if edges_visible() else 0)
-	if key == _hl_key:
-		return
-	_hl_key = key
-	_hl_paths.clear()
-	_hl_boxes.clear()
-	_hl_colors = PackedColorArray()
-	_hl_widths = PackedFloat32Array()
-	if _selection_outline_hidden or _selection == null or _selection.is_empty():
-		return
-	var faces := _selection.of_kind(SelectionModel.Kind.FACE)
-	var seams := CompoundSeams.edges(_doc, faces)
-	for fid in faces:
-		var entry := _overlay_face_entry(fid)
-		if entry.is_empty():
-			continue
-		for ring: PackedVector2Array in _face_outline_paths(fid, entry, seams):
-			_add_highlight_path(ring, ThemeProvider.COLOR_FACE_SELECTED_OUTLINE, 2.0)
-	if not edges_visible():
-		return
-	var covered: Dictionary[int, bool] = {}
-	for fid in faces:
-		if _overlay_face_entry(fid).is_empty():
-			continue  # the face draws nothing, so neither do its edges
-		for loop in _doc.faces.get_face(fid).rings():
-			var n := loop.size()
-			var chain := PackedVector2Array()
-			var chain_color := Color()
-			for i in n:
-				var va := int(loop[i])
-				var eid := _doc.edges.find_between(va, int(loop[(i + 1) % n]))
-				if eid == -1 or covered.has(eid) or not _selection.has(SelectionModel.Kind.EDGE, eid):
-					chain = _flush_highlight_chain(chain, chain_color)
-					continue
-				covered[eid] = true
-				if seams.has(eid):
-					chain = _flush_highlight_chain(chain, chain_color)
-					continue
-				var e := _doc.edges.get_edge(eid)
-				if e.hidden or not _doc.layers.is_visible(e.layer):
-					chain = _flush_highlight_chain(chain, chain_color)
-					continue  # a face-bounded edge is visible with its (visible) face, bar its own flags
-				var color := _edge_highlight_draw_color(e)
-				var seg := _polys.edge_points_cached(eid, e, _art_serial)
-				if e.a != va:
-					seg = seg.duplicate()  # never reverse the cached samples in place
-					seg.reverse()
-				if chain.is_empty() or color != chain_color or not chain[chain.size() - 1].is_equal_approx(seg[0]):
-					chain = _flush_highlight_chain(chain, chain_color)
-					chain = seg.duplicate()
-					chain_color = color
-				else:
-					chain.append_array(seg.slice(1))
-			_flush_highlight_chain(chain, chain_color)
-	for eid in _selection.of_kind(SelectionModel.Kind.EDGE):
-		if covered.has(eid) or not ShapeVisibility.edge_visible(_doc, eid):
-			continue
-		var e := _doc.edges.get_edge(eid)
-		_add_highlight_path(_polys.edge_points_cached(eid, e, _art_serial), _edge_highlight_draw_color(e), 3.0)
-
-
-## A selected edge's highlight colour as drawn: `edge_highlight_color` times its layer's opacity.
-func _edge_highlight_draw_color(e: EdgeData) -> Color:
-	var base := edge_highlight_color(e, true)
-	return Color(base.r, base.g, base.b, base.a * _layer_draw_opacity(e.layer))
-
-
-## Stores a non-empty edge chain as one highlight path and hands back an empty chain to start over.
-func _flush_highlight_chain(chain: PackedVector2Array, color: Color) -> PackedVector2Array:
-	if chain.size() >= 2:
-		_add_highlight_path(chain, color, 3.0)
-	return PackedVector2Array()
-
-
-func _add_highlight_path(pts: PackedVector2Array, color: Color, width_px: float) -> void:
-	_hl_paths.append(pts)
-	_hl_boxes.append(PolyMath.bounds(pts))
-	_hl_colors.append(color)
-	_hl_widths.append(width_px)
-
-
-## `fid`'s outline as polylines in WORLD space: its cached rings (`_face_outline_rings`), each closed,
-## when none of its sides is in `seams`; otherwise the runs of its other sides, each traced from its
-## own edge's samples, so a compound's shared cut lines are left out.
-func _face_outline_paths(fid: int, entry: Dictionary, seams: Dictionary[int, bool]) -> Array[PackedVector2Array]:
-	var out: Array[PackedVector2Array] = []
-	var loop := _doc.faces.get_face(fid).loop
-	var n := loop.size()
-	var eids := PackedInt32Array()
-	var cut_at := -1
-	if not seams.is_empty():
-		for i in n:
-			var eid := _doc.edges.find_between(int(loop[i]), int(loop[(i + 1) % n]))
-			eids.append(eid)
-			if cut_at == -1 and seams.has(eid):
-				cut_at = i
-	if cut_at == -1:
-		for ring: PackedVector2Array in CanvasPolyCache.entry_outline_rings(entry):
-			if ring.size() >= 2:
-				var closed := ring.duplicate()
-				closed.append(ring[0])
-				out.append(closed)
-		return out
-	var chain := PackedVector2Array()
-	for k in range(1, n + 1):  # from just past a seam, so every run is contiguous
-		var i := (cut_at + k) % n
-		var eid := eids[i]
-		if seams.has(eid):
-			if chain.size() >= 2:
-				out.append(chain)
-			chain = PackedVector2Array()
-			continue
-		var va := int(loop[i])
-		var seg: PackedVector2Array
-		if eid == -1:
-			seg = PackedVector2Array([_doc.vertices.get_pos(va), _doc.vertices.get_pos(int(loop[(i + 1) % n]))])
-		else:
-			var e := _doc.edges.get_edge(eid)
-			seg = _polys.edge_points_cached(eid, e, _art_serial)
-			if e.a != va:
-				seg = seg.duplicate()  # never reverse the cached samples in place
-				seg.reverse()
-		if chain.is_empty():
-			chain = seg.duplicate()
-		else:
-			chain.append_array(seg.slice(1))
-	if chain.size() >= 2:
-		out.append(chain)
-	return out
 
 
 ## Selection changed: only the overlay repaints, and the cached highlight paths are stale.
@@ -1961,43 +1642,6 @@ func _on_selection_changed() -> void:
 	_queue_overlay_redraw()
 
 
-## Highlights every HOVERED edge (see `_draw_one_edge`) -- a selected one is part of the cached
-## selection paths (`_ensure_selection_highlight`). An edge answers visibility with its faces
-## (ShapeVisibility.edge_visible), exactly like picking does. `seams` (the hovered compound's shared cut
-## lines, `_hover_seam_edges`) are left out.
-func _draw_edge_highlights(cull: Rect2, seams: Dictionary[int, bool] = {}) -> void:
-	var ids: Dictionary[int, bool] = _hover_preview_e.duplicate()
-	if _hover_kind == SelectionModel.Kind.EDGE and _hover_id != -1:
-		ids[_hover_id] = true
-	for eid in ids:
-		var e := _doc.edges.get_edge(eid)
-		if e == null or seams.has(eid) or not _edge_intersects(e, cull) or not ShapeVisibility.edge_visible(_doc, eid):
-			continue
-		_draw_one_edge(e, eid, _layer_draw_opacity(e.layer))
-
-
-## A hovered/selected Line's outline traces its CHAIN skeleton, not the resolved band -- the same
-## "loop, not outline" rule a face's own hover/selection outline follows.
-func _draw_line_overlays(cull: Rect2) -> void:
-	var hovered_lid := _hover_id if _hover_kind == SelectionModel.Kind.LINE else -1
-	var ids: Array[int] = []
-	if hovered_lid != -1:
-		ids.append(hovered_lid)
-	var selected: Array[int] = []
-	if not _selection_outline_hidden and _selection != null:
-		selected = _selection.of_kind(SelectionModel.Kind.LINE)
-	for lid in selected:
-		if lid != hovered_lid:
-			ids.append(lid)
-	for lid in ids:
-		var l := _doc.lines.get_line(lid)
-		if l == null or l.hidden or not _doc.layers.is_visible(l.layer) or not _loop_intersects(l.chain, cull):
-			continue
-		var skel := _project_world(_polys.line_world_points(l))
-		if lid == hovered_lid:
-			_ci.draw_polyline(skel, ThemeProvider.COLOR_FACE_HOVER_OUTLINE, 3.0)
-		if selected.has(lid):
-			_ci.draw_polyline(skel, ThemeProvider.COLOR_FACE_SELECTED_OUTLINE, 2.0)
 
 
 
@@ -2006,43 +1650,6 @@ func _draw_line_overlays(cull: Rect2) -> void:
 
 
 
-## An edge has no visible outline of its own -- every visible outline comes from a face's own fill or outline, or a
-## ribbon-shape line (see CLAUDE.md). This draws
-## only the selection/hover highlight, so an edge stays locatable while editing (Edge/Curve mode has
-## no other way to see or confirm a click landed on it, and the face-selection overlay in
-## `_draw_faces_and_edges` only fires for a whole-FACE selection, never an individual edge).
-## The highlight color `_draw_one_edge` paints an edge with, before the layer-opacity multiply.
-## A selected CUBIC edge gets its own deeper orange so the two curve approaches (one midpoint
-## handle vs two endpoint handles) are distinguishable on canvas at a glance; STRAIGHT and QUAD
-## share the ordinary selection amber, and hover is one cyan for every kind. Static and split out
-## from the draw call purely so it's unit-testable without a draw pass.
-static func edge_highlight_color(e: EdgeData, selected: bool) -> Color:
-	if not selected:
-		return ThemeProvider.COLOR_EDGE_HOVER
-	if e.curve == EdgeData.CurveKind.CUBIC:
-		return ThemeProvider.COLOR_EDGE_SELECTED_CUBIC
-	return ThemeProvider.COLOR_EDGE_SELECTED
-
-
-func _draw_one_edge(e: EdgeData, eid: int, layer_opacity: float) -> void:
-	if e.hidden:
-		return
-	var selected := not _selection_outline_hidden and _selection != null \
-		and _selection.has(SelectionModel.Kind.EDGE, eid)
-	var hovered := (_hover_kind == SelectionModel.Kind.EDGE and _hover_id == eid) or _hover_preview_e.has(eid)
-	if not selected and not hovered:
-		return
-	var pa := Vector2(_doc.vertices.get_pos(e.a))
-	var pb := Vector2(_doc.vertices.get_pos(e.b))
-	var a := _world_screen(pa)
-	var b := _world_screen(pb)
-	var base_color := edge_highlight_color(e, selected)
-	var color := Color(base_color.r, base_color.g, base_color.b, base_color.a * layer_opacity)
-	var width := 3.0 if selected else HOVER_EDGE_WIDTH
-	if e.is_curved():
-		_ci.draw_polyline(_curve_screen_points(e), color, width)
-	else:
-		_ci.draw_line(a, b, color, width)
 
 
 
@@ -2086,9 +1693,9 @@ func _draw_vertex_handle(vid: int, p: Vector2, hovered: bool) -> void:
 func _draw_hovered_vertices() -> void:
 	if not vertices_visible():
 		return
-	var ids: Dictionary[int, bool] = _hover_preview_v.duplicate()
-	if _hover_kind == SelectionModel.Kind.VERTEX and _hover_id != -1:
-		ids[_hover_id] = true
+	var ids: Dictionary[int, bool] = highlights.preview_v.duplicate()
+	if highlights.hover_kind == SelectionModel.Kind.VERTEX and highlights.hover_id != -1:
+		ids[highlights.hover_id] = true
 	if ids.is_empty():
 		return
 	scope.sync_vertex_gates()

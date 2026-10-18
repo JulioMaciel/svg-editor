@@ -118,7 +118,7 @@ func _bench_asset(key: String) -> void:
 	var sel_count := _shell._selection.count()
 	var zoom_sel := await _time(func(i: int) -> void: canvas.zoom_at(center, 1.1 if i % 2 == 0 else 1.0 / 1.1))
 	_row("zoom notch, %d sel" % sel_count, zoom_sel, base)
-	var hover_sel := await _time(func(i: int) -> void: canvas.set_hover(SelectionModel.Kind.FACE, seeds[i % seeds.size()]))
+	var hover_sel := await _time(func(i: int) -> void: canvas.highlights.set_hover(SelectionModel.Kind.FACE, seeds[i % seeds.size()]))
 	_row("hover change, %d sel" % sel_count, hover_sel, base)
 
 	# Vertex mode: every vertex handle is overlay, so hover and zoom repaint all of them.
@@ -126,7 +126,7 @@ func _bench_asset(key: String) -> void:
 	_shell._on_toolbar(ToolBar.Btn.VERTEX)
 	canvas.set_pref_vertices(true)
 	await _frames(3)
-	var vhover := await _time(func(i: int) -> void: canvas.set_hover(SelectionModel.Kind.FACE, seeds[i % seeds.size()]))
+	var vhover := await _time(func(i: int) -> void: canvas.highlights.set_hover(SelectionModel.Kind.FACE, seeds[i % seeds.size()]))
 	_row("vertex mode hover", vhover, base)
 	var vzoom := await _time(func(i: int) -> void: canvas.zoom_at(center, 1.1 if i % 2 == 0 else 1.0 / 1.1))
 	_row("vertex mode zoom notch", vzoom, base)
@@ -190,8 +190,8 @@ func _breakdown(seeds: Array[int], tool: EditTool) -> void:
 		"  snapshot box": func() -> void: tool._align.snapshot_box(),
 		"  align candidates": func() -> void: tool._align.gather(),
 		"canvas highlight": func() -> void:
-			_shell._canvas._hl_key = Vector4i(-1, -1, -1, -1)
-			_shell._canvas._ensure_selection_highlight(),
+			_shell._canvas.highlights.key = Vector4i(-1, -1, -1, -1)
+			_shell._canvas.highlights.ensure_selection(),
 		"layers data only": func() -> void:
 			for lid in _shell._doc.layers.order():
 				TopologyQueries.layer_shapes(_shell._doc, lid),
