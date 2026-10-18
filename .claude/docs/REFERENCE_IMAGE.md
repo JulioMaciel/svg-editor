@@ -111,4 +111,4 @@ that point, and the button should say so.
   `deactivate`.
 - `features/tool_controller.gd` — `reference_tool()` getter.
 - `ui/canvas_view.gd` — `CanvasPreviews.set_crop`/`CanvasPreviews.clear_crop`/`CanvasPreviews.has_crop`,
-  `_draw_crop_preview`.
+  `CanvasBackdropPainter.paint_crop_preview`.

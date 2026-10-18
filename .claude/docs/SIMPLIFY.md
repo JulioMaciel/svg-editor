@@ -530,7 +530,7 @@ selection outline in that same guarded block, for the identical reason.
 
 ### A canvas cost felt through Simplify (fixed 2026-09-23)
 
-- **Every Edit-mode redraw cost ~150ms** on that asset: `_draw_decimal_grid` drew the 0.1-cell
+- **Every Edit-mode redraw cost ~150ms** on that asset: `CanvasBackdropPainter.paint_decimal_grid` drew the 0.1-cell
   sub-grid with no density floor, ~18k full-height dashed lines at fit zoom. It now draws only while
   those lines are at least `DECIMAL_GRID_MIN_PX` apart (`decimal_grid_drawn`); snapping unchanged.
 

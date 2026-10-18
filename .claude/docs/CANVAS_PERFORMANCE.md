@@ -64,7 +64,7 @@ alone, before `CanvasPolyCache.face_signature` walks its edges (~20x pricier) an
 submitted. The cull rect is the visible rect grown by a FULL viewport on every side, which is what
 makes it safe on a curved face — a bow is anchored to its chord's endpoints, so only a control offset
 wider than the whole screen could pull geometry in from outside it. (5) **Every grid overlay needs a
-density floor**: `_draw_decimal_grid` drew the 0.1-cell sub-grid at any zoom, ~18k full-height dashed
+density floor**: `CanvasBackdropPainter.paint_decimal_grid` drew the 0.1-cell sub-grid at any zoom, ~18k full-height dashed
 lines per redraw on a 1293×734-cell asset at fit zoom (~150ms of every Edit-mode frame, 2026-09-23);
 it now draws only while its lines are `DECIMAL_GRID_MIN_PX` apart (`decimal_grid_drawn`).
  (6) **`connected_component` is O(component)**: it used to re-scan every edge and

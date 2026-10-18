@@ -125,6 +125,8 @@ var _tiling_preview := false  # draw 8 faint wrapped copies of the art around th
 
 ## The tool-driven guide overlays (CanvasGuides): smart-align guides, Tile Grid, select box.
 var guides: CanvasGuides = CanvasGuides.new(self)
+## The backdrop painter (grid, reference image, crop preview).
+var _backdrop: CanvasBackdropPainter = CanvasBackdropPainter.new(self)
 
 # Tool-driven overlays (set by the active tool; drawn here).
 var _reference_edit := false  # Reference tool active: draw the placement-rect handles
@@ -1144,7 +1146,7 @@ func decimal_grid_visible() -> bool:
 	return _decimal_grid_capable and _pref_decimal_grid
 
 
-## Whether `_draw_decimal_grid` actually draws this frame: visible, AND its 0.1-cell lines are at
+## Whether `_backdrop.paint_decimal_grid` actually draws this frame: visible, AND its 0.1-cell lines are at
 ## least DECIMAL_GRID_MIN_PX apart on screen. Zoomed out on a big asset they were far under a pixel
 ## apart -- on a 1293x734-cell converted SVG that was ~18k full-height DASHED lines per redraw, ~150ms
 ## of every frame in any Edit mode (2026-09-23), all of it indistinguishable grey noise. Drawing only;
@@ -1555,10 +1557,10 @@ func _draw_backdrop_pass(layer: CanvasItem) -> void:
 	_ci = layer
 	_ci.draw_rect(Rect2(Vector2.ZERO, size), ThemeProvider.COLOR_CANVAS_BG, true)
 	if _doc != null:
-		_draw_grid()
-		_draw_decimal_grid()
+		_backdrop.paint_grid()
+		_backdrop.paint_decimal_grid()
 		if not ghosts.exclusive:
-			_draw_reference_image()
+			_backdrop.paint_reference_image()
 	_ci = self
 
 
@@ -1632,139 +1634,15 @@ func _draw_overlay_items() -> void:
 	_draw_shape_ghost()
 	guides.paint_select_box()
 	guides.paint_tile_grid()
-	_draw_reference_handles()
-	_draw_crop_preview()
+	_backdrop.paint_reference_handles()
+	_backdrop.paint_crop_preview()
 	guides.paint_alignment()
 	guides.paint_handle_alignment()
 
 
-func _draw_grid() -> void:
-	if not _pref_grid:
-		return
-	var unit := _cam.base_cell_px * _cam.zoom
-	if _doc.tile_period > 0:
-		var n := _doc.tile_period
-		var extent := n * unit
-		for i in range(n + 1):
-			var color := ThemeProvider.COLOR_GRID
-			if i == 0 or i == n:
-				color = ThemeProvider.COLOR_GRID_AXIS
-			elif i % 8 == 0:
-				color = ThemeProvider.COLOR_GRID_MAJOR
-			var x := _cam.pan.x + i * unit
-			var y := _cam.pan.y + i * unit
-			_ci.draw_line(Vector2(x, _cam.pan.y), Vector2(x, _cam.pan.y + extent), color, 1.0)
-			_ci.draw_line(Vector2(_cam.pan.x, y), Vector2(_cam.pan.x + extent, y), color, 1.0)
-		return
-	# Freeform (infinite) canvas: no fixed extent to bound the grid to — draw only across whatever
-	# world-space rect is currently visible, full-width/height across this control.
-	var rect := _visible_world_rect()
-	var x0 := floori(rect.position.x)
-	var x1 := ceili(rect.position.x + rect.size.x)
-	var y0 := floori(rect.position.y)
-	var y1 := ceili(rect.position.y + rect.size.y)
-	for i in range(x0, x1 + 1):
-		var color_v := ThemeProvider.COLOR_GRID
-		if i == 0:
-			color_v = ThemeProvider.COLOR_GRID_AXIS
-		elif i % 8 == 0:
-			color_v = ThemeProvider.COLOR_GRID_MAJOR
-		var x := _cam.pan.x + i * unit
-		_ci.draw_line(Vector2(x, 0.0), Vector2(x, size.y), color_v, 1.0)
-	for j in range(y0, y1 + 1):
-		var color_h := ThemeProvider.COLOR_GRID
-		if j == 0:
-			color_h = ThemeProvider.COLOR_GRID_AXIS
-		elif j % 8 == 0:
-			color_h = ThemeProvider.COLOR_GRID_MAJOR
-		var y := _cam.pan.y + j * unit
-		_ci.draw_line(Vector2(0.0, y), Vector2(size.x, y), color_h, 1.0)
 
 
-## 0.1-cell dotted sub-grid, drawn between the real integer grid lines (never on top of them — k
-## runs 1..9, skipping the 0/10 offsets _draw_grid already covers). Mirrors _draw_grid's own two
-## branches (bounded tile_period vs. freeform bounded by _visible_world_rect()).
-func _draw_decimal_grid() -> void:
-	if not decimal_grid_drawn():
-		return
-	var unit := _cam.base_cell_px * _cam.zoom
-	var sub := unit * 0.1
-	if _doc.tile_period > 0:
-		var n := _doc.tile_period
-		var extent := n * unit
-		for i in range(n):
-			for k in range(1, 10):
-				var x := _cam.pan.x + i * unit + k * sub
-				_ci.draw_dashed_line(Vector2(x, _cam.pan.y), Vector2(x, _cam.pan.y + extent), ThemeProvider.COLOR_GRID_DECIMAL, 1.0, 3.0)
-				var y := _cam.pan.y + i * unit + k * sub
-				_ci.draw_dashed_line(Vector2(_cam.pan.x, y), Vector2(_cam.pan.x + extent, y), ThemeProvider.COLOR_GRID_DECIMAL, 1.0, 3.0)
-		return
-	var rect := _visible_world_rect()
-	var x0 := floori(rect.position.x)
-	var x1 := ceili(rect.position.x + rect.size.x)
-	var y0 := floori(rect.position.y)
-	var y1 := ceili(rect.position.y + rect.size.y)
-	for i in range(x0, x1):
-		for k in range(1, 10):
-			var x := _cam.pan.x + i * unit + k * sub
-			_ci.draw_dashed_line(Vector2(x, 0.0), Vector2(x, size.y), ThemeProvider.COLOR_GRID_DECIMAL, 1.0, 3.0)
-	for j in range(y0, y1):
-		for k in range(1, 10):
-			var y := _cam.pan.y + j * unit + k * sub
-			_ci.draw_dashed_line(Vector2(0.0, y), Vector2(size.x, y), ThemeProvider.COLOR_GRID_DECIMAL, 1.0, 3.0)
 
-
-## The pasted tracing-aid image, scaled/positioned by its fractional-cell rect. Sits above the grid,
-## below all art (faces/edges/vertices) and the tiling-ghost preview.
-func _draw_reference_image() -> void:
-	var ref := _doc.reference
-	if ref.is_empty() or not ref.visible or ref.texture == null:
-		return
-	var unit := _cam.base_cell_px * _cam.zoom
-	var top_left := _cam.pan + ref.rect.position * unit
-	var screen_size := ref.rect.size * unit
-	_ci.draw_texture_rect(ref.texture, Rect2(top_left, screen_size), false, Color(1.0, 1.0, 1.0, ref.opacity))
-
-
-## The reference image's placement outline + 4 corner-scale handles — shown only while the
-## Reference tool is active.
-func _draw_reference_handles() -> void:
-	if not _reference_edit:
-		return
-	var ref := _doc.reference
-	if ref.is_empty():
-		return
-	var unit := _cam.base_cell_px * _cam.zoom
-	var top_left := _cam.pan + ref.rect.position * unit
-	var screen_size := ref.rect.size * unit
-	var r := Rect2(top_left, screen_size)
-	_ci.draw_rect(r, ThemeProvider.COLOR_VERTEX_HOVER, false, 1.5)
-	var corners: Array[Vector2] = [r.position, r.position + Vector2(r.size.x, 0.0),
-		r.position + r.size, r.position + Vector2(0.0, r.size.y)]
-	for corner in corners:
-		_ci.draw_rect(Rect2(corner - Vector2(5.0, 5.0), Vector2(10.0, 10.0)), ThemeProvider.COLOR_VERTEX_HOVER, true)
-
-
-## ReferenceTool's pending crop selection: dims the whole placement, then redraws just the selected
-## sub-region of the texture (via its UV) at full opacity inside an outlined rect, so it reads as a
-## live "here's what would remain" preview.
-func _draw_crop_preview() -> void:
-	if not previews.crop_on:
-		return
-	var ref := _doc.reference
-	if ref.is_empty() or ref.texture == null:
-		return
-	var unit := _cam.base_cell_px * _cam.zoom
-	var full_r := Rect2(_cam.pan + ref.rect.position * unit, ref.rect.size * unit)
-	_ci.draw_rect(full_r, Color(0.0, 0.0, 0.0, 0.55), true)
-	var crop_r := Rect2(_cam.pan + previews.crop_rect.position * unit, previews.crop_rect.size * unit)
-	if ref.rect.size.x > 0.0 and ref.rect.size.y > 0.0:
-		var frac_pos := (previews.crop_rect.position - ref.rect.position) / ref.rect.size
-		var frac_size := previews.crop_rect.size / ref.rect.size
-		var tex_size := Vector2(ref.texture.get_size())
-		var src := Rect2(frac_pos * tex_size, frac_size * tex_size)
-		_ci.draw_texture_rect_region(ref.texture, crop_r, src, Color(1.0, 1.0, 1.0, ref.opacity))
-	_ci.draw_rect(crop_r, ThemeProvider.COLOR_VERTEX_HOVER, false, 2.0)
 
 
 ## The 8 wrapped tile copies (faint), drawn behind the real art so the tile-edge seams are visible.
