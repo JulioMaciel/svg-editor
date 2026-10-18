@@ -472,10 +472,10 @@ func test_set_svg_hover_and_clear_svg_hover() -> void:
 	var c := CanvasView.new()
 	_mount(c)
 	c.set_document(AssetDocument.new())
-	c.set_svg_hover(3)
-	assert_eq(c._svg_hover_id, 3)
-	c.clear_svg_hover()
-	assert_eq(c._svg_hover_id, -1)
+	c.svg_paint.set_hover(3)
+	assert_eq(c.svg_paint.hover_id, 3)
+	c.svg_paint.clear_hover()
+	assert_eq(c.svg_paint.hover_id, -1)
 
 
 ## A hovered group's own id never reaches draw_list (SvgTree.draw_list omits groups), so
@@ -1769,51 +1769,51 @@ func test_switching_documents_clears_the_svg_cache() -> void:
 	assert_eq(c.view_svg_cache_size(), 0)
 
 
-## --- Similar Colors highlight (set_svg_color_highlight) -- app-only view state: no document field,
+## --- Similar Colors highlight (set_color_highlight) -- app-only view state: no document field,
 ## no undo entry. See .claude/docs/SVG_ASSETS.md "Similar Colors".
 
 func test_set_svg_color_highlight_stores_ids_and_clear_empties_them() -> void:
 	var pair := _svg_pair()
 	var c: CanvasView = pair[0]
 	var a := _add_square(pair[1], Vector2.ZERO, Vector2(4, 4))
-	c.set_svg_color_highlight(PackedInt32Array([a]))
-	assert_eq(c._svg_color_highlight, PackedInt32Array([a]))
-	c.clear_svg_color_highlight()
-	assert_true(c._svg_color_highlight.is_empty())
+	c.svg_paint.set_color_highlight(PackedInt32Array([a]))
+	assert_eq(c.svg_paint.color_highlight, PackedInt32Array([a]))
+	c.svg_paint.clear_color_highlight()
+	assert_true(c.svg_paint.color_highlight.is_empty())
 
 
 func test_switching_documents_clears_svg_color_highlight() -> void:
 	var pair := _svg_pair()
 	var c: CanvasView = pair[0]
 	var a := _add_square(pair[1], Vector2.ZERO, Vector2(4, 4))
-	c.set_svg_color_highlight(PackedInt32Array([a]))
+	c.svg_paint.set_color_highlight(PackedInt32Array([a]))
 	var before: Dictionary = pair[1].to_json()
 	c.set_document(AssetDocument.new())
-	assert_true(c._svg_color_highlight.is_empty())
+	assert_true(c.svg_paint.color_highlight.is_empty())
 	assert_eq(pair[1].to_json(), before, "highlighting a node must never touch the document")
 
 
-## --- SVG Filter isolate dimming (set_svg_filter_dim) -- app-only view state, never written to the
-## document. See CanvasView.SVG_FILTER_DIM's own doc comment and .claude/docs/SVG_ASSETS.md "Filter".
+## --- SVG Filter isolate dimming (set_filter_dim) -- app-only view state, never written to the
+## document. See CanvasSvgPainter.SVG_FILTER_DIM's own doc comment and .claude/docs/SVG_ASSETS.md "Filter".
 
 func test_set_svg_filter_dim_stores_ids_and_clear_empties_them() -> void:
 	var pair := _svg_pair()
 	var c: CanvasView = pair[0]
 	var a := _add_square(pair[1], Vector2.ZERO, Vector2(4, 4))
-	c.set_svg_filter_dim(PackedInt32Array([a]))
-	assert_true(c._svg_filter_dim.has(a))
-	c.clear_svg_filter_dim()
-	assert_true(c._svg_filter_dim.is_empty())
+	c.svg_paint.set_filter_dim(PackedInt32Array([a]))
+	assert_true(c.svg_paint.filter_dim.has(a))
+	c.svg_paint.clear_filter_dim()
+	assert_true(c.svg_paint.filter_dim.is_empty())
 
 
 func test_switching_documents_clears_svg_filter_dim() -> void:
 	var pair := _svg_pair()
 	var c: CanvasView = pair[0]
 	var a := _add_square(pair[1], Vector2.ZERO, Vector2(4, 4))
-	c.set_svg_filter_dim(PackedInt32Array([a]))
+	c.svg_paint.set_filter_dim(PackedInt32Array([a]))
 	var before: Dictionary = pair[1].to_json()
 	c.set_document(AssetDocument.new())
-	assert_true(c._svg_filter_dim.is_empty())
+	assert_true(c.svg_paint.filter_dim.is_empty())
 	assert_eq(pair[1].to_json(), before, "dimming a node must never touch the document")
 
 

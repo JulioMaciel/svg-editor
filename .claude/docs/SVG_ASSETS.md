@@ -844,7 +844,7 @@ with a hundred distinct fills scrolls its chips rather than growing the panel. A
 trap: `_rebuild_chips` must `remove_child` before `queue_free` — `queue_free` is deferred, so the
 old chips otherwise linger for the rest of the frame and a tolerance change draws the grid doubled.
 
-**Isolate is app-only view state, not a document field** — `CanvasView._svg_filter_dim` /
+**Isolate is app-only view state, not a document field** — `CanvasSvgPainter.filter_dim` /
 `SVG_FILTER_DIM`, the exact `_face_preview_alpha` precedent (`LAYERS_PANEL.md` "Layers panel per-row preview
 alpha"): dims every non-match to 15% opacity, never written to the document, excluded from export,
 takes no undo entry, cleared on every document switch. The whole feature pushes no history at all —
@@ -909,11 +909,11 @@ of overflowing the row, tooltip-listing the hidden ones.
 **Hover highlights on canvas; Isolate dims everything not suggested.** Hovering a row emits
 `highlight_requested` with that row's own ids; leaving it falls back to the union of every currently
 CHECKED row's ids (re-sent on every checkbox toggle too, via `_emit_highlight_for_checked`) rather
-than clearing outright, so checked groups stay visibly outlined between hovers. `SvgColorsController._on_highlight_requested` forwards this straight to `CanvasView.set_svg_color_highlight` /
-`clear_svg_color_highlight` — app-only view state, no document field, no undo entry, cleared on every
-document switch. The outline (`CanvasView._draw_svg_color_highlight`, `COLOR_SVG_HIGHLIGHT`) reads
+than clearing outright, so checked groups stay visibly outlined between hovers. `SvgColorsController._on_highlight_requested` forwards this straight to `CanvasSvgPainter.set_color_highlight` /
+`clear_color_highlight` — app-only view state, no document field, no undo entry, cleared on every
+document switch. The outline (`CanvasSvgPainter.paint_color_highlight`, `COLOR_SVG_HIGHLIGHT`) reads
 this frame's already-tessellated `CanvasPolyCache.svgs`, so a highlight costs no re-tessellation. Colors'
-own Isolate toggle reuses `set_svg_filter_dim`/`clear_svg_filter_dim`
+own Isolate toggle reuses `set_filter_dim`/`clear_filter_dim`
 outright rather than adding a parallel dim channel — Filter and Colors are never open at the same
 time (see above), so there is exactly one owner of that dim state — and dims every row of the pinned
 scope that isn't part of ANY suggested group (checked or not), the declutter reading of "isolate"

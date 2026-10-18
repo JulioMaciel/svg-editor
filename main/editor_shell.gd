@@ -722,7 +722,7 @@ func _make_file_dialog(mode: FileDialog.FileMode, title: String, filters: Packed
 func _setup_tools() -> void:
 	_ctx.selection = _selection
 	_ctx.svg_selection = _svg_selection
-	_canvas.set_svg_selection(_svg_selection)
+	_canvas.svg_paint.set_selection(_svg_selection)
 	_ctx.canvas = _canvas
 	_ctx.history = _history
 	_ctx.color = _paint.paint_color()

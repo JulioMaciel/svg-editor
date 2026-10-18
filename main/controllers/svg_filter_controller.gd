@@ -49,7 +49,7 @@ func on_toggled(on: bool, _at: Rect2) -> void:
 func close() -> void:
 	panel.visible = false
 	_toolbar.set_svg_filter_pressed(false)
-	_ctx.canvas.clear_svg_filter_dim()
+	_ctx.canvas.svg_paint.clear_filter_dim()
 	isolate = false
 	scope_ids = PackedInt32Array()
 	rows = []
@@ -132,6 +132,6 @@ func _on_isolate_toggled(on: bool) -> void:
 
 func _apply_isolate(matched: PackedInt32Array) -> void:
 	if not isolate:
-		_ctx.canvas.clear_svg_filter_dim()
+		_ctx.canvas.svg_paint.clear_filter_dim()
 		return
-	_ctx.canvas.set_svg_filter_dim(FilterDim.outside(rows, matched))
+	_ctx.canvas.svg_paint.set_filter_dim(FilterDim.outside(rows, matched))

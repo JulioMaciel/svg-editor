@@ -36,14 +36,14 @@ var _changed := false
 func activate() -> void:
 	_state = IDLE
 	if ctx.canvas != null:
-		ctx.canvas.set_show_svg_anchors(true)
+		ctx.canvas.svg_paint.set_show_anchors(true)
 
 
 func deactivate() -> void:
 	_close_change()
 	_state = IDLE
 	if ctx.canvas != null:
-		ctx.canvas.set_show_svg_anchors(false)
+		ctx.canvas.svg_paint.set_show_anchors(false)
 
 
 ## Esc mid-drag. The edit stays applied and is closed properly rather than abandoned: the undo entry

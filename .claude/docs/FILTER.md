@@ -189,7 +189,7 @@ multiply together in `_draw_faces_and_edges` instead:
 `face_dim = layer_opacity * _face_preview_alpha.get(fid, 1.0)`, then `face_dim *= GRID_FILTER_DIM`
 when the id is in `_face_filter_dim`. App-only view state: no document field, no undo entry,
 excluded from export, cleared on every document switch (`CanvasView.set_document`) the same way
-`_svg_filter_dim` already is.
+`CanvasSvgPainter.filter_dim` already is.
 
 ## No history at all
 

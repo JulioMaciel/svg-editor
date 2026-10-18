@@ -62,13 +62,13 @@ func select(ids: PackedInt32Array) -> void:
 	status_refresh_requested.emit()
 
 
-## Hovering a row previews that node (a group: its whole subtree, see CanvasView._draw_svg_tree) on canvas.
+## Hovering a row previews that node (a group: its whole subtree, see CanvasSvgPainter.paint_tree) on canvas.
 func hover(id: int) -> void:
-	_ctx.canvas.set_svg_hover(id)
+	_ctx.canvas.svg_paint.set_hover(id)
 
 
 func clear_hover() -> void:
-	_ctx.canvas.clear_svg_hover()
+	_ctx.canvas.svg_paint.clear_hover()
 
 
 func toggle_visibility(id: int) -> void:

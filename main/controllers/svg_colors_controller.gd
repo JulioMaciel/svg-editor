@@ -48,8 +48,8 @@ func on_toggled(on: bool, _at: Rect2) -> void:
 func close() -> void:
 	panel.visible = false
 	_toolbar.set_svg_colors_pressed(false)
-	_ctx.canvas.clear_svg_filter_dim()
-	_ctx.canvas.clear_svg_color_highlight()
+	_ctx.canvas.svg_paint.clear_filter_dim()
+	_ctx.canvas.svg_paint.clear_color_highlight()
 	isolate = false
 	scope_ids = PackedInt32Array()
 	rows = []
@@ -106,7 +106,7 @@ func _restat() -> void:
 
 
 func _on_highlight_requested(ids: PackedInt32Array) -> void:
-	_ctx.canvas.set_svg_color_highlight(ids)
+	_ctx.canvas.svg_paint.set_color_highlight(ids)
 
 
 func _on_isolate_toggled(on: bool) -> void:
@@ -118,6 +118,6 @@ func _on_isolate_toggled(on: bool) -> void:
 ## Dims every pinned-scope row that is part of NO suggested group.
 func _apply_isolate() -> void:
 	if not isolate:
-		_ctx.canvas.clear_svg_filter_dim()
+		_ctx.canvas.svg_paint.clear_filter_dim()
 		return
-	_ctx.canvas.set_svg_filter_dim(FilterDim.outside(rows, panel.all_suggested_ids()))
+	_ctx.canvas.svg_paint.set_filter_dim(FilterDim.outside(rows, panel.all_suggested_ids()))

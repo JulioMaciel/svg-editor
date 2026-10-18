@@ -52,9 +52,9 @@ func test_closing_the_filter_clears_isolate_dimming() -> void:
 	c.fills = [Color.RED]
 	c.color_tolerance = 0.05
 	shell._svg_filter.apply_criteria(c)
-	assert_true(shell._canvas._svg_filter_dim.has(blue))  # blue didn't match RED -- dimmed
+	assert_true(shell._canvas.svg_paint.filter_dim.has(blue))  # blue didn't match RED -- dimmed
 	shell._svg_filter.on_toggled(false, Rect2())
-	assert_true(shell._canvas._svg_filter_dim.is_empty())
+	assert_true(shell._canvas.svg_paint.filter_dim.is_empty())
 	assert_false(shell._svg_filter.panel.visible)
 
 

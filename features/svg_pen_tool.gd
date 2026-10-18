@@ -23,13 +23,13 @@ func activate() -> void:
 	_node_id = -1
 	_dragging = false
 	if ctx.canvas != null:
-		ctx.canvas.set_show_svg_anchors(true)
+		ctx.canvas.svg_paint.set_show_anchors(true)
 
 
 func deactivate() -> void:
 	_finish()
 	if ctx.canvas != null:
-		ctx.canvas.set_show_svg_anchors(false)
+		ctx.canvas.svg_paint.set_show_anchors(false)
 
 
 ## Esc: throw the in-progress path away entirely.

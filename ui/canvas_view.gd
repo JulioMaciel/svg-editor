@@ -57,19 +57,10 @@ var _textured_gradient_baker := TexturedGradientBaker.new()  # gradient-tint-ove
 var _inner_edge_gradient_baker := InnerEdgeGradientBaker.new()  # INNER_EDGE raster bake, see features/inner_edge_gradient_baker.gd
 var _vertex_color_baker := VertexColorBaker.new()  # mesh-vertex-color fill raster bake, see features/vertex_color_baker.gd
 var _textured_vertex_color_baker := TexturedVertexColorBaker.new()  # vertex-color-tint-over-texture composite, see features/textured_vertex_color_baker.gd
-## SVG node ids the last art pass actually filled -- the overlay outlines only these, so a node that
-## is hidden, clipped away or merely still cached from an earlier frame never gets a highlight.
-var _svg_drawn: Dictionary[int, bool] = {}
-## The SVG kind's selection, injected by the shell the same way `_selection` is. Null for a canvas
-## that was never given one (unit tests); the draw path simply skips highlighting then.
-var _svg_selection: SvgSelection = null
-## The SVG Filter panel's "Isolate" toggle -- ids listed here (the non-matches) are dimmed to
-## SVG_FILTER_DIM in _draw_svg_tree. App-only view state, the same _face_preview_alpha precedent: no
-## document field, no undo entry, excluded from export, cleared on every document switch.
-const SVG_FILTER_DIM := 0.15
-var _svg_filter_dim: Dictionary[int, bool] = {}
+## The SVG kind's drawing and view state (CanvasSvgPainter).
+var svg_paint: CanvasSvgPainter = CanvasSvgPainter.new(self)
 ## The grid Filter panel's "Isolate" toggle -- face ids listed here (the non-matches) are dimmed to
-## GRID_FILTER_DIM in _draw_faces_and_edges. App-only view state, the exact SVG_FILTER_DIM precedent
+## GRID_FILTER_DIM in _draw_faces_and_edges. App-only view state, the exact CanvasSvgPainter.SVG_FILTER_DIM precedent
 ## above: no document field, no undo entry, excluded from export, cleared on every document switch.
 ## A SEPARATE channel from _face_preview_alpha -- that one is the Layers panel's own per-row preview
 ## alpha (CLAUDE.md "Layers panel per-row preview alpha"), a user-set value the filter must not
@@ -87,11 +78,6 @@ var _warn_faces: Array[int] = []
 var keep_view_on_resize: bool = false
 ## The live whole-shape-rewrite ghost (Subtract / Simplify / Layer Outline / Fit): state + setters; the draw passes read it.
 var ghosts: CanvasGhosts = CanvasGhosts.new()
-## Similar Colors panel highlight: ids from checked (or hovered) suggestion groups, outlined over
-## the art -- see _draw_svg_color_highlight. App-only view state, no document field, no undo entry,
-## cleared on every document switch.
-var _svg_color_highlight := PackedInt32Array()
-var _show_svg_anchors := false
 ## The view transform (pan / zoom / px per cell) and its conversions.
 var _cam: CanvasCamera = CanvasCamera.new()
 var _cursor_cell := Vector2i.ZERO
@@ -108,10 +94,6 @@ var _hover_id := -1
 var _hover_preview_v: Dictionary[int, bool] = {}
 var _hover_preview_e: Dictionary[int, bool] = {}
 var _hover_preview_f: Dictionary[int, bool] = {}
-## SVG-Nodes panel row hover -- the SVG kind's counterpart of `_hover_preview_f`. A single id since
-## an SVG node has no separate connected-component notion; a hovered group highlights its whole
-## subtree instead (see _draw_svg_tree), so no wider set needs collecting here.
-var _svg_hover_id := -1
 var _show_vertices := true
 ## ShapeSimplify's own preview aid (.claude/docs/SIMPLIFY.md): while its panel is open, the amber
 ## selected-face/edge/line outline is suppressed so the in-place ghost's own thin preview line and
@@ -359,20 +341,6 @@ func clear_preview_alpha() -> void:
 	_face_preview_alpha.clear()
 
 
-## Dims every id in `ids` (the SVG Filter panel's non-matches) while Isolate is on -- see
-## SVG_FILTER_DIM's doc comment. `ids` replaces whatever was set before.
-func set_svg_filter_dim(ids: PackedInt32Array) -> void:
-	_svg_filter_dim.clear()
-	for id in ids:
-		_svg_filter_dim[id] = true
-	queue_redraw()
-
-
-func clear_svg_filter_dim() -> void:
-	if _svg_filter_dim.is_empty():
-		return
-	_svg_filter_dim.clear()
-	queue_redraw()
 
 
 ## Dims every id in `ids` (the grid Filter panel's non-matches) while Isolate is on -- see
@@ -434,18 +402,6 @@ func clear_face_filter_dim() -> void:
 	queue_redraw()
 
 
-## Arms the Similar Colors panel's outline highlight (see _draw_svg_color_highlight) -- an
-## empty array clears it. Replaces whatever was set before.
-func set_svg_color_highlight(ids: PackedInt32Array) -> void:
-	_svg_color_highlight = ids
-	_queue_overlay_redraw()
-
-
-func clear_svg_color_highlight() -> void:
-	if _svg_color_highlight.is_empty():
-		return
-	_svg_color_highlight = PackedInt32Array()
-	_queue_overlay_redraw()
 
 
 ## Arms or disarms FACE PICK MODE (see `_face_pick_mode`): a crosshair, and the next left press on a shape
@@ -492,8 +448,8 @@ func set_document(doc: AssetDocument) -> void:
 	_pick_swallow_release = false
 	_target_faces = []
 	_polys.set_document(doc)  # ids restart from 1 in every AssetDocument -- a stale entry would draw the wrong shape
-	_svg_filter_dim.clear()  # SvgNode ids restart per document too, same reason as the caches above
-	_svg_color_highlight = PackedInt32Array()  # same reason -- ids restart per document too
+	svg_paint.filter_dim.clear()  # SvgNode ids restart per document too, same reason as the caches above
+	svg_paint.color_highlight = PackedInt32Array()  # same reason -- ids restart per document too
 	_face_filter_dim.clear()  # face ids restart from 1 in every AssetDocument too, same reason
 	_focus_keep.clear()  # same reason
 	_focus_dim_on = false
@@ -502,7 +458,7 @@ func set_document(doc: AssetDocument) -> void:
 	_orphan_vertices.clear()  # vertex/edge ids restart per document too -- the shell re-pushes the new doc's scan
 	_orphan_edges.clear()
 	_art_serial += 1  # every cached polygon and highlight path belongs to the old document
-	_svg_drawn.clear()
+	svg_paint.drawn.clear()
 	if _doc != null:
 		_doc.changed.connect(_on_doc_changed)
 	queue_redraw()
@@ -515,16 +471,6 @@ func _on_doc_changed() -> void:
 	_art_serial += 1
 	queue_redraw()
 
-
-## Injects the SVG kind's node selection, so the art pass can outline what is picked. Mirrors
-## set_selection; both are set once by EditorShell.
-func set_svg_selection(sel: SvgSelection) -> void:
-	if _svg_selection != null and _svg_selection.changed.is_connected(_queue_overlay_redraw):
-		_svg_selection.changed.disconnect(_queue_overlay_redraw)
-	_svg_selection = sel
-	if _svg_selection != null:
-		_svg_selection.changed.connect(_queue_overlay_redraw)  # outlines only -- see _draw_svg_overlays
-	queue_redraw()
 
 
 func set_selection(sel: SelectionModel) -> void:
@@ -811,7 +757,7 @@ func view_line_skeleton_points(l: LineData) -> PackedVector2Array:
 	return _project_world(_polys.line_world_points(l))
 
 
-## Test seam: the screen-space polygons `_draw_svg_tree` would fill for SVG node `id` right now,
+## Test seam: the screen-space polygons `svg_paint.paint_tree` would fill for SVG node `id` right now,
 ## going through the real cache (so a test can assert on invalidation, not just geometry). Empty for
 ## an unknown id or a document that is not the SVG kind.
 func view_svg_polygons(id: int) -> Array:
@@ -879,21 +825,6 @@ func clear_hover_preview() -> void:
 	_queue_hover_redraw()
 
 
-## SVG kind's twin of set_hover_preview/clear_hover_preview -- used by the SVG-Nodes panel's own
-## rows. `id` is highlighted directly in `_draw_svg_tree`; a hovered group's whole subtree is
-## resolved there too (SvgTree.is_ancestor_of), so this stays a single id.
-func set_svg_hover(id: int) -> void:
-	if _svg_hover_id == id:
-		return
-	_svg_hover_id = id
-	_queue_hover_redraw()
-
-
-func clear_svg_hover() -> void:
-	if _svg_hover_id == -1:
-		return
-	_svg_hover_id = -1
-	_queue_hover_redraw()
 
 
 ## The one edge whose bezier handle(s) should be drawn/grabbable right now (-1 for none). Set by
@@ -1515,7 +1446,7 @@ func _draw_art_pass(layer: CanvasItem) -> void:
 			# The two asset kinds have entirely different geometry models, so they get entirely
 			# different art passes. See .claude/docs/SVG_ASSETS.md.
 			if _doc.is_svg():
-				_draw_svg_tree()
+				svg_paint.paint_tree()
 			else:
 				_draw_faces_and_edges()
 	_ci = self
@@ -1529,11 +1460,11 @@ func _draw_outline_pass(layer: CanvasItem) -> void:
 	_ci = layer
 	if _doc != null and not ghosts.exclusive:
 		if _doc.is_svg():
-			_draw_svg_overlays()
+			svg_paint.paint_overlays()
 		else:
 			_draw_face_overlays()
-		_draw_svg_anchors()
-		_draw_svg_color_highlight()
+		svg_paint.paint_anchors()
+		svg_paint.paint_color_highlight()
 	_ci = self
 
 
@@ -2526,168 +2457,10 @@ func _draw_line_outline(l: LineData, lid: int, dim: float) -> void:
 		CanvasDraw.indexed_polygon(_ci, idx_list[i], world_list[i], c)
 
 
-## The art pass for an SVG-model document, the counterpart of `_draw_faces_and_edges`. Walks the
-## tree in paint order (SvgTree.draw_list, the same order the atlas bake uses, so what you see is
-## what exports) and fills each node's cached, pre-triangulated polygons, in WORLD space.
-##
-## Geometry comes from SvgFlatten.node_geometry -- the SAME function the bake calls -- so preview
-## and export can never disagree about a curve, an outline outline or a hole. Nothing is drawn per
-## edge: an SVG node has no separate edge entities, its outline IS its outline. Hover and selection
-## are the overlay's (`_draw_svg_overlays`), which reads `_svg_drawn` to outline only what this
-## pass actually filled.
-func _draw_svg_tree() -> void:
-	_svg_drawn.clear()
-	var tree := _doc.svg  # the caller only reaches here for an SVG document
-	for entry in tree.draw_list():
-		var id := int(entry["id"])
-		var node := tree.get_node(id)
-		if node == null:
-			continue
-		var dim: float = _face_preview_alpha.get(id, 1.0)
-		if _svg_filter_dim.has(id):
-			dim *= SVG_FILTER_DIM
-		var cached := _polys.svg_entry(node, entry["xform"], id,
-			entry.get("clip", [] as Array[PackedVector2Array]), bool(entry.get("clipped", false)))
-		_svg_drawn[id] = true
-		var world: Array = cached["world"]
-		var colors: Array[Color] = cached["colors"]
-		var opacity := float(entry["opacity"]) * dim
-		for i in world.size():
-			var pts: PackedVector2Array = world[i]
-			if pts.size() < 3:
-				continue
-			var c: Color = colors[i]
-			_draw_svg_polygon(cached, i, pts, Color(c.r, c.g, c.b, c.a * opacity), node)
-	_polys.prune_svgs(tree)
 
 
-## The SVG kind's hover/selection overlay, over all art: the hovered node's (or a hovered group's
-## every drawn descendant's) tint + outline, and every selected node's outline -- every piece the
-## node draws, so a selected outline-only path shows too. Reads the art pass's cached world polygons
-## through a view transform.
-func _draw_svg_overlays() -> void:
-	var tree := _doc.svg  # the caller only reaches here for an SVG document
-	var unit := _cam.base_cell_px * _cam.zoom
-	if unit <= 0.0:
-		return
-	CanvasDraw.begin_world(_ci, _cam)
-	if _svg_hover_id != -1:
-		for id: int in _svg_drawn:
-			if id != _svg_hover_id and not tree.is_ancestor_of(_svg_hover_id, id):
-				continue
-			var cached: Dictionary = _polys.svgs.get(id, {})
-			if cached.is_empty():
-				continue
-			var idx: Array = cached["idx"]
-			var world: Array = cached["world"]
-			for i in world.size():
-				var pts: PackedVector2Array = world[i]
-				if pts.size() < 3:
-					continue
-				CanvasDraw.indexed_polygon(_ci, idx[i], pts, ThemeProvider.COLOR_FACE_HOVER)
-				CanvasDraw.world_outline(_ci, [pts], ThemeProvider.COLOR_FACE_HOVER_OUTLINE, 3.0 / unit)
-	if _svg_selection != null:
-		for id in _svg_selection.ids():
-			var cached: Dictionary = _polys.svgs.get(int(id), {}) if _svg_drawn.has(int(id)) else {}
-			if not cached.is_empty():
-				CanvasDraw.world_outline(_ci, cached["world"], ThemeProvider.COLOR_FACE_SELECTED_OUTLINE, 1.5 / unit)
-	CanvasDraw.end_world(_ci)
 
 
-## Anchors and bezier handles for the SVG nodes being edited -- the SVG twin of `_draw_vertices` plus
-## `_draw_curve_handles`, drawn only while the node tool is active (set_show_svg_anchors).
-##
-## Handles appear for SELECTED anchors only, matching SvgNodeTool's own pick order: a path of any
-## complexity is unreadable with every handle drawn, and it makes "the visible handle wins" an
-## honest rule rather than a hidden one.
-func _draw_svg_anchors() -> void:
-	if not _show_svg_anchors or _svg_selection == null or _doc.svg == null:
-		return
-	var ids := _svg_selection.ids()
-	if ids.is_empty() and _svg_selection.anchor_node != -1:
-		ids = PackedInt32Array([_svg_selection.anchor_node])
-	for id in ids:
-		var node := _doc.svg.get_node(id)
-		if node == null:
-			continue
-		var xf := _doc.svg.world_transform(id)
-		for s in node.subpaths.size():
-			var sp := node.subpaths[s]
-			for a in sp.size():
-				var at := _world_screen(xf * sp.anchors[a])
-				var picked := _svg_selection.has_anchor(id, SvgSelection.anchor_key(s, a))
-				if picked:
-					for out_side in [false, true]:
-						var off: Vector2 = sp.out_handles[a] if out_side else sp.in_handles[a]
-						if off == Vector2.ZERO:
-							continue
-						var hp := _world_screen(xf * (sp.anchors[a] + off))
-						_ci.draw_line(at, hp, ThemeProvider.COLOR_CURVE_HANDLE_LINE, 1.0)
-						_ci.draw_circle(hp, 4.0, ThemeProvider.COLOR_CURVE_HANDLE)
-				var r := VERTEX_RADIUS_SELECTED if picked else VERTEX_RADIUS
-				var col := ThemeProvider.COLOR_VERTEX_SELECTED if picked else ThemeProvider.COLOR_VERTEX
-				_ci.draw_rect(Rect2(at - Vector2(r, r), Vector2(r, r) * 2.0), col, true)
-
-
-## Whether SvgNodeTool's anchor/handle overlay is drawn -- the SVG twin of set_show_vertices.
-func set_show_svg_anchors(on: bool) -> void:
-	if on == _show_svg_anchors:
-		return
-	_show_svg_anchors = on
-	_queue_overlay_redraw()
-
-
-## A translucent fill plus a solid outline over every id the Similar Colors panel currently wants
-## shown -- the checked groups' own union while nothing is hovered, or a hovered row/chip's ids while
-## the pointer is over it (see SvgColorsPanel's own class doc and CanvasView.set_svg_color_highlight).
-## Drawn as its own overlay pass so the real art pass stays untouched, reusing that pass's cached
-## triangulation (`_polys.svgs`, already populated for this frame by the time `_draw()` reaches
-## here) instead of re-tessellating. See .claude/docs/SVG_ASSETS.md "Similar Colors".
-func _draw_svg_color_highlight() -> void:
-	if _svg_color_highlight.is_empty() or _doc == null or not _doc.is_svg():
-		return
-	var unit := _cam.base_cell_px * _cam.zoom
-	if unit <= 0.0:
-		return
-	var col := ThemeProvider.COLOR_SVG_HIGHLIGHT
-	var fill := Color(col.r, col.g, col.b, 0.16)
-	CanvasDraw.begin_world(_ci, _cam)
-	for id in _svg_color_highlight:
-		var cached: Dictionary = _polys.svgs.get(int(id), {}) if _svg_drawn.has(int(id)) else {}
-		if cached.is_empty():
-			continue  # not drawn this frame -- hidden or clipped away
-		var world: Array = cached["world"]
-		var idx: Array = cached["idx"]
-		for i in world.size():
-			var pts: PackedVector2Array = world[i]
-			if pts.size() < 2:
-				continue
-			if pts.size() >= 3:
-				CanvasDraw.indexed_polygon(_ci, idx[i], pts, fill)
-			CanvasDraw.world_outline(_ci, [pts], col, 2.0 / unit)
-	CanvasDraw.end_world(_ci)
-
-
-## One of a node's polygons. A gradient-filled one reuses the exact same two paths a grid face uses
-## (`_face_paint.linear_gradient_fill` for LINEAR, a baked GradientBaker texture for RADIAL), so gradients
-## look identical across both asset kinds; everything else is a flat cached fill.
-func _draw_svg_polygon(cached: Dictionary, i: int, pts: PackedVector2Array, color: Color,
-		node: SvgNode) -> void:
-	var gradients: Array = cached["gradients"]
-	var fg: FaceGradient = gradients[i] if i < gradients.size() else null
-	if fg != null and fg.stops.size() >= 2:
-		if fg.kind == FaceGradient.Kind.LINEAR:
-			_face_paint.linear_gradient_fill(pts, fg, color.a)
-			return
-		if _gradient_baker != null:
-			# Keyed by node id; a document is only ever one kind, so this never collides with the
-			# face ids the grid path keys the same baker by.
-			var gtex := _gradient_baker.get_texture(node.id, fg)
-			if gtex != null:
-				CanvasDraw.indexed_polygon(_ci, (cached["idx"] as Array)[i], pts,
-					Color(1.0, 1.0, 1.0, color.a), FaceFillMesh.gradient_uvs(pts, fg), gtex)
-				return
-	CanvasDraw.indexed_polygon(_ci, (cached["idx"] as Array)[i], pts, color)
 
 
 ## Applies the current pan/zoom to a world-space polyline in one pass.

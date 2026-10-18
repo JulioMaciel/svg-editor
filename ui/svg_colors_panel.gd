@@ -30,7 +30,7 @@ extends ContextPage
 signal repaint_requested(assignments: Array[SvgColorSuggest.Assignment])  ## checked rows only
 signal isolate_toggled(on: bool)
 ## Rows/chips gathered while the pointer is over them (or, on exit, the union of every checked row) --
-## the shell forwards this straight to CanvasView.set_svg_color_highlight.
+## the shell forwards this straight to CanvasSvgPainter.set_color_highlight.
 signal highlight_requested(ids: PackedInt32Array)
 
 const DEBOUNCE_SEC := 0.1

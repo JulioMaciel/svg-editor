@@ -207,9 +207,9 @@ func test_right_clicking_empty_space_does_nothing() -> void:
 # --- lifecycle -----------------------------------------------------------------------------------
 
 func test_activating_shows_the_anchor_overlay_and_deactivating_hides_it() -> void:
-	assert_true(_canvas._show_svg_anchors)
+	assert_true(_canvas.svg_paint.show_anchors)
 	_tool.deactivate()
-	assert_false(_canvas._show_svg_anchors)
+	assert_false(_canvas.svg_paint.show_anchors)
 
 
 func test_cancel_reports_whether_anything_was_in_progress() -> void:
