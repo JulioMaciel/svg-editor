@@ -66,7 +66,7 @@ Hole's encloser may already be holed. Hull stays outer-only (a hull fills holes 
   `carved_pieces`; NEVER `planarized` (a self-union collapses the bridge channels and refills the holes). Its
   `rings` are the outer plus every hole, so hover / selection outlines never trace the bridge slit.
   `CanvasPolyCache.face_entry` and `FlatArt.push_fill` (thumbnails, the Fit ghost) both go through it.
-- **Linear gradient** on a holed face clips each cached triangle (`_draw_linear_gradient_fill(…, tris)`) -- clipping
+- **Linear gradient** on a holed face clips each cached triangle (`CanvasFacePainter.linear_gradient_fill(…, tris)`) -- clipping
   the bridged ring itself would degenerate along the channel. Textured / inner-edge / vertex-colour fills bake a
   raster over the OUTER polygon and are drawn through the holed triangles, so the hole stays cut out (the
   inner-edge fade does not see the hole's rim: known gap).

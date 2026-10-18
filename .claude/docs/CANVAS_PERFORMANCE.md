@@ -104,7 +104,7 @@ on the same 251-vertex asset zoomed in, now ~0.9ms. Two independent causes, both
 count) internally, so a curve-sampled face paid for its own triangulation once per redraw, i.e. once
 per motion event. Every face fill now goes through **`CanvasDraw.face_polygon`**, which submits
 `canvas_item_add_triangle_array` with indices cached next to the face's own points (the same idiom
-`_draw_linear_gradient_fill` already used) — **never call `draw_colored_polygon` on a face polygon
+`CanvasFacePainter.linear_gradient_fill` already used) — **never call `draw_colored_polygon` on a face polygon
 again**; it stays only for previews and tiling ghosts, which are small and rebuilt from scratch
 anyway. (2) **Curve sample counts are flatness-driven, not chord-length-driven** (`ViewCurveSampler.steps`):
 the error of an n-segment approximation of a bezier is bounded by `max|B''| / (8n²)` with `max|B''|`
@@ -200,7 +200,7 @@ per-edge samples, and per-vertex handle gates (`_vertex_gate`, also keyed by `_f
 curve sample unit is sticky on the way out (`SAMPLE_UNIT_SLACK`) and the INNER_EDGE / textured
 gradient bakes get a zoom-free polygon (`CanvasPolyCache.bake_polygon`, fixed `BAKE_SAMPLE_UNIT`) -- their cache
 keys used to be round-tripped through screen space, so every notch re-baked them (human: 54 ms/notch).
-UV helpers and `_draw_linear_gradient_fill` take WORLD points. The `view_*` test seams still return
+UV helpers and `CanvasFacePainter.linear_gradient_fill` take WORLD points. The `view_*` test seams still return
 screen space by projecting the world caches on demand.
 
 **Edge wireframe** (Edge/Curve mode AND the View Options "Edges" pref, `edge_wire_visible`): an edge

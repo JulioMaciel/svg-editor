@@ -132,8 +132,8 @@ new color math happens offline at bake time, same as gradients and patterns alre
 
 ## Editor canvas preview
 
-`ui/canvas_view.gd`: `_face_vertex_colors(f) -> PackedColorArray` (empty = inactive) mirrors the
-bake-side "any painted corner, `f.fill` fallback for the rest" logic. `_draw_vertex_color_fill`
+`ui/canvas_view.gd`: `CanvasFacePainter.vertex_colors(f) -> PackedColorArray` (empty = inactive) mirrors the
+bake-side "any painted corner, `f.fill` fallback for the rest" logic. `CanvasFacePainter.vertex_color_fill`
 draws the face's bbox-rasterized `VertexColorBaker` output via `draw_colored_polygon` +
 `FaceFillMesh.bbox_uvs`, same call shape RADIAL gradient and the linked-texture-composite branch already use.
 
@@ -170,7 +170,7 @@ data the export path now uses too.
 
 Fix (5), follow-up: (4) made a real, separate problem worse rather than causing it — a genuine
 perf regression ("the app got absurdly heavy and slow" once a document had vertex-color faces).
-`_draw_vertex_color_fill` runs on *every canvas redraw* (any hover, pan, or unrelated edit repaints
+`CanvasFacePainter.vertex_color_fill` runs on *every canvas redraw* (any hover, pan, or unrelated edit repaints
 the whole canvas, not just what changed), and (4) had it call
 `VertexColorField.boundary_corners_and_colors(_doc, f)` — the expensive dense curve-sampling walk —
 *unconditionally*, every single time, purely to hand `VertexColorBaker.get_texture` a `(corners,
@@ -185,7 +185,7 @@ compute: `_key(doc, f)` reads only `f.loop`'s own vertex positions/colors (a han
 boundary edge's raw curve fields via `EdgeData.to_json()` (same idiom `GradientBaker` already
 hashes a `FaceGradient` by) — no bezier sampling, no dense array, no large string. Only on an
 actual cache MISS does `get_texture` call `boundary_corners_and_colors` and re-bake.
-`CanvasView._draw_vertex_color_fill` now just passes `doc`/`f` straight through and never touches
+`CanvasView._face_paint.vertex_color_fill` now just passes `doc`/`f` straight through and never touches
 the dense boundary itself. The atlas-export path (`AtlasBoundarySampler`) is unaffected and
 unchanged — it only ever runs once per manual export, so its own unconditional
 `boundary_corners_and_colors` call was never the problem.
@@ -234,13 +234,13 @@ recolor still triggers a real rebake — unavoidable, since the field genuinely 
 absolute positions, per the domain model, so they were translation-invariant from the start.
 
 Wired as a third branch parallel to the existing `f.gradient != null` checks at 3 touch points:
-`_draw_face_fill`'s pattern branch, its non-pattern tail, and `_draw_face_tint_fallback`.
+`CanvasFacePainter.fill`'s pattern branch, its non-pattern tail, and `CanvasFacePainter.tint_fallback`.
 
 ### Fix (8) — vertex-color + linked texture now composites in the editor too, not just export
 
 Originally shipped with a known gap: a face with both a linked hand-painted texture AND painted
 vertices showed the vertex-color fill *alone* in the live editor canvas (no pixel-space compositor
-existed for this specific combination, so it fell through to `_draw_face_tint_fallback`, texture
+existed for this specific combination, so it fell through to `CanvasFacePainter.tint_fallback`, texture
 skipped) even though the *exported* atlas already composited both correctly (export rides the
 generic `paint`-Callable path above, which never had this gap). Reported as a real discrepancy
 between the game runtime (textured correctly) and the editor canvas (flat, no texture) on the same
@@ -299,9 +299,9 @@ picked up without this class needing to separately hash it.
 
 `ui/canvas_view.gd`: new `_textured_vertex_color_baker` field, wired identically to
 `_textured_gradient_baker` (`set_texture_resolver` calls `set_baker`, `_ready` connects `baked` to
-a `queue_redraw()` handler). `_draw_face_fill`'s pattern branch gained a third case alongside
+a `queue_redraw()` handler). `CanvasFacePainter.fill`'s pattern branch gained a third case alongside
 gradient-wins/flat-tint: `elif not vcolors.is_empty(): ...` calls the new baker, falling through to
-`_draw_face_tint_fallback` (vertex-color alone) while a fresh composite bake is still in flight —
+`CanvasFacePainter.tint_fallback` (vertex-color alone) while a fresh composite bake is still in flight —
 same "not ready yet" convention every other pattern branch already uses.
 
 ### Fix (10) — composite appeared (per (9)) but the pattern was wrong scale: missing `* px_per_cell`

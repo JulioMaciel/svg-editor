@@ -231,7 +231,7 @@ func _build_outline_entry(f: FaceData, group: Array, sig: PackedFloat32Array) ->
 ## piece rebuilds the group's band. `outline_color` is deliberately
 ## EXCLUDED -- it's applied at draw time in `_draw_face_outline`, not baked into the cached geometry,
 ## so a colour-only edit (e.g. a live colour-picker drag) re-uses the cached bands at zero Clipper/
-## triangulation cost, the same split `_draw_face_fill` already makes between cached points and a
+## triangulation cost, the same split `CanvasFacePainter.fill` already makes between cached points and a
 ## per-call Color.
 func outline_signature(f: FaceData, group: Array = []) -> PackedFloat32Array:
 	var sig := face_signature(f)

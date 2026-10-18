@@ -148,7 +148,7 @@ Full detail in `COMPOUND_SHAPES.md` "Stroking a compound".
 
 ## Canvas draw — `ui/canvas_view.gd`
 
-Drawn in `_draw_faces_and_edges`'s per-face body, immediately **after** the fill (`_draw_face_fill`)
+Drawn in `_draw_faces_and_edges`'s per-face body, immediately **after** the fill (`CanvasFacePainter.fill`)
 and **before** the hover/selection outlines:
 
 ```gdscript

@@ -29,7 +29,7 @@ independent overlay, painted OVER by whichever tint (flat or gradient) the face 
 this doc's Standing decision for the full architecture change.** Reverses this doc's
 original "gradient always wins over both, pattern_recipe is mutually exclusive with gradient/flat"
 framing below, which described the pre-2026-08-18 model. Current priority in
-`CanvasView._draw_face_fill`: `pattern_recipe != -1` and the recipe resolves → the linked recipe's
+`CanvasView._face_paint.fill`: `pattern_recipe != -1` and the recipe resolves → the linked recipe's
 pattern, tinted OVER by whichever tint the face has (gradient → a genuine per-pixel spatial
 composite, `TexturedGradientBaker`; flat → the recipe's own shader-uniform bake, unchanged from
 before); else `gradient != null` → plain gradient fill (unchanged); else the implicit
@@ -94,7 +94,7 @@ each texel's wrapped pattern sample by the gradient's color at that same world p
 + `fg.to_gradient().sample(t)`, the same idiom `AtlasBoundarySampler`'s atlas-export "paint"
 callable already uses) — straight (non-premultiplied) alpha, since it feeds an ordinary
 `draw_colored_polygon` call. Cached by content hash (recipe id + gradient JSON + bbox), same
-lazily-queued polling-cache shape `TextureBaker`/`GradientBaker` use. `CanvasView._draw_face_fill`
+lazily-queued polling-cache shape `TextureBaker`/`GradientBaker` use. `CanvasView._face_paint.fill`
 draws the composite with plain bbox-relative 0..1 UVs (`FaceFillMesh.bbox_uvs`) instead of the tiled pattern UVs
 `FaceFillMesh.face_uvs` uses, since tiling is already baked into the composite image.
 
@@ -197,6 +197,6 @@ face's pattern neutral), `editor_shell.gd` (Textures-column `TextureApplyBar` wi
 
 Core (`core/`): `Autosaver.flush()` awaits its flush action.
 
-UI (`ui/`): `CanvasView._draw_face_fill` (pattern-first branching, gradient×texture composite path),
+UI (`ui/`): `CanvasView._face_paint.fill` (pattern-first branching, gradient×texture composite path),
 `ui/paint_panel.gd` (Flat/Gradient only, Texture moved out), `ui/texture_apply_bar.gd` (new,
 2026-08-18 — "Paint as Texture" trigger + armed/linked recipe read-outs, top of the Textures column).

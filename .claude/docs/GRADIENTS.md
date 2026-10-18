@@ -281,7 +281,7 @@ gradient looked wrong entirely. Three genuinely independent bugs, found in this 
    draw, and every point in it is now provably within `[0,1]` so the interpolation is exact (a linear
    projection is affine; affine functions survive linear interpolation exactly regardless of
    triangulation — the same argument `uv_for`'s own RADIAL comment already makes for *within-radius*
-   points). `CanvasView._draw_linear_gradient_fill` is the new call site (`_draw_face_fill` branches to
+   points). `CanvasView._face_paint.linear_gradient_fill` is the new call site (`CanvasFacePainter.fill` branches to
    it only for `Kind.LINEAR`); RADIAL is untouched — its clamp boundary is a circle, not a line, so
    Sutherland-Hodgman doesn't apply, and the existing per-vertex mitigation (see `uv_for`'s own doc
    comment) stays the only defense there. `raw_axis_t` (new) is `axis_t`'s dot-product projection
@@ -397,8 +397,8 @@ UI (`ui/`):
   `GradientTexture2D` pattern instead of a flat fill, mutually exclusive with the marker-texture path
   — gradient wins if both are somehow set; draggable axis-handle-only overlay via
   `set_gradient_handles`/`clear_gradient_handles`, drawn by `_draw_gradient_handles` (axis line +
-  RADIAL guide arc + p0/p1 handle shapes — no stop markers anymore). `_draw_face_fill` routes a
-  LINEAR gradient through `_draw_linear_gradient_fill` instead (2026-08-10, see the bug writeup
+  RADIAL guide arc + p0/p1 handle shapes — no stop markers anymore). `CanvasFacePainter.fill` routes a
+  LINEAR gradient through `CanvasFacePainter.linear_gradient_fill` instead (2026-08-10, see the bug writeup
   above) — clips + triangulates + submits one `RenderingServer.canvas_item_add_triangle_array` call
   with per-vertex color, no `GradientBaker` involved; RADIAL is unchanged.
 - `GradientPanel` (new) — the floating stop/type editor described in the Standing decision above.

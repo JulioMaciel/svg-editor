@@ -12,7 +12,7 @@ extends RefCounted
 ## - TEXTURE — `pattern_recipe` (-1: unlinked) is a TextureRecipe id, fully independent of tint:
 ##   linking one no longer clears `gradient`/`fill`, and setting either tint no longer clears it
 ##   (see FaceStore.set_pattern). Whichever tint is active paints OVER the linked texture (see
-##   ui/canvas_view.gd's _draw_face_fill and features/polygon_sdf.gd's bake_color).
+##   ui/canvas_view.gd's CanvasFacePainter.fill and features/polygon_sdf.gd's bake_color).
 ## - OUTLINE — `outline_width` (0: none) + `outline_color`/`outline_align`/`outline_join`, a real band
 ##   painted along this face's OWN boundary, independent of tint and texture (setting either never
 ##   clears it, and it never clears them). Resolved from the boundary ring at draw/bake time by
