@@ -11,7 +11,7 @@ back from the Paint column where it had lived since 2026-10-03).
 ## Layout
 
 ```
-canvas column (VBox, between the ToolBar and the Paint column)   editor_shell._build_canvas_column
+canvas column (VBox, between the ToolBar and the Paint column)   ShellLayout.build_canvas_column
 ┌─ ModeBar ──────────────────────────┐  ~60 px; hidden for SVG docs
 ├─ _canvas_host (CanvasView) ────────┤  expand-fill, clip_contents (the only clip in the app)
 ├─ ContextDock: Operation page ──────┤  ContextPage, fixed height, one at a time

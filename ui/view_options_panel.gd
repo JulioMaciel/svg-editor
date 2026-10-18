@@ -3,7 +3,7 @@ extends GridContainer
 ## Small grid of compact icon-only toggle buttons docked at the bottom of the left ToolBar (it used to
 ## float in the canvas's top-right corner): view-only display prefs (grid / edges / compound seams /
 ## vertices / curve handles / tile and decimal grids) — independent of the active tool, persisted via
-## Settings by the caller (see editor_shell._build_draw_view / _on_view_option_toggled). Built entirely
+## Settings by the caller (see ShellLayout.build_draw_view / _on_view_option_toggled). Built entirely
 ## in _init() (no .tscn) rather than _ready() — ToolBar owns the instance and the shell wires set_state()
 ## into it while the whole UI is still a detached (not-yet-in-tree) subtree during boot, and _ready()
 ## wouldn't have fired yet at that point (same reason ToolBar's analogous setters null-guard their

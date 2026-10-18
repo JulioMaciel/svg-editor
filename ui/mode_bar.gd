@@ -2,7 +2,7 @@ class_name ModeBar
 extends PanelContainer
 ## Flat strip docked on top of the canvas: the seven edit-mode buttons (Vertex / Edge / Face / Shape /
 ## Curve / Layer / Outline) that used to head the docked ToolBar column, then floated over the canvas. It sits in
-## the canvas column above the canvas host (editor_shell._build_draw_view), so it covers no art and needs
+## the canvas column above the canvas host (ShellLayout.build_draw_view), so it covers no art and needs
 ## no anchoring. Grid-kind only -- the SVG kind has no modes (see ToolBar's own short SVG column), so the
 ## shell hides it there. Outline (key 0, user request 2026-10-07) is a SELECT-ONLY mode whose page is the Outline dock page --
 ## .claude/docs/OUTLINE.md.

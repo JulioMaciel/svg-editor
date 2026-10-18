@@ -38,7 +38,7 @@ under that epsilon. Texture-graph recipes are authored via a node graph
 (`TextureGraph`/`TextureNodeTypes`, GLSL emitted by `ShaderCodegen`) — built-in node types only;
 perlin/voronoi noise are deferred (see `../../TODO.md`), the v1 `value_noise` type is a simpler
 tiling-safe hash. Authored in the **Textures workspace** — a top-ribbon `[Draw][Textures]`
-toggle (`EditorShell._set_view`) swaps the central+docked area between the normal SVG drawing
+toggle (`ShellLayout.set_view`) swaps the central+docked area between the normal SVG drawing
 view and a full-area `TextureGraphEditor` (`GraphEdit`-based: a node-type palette, one
 `TextureNodeUI` `GraphNode` per graph node, `connection_request`/`disconnection_request`/
 `delete_nodes_request` drive `TextureGraph` edits) + its own `TexturePanel` recipe-list dock.
