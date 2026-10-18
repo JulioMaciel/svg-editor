@@ -592,7 +592,7 @@ func test_duplicate_layer_dedupes_repeated_plain_copy_name() -> void:
 
 ## A move can land a shape next to a same-named sibling neither shape's own rename ever saw --
 ## covered for every place a shape's `.layer` field changes (see .claude/docs/NAME_UNIQUENESS.md's
-## "_dedupe_shape_name_after_layer_change" section).
+## "ShapeNaming.dedupe_shape_name_after_layer_change" section).
 
 
 func test_move_shape_to_layer_dedupes_against_a_sibling_already_on_the_target() -> void:

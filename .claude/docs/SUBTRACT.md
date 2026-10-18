@@ -707,7 +707,7 @@ without dropping pixels. No vertex is snapped on this path. The cutter therefore
 its own curve -- its outline does not change); a Component and a
 locked layer are never split (their seams match only to sampling precision). A plain-Subtract result
 the exact rebuild cannot describe falls back to the old refit (`_finish_regions` → `RingRefit`,
-counted in `flattened`); Z leaves that shape whole. The preview is an additive ghost (`CanvasView.set_shape_ghost`,
+counted in `flattened`); Z leaves that shape whole. The preview is an additive ghost (`CanvasGhosts.set_shape`,
 bridged rings drawn uncached like `_draw_dup_scale_preview`) plus an app-only per-face hard-SKIP
 (`ghosts.hidden`, the `_face_filter_dim` precedent) — NOT a document clone: building one would mean
 redirecting five stores plus `Picker` and duplicating four content-keyed caches. Apply re-runs `plan()` itself (a slider can beat the

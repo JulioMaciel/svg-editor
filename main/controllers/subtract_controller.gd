@@ -189,7 +189,7 @@ func _arm_preview() -> void:
 
 
 ## Subtract Z's preview: each trimmed shape drawn OPAQUE at its own paint-order slot
-## (`set_shape_ghost_in_place`, Simplify's channel) plus the edges the trim creates on top. Z promises the
+## (`CanvasGhosts.set_in_place`, Simplify's channel) plus the edges the trim creates on top. Z promises the
 ## art renders identically, so the translucent overlay plain Subtract uses would show a picture the result
 ## never has. The outline is the plan's `cut_runs` only, open: tracing whole rings drew every kept side
 ## of the shape as blue lines across the art.

@@ -21,7 +21,7 @@ extends RefCounted
 ## unscaled art can foresee). `apply()` then restores that very snapshot into the live document, which
 ## is why preview == commit holds trivially and Apply costs no second reducer run. This is not the
 ## document-clone RENDERING CLAUDE.md rejects for Subtract: the canvas still only ever receives flat
-## rings (CanvasView.set_asset_ghost).
+## rings (CanvasGhosts.set_asset).
 ##
 ## PIPELINE (each step on the clone):
 ##   1. strip Layer Outlines (generated shapes whose 0.01-cell rings cannot survive the 0.1 snap);

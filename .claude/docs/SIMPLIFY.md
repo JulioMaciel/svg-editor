@@ -358,7 +358,7 @@ ghost and Apply. Keys the panel and the shell read:
 Two changes (2026-09-22) make the live preview actually readable, both from the same user report
 ("I can't see the result clearly").
 
-**The ghost fill is drawn IN PLACE, not as a translucent overlay.** `CanvasView.set_shape_ghost_in_place`
+**The ghost fill is drawn IN PLACE, not as a translucent overlay.** `CanvasGhosts.set_in_place`
 arms the SAME shared ghost channel `ShapeSubtract` uses (`ghosts.armed`), but with `ghosts.in_place =
 true`: instead of a separate 55%-alpha pass drawn after every real face, each replaced face's ring
 draws **at that face's own paint-order slot**, right where its real fill would have gone inside
@@ -591,7 +591,7 @@ simplifies like its unscaled original (in plain cells it got 1/16 of the effect)
 the ring sampling density (`sample_unit_for`) follow the same ratio. `SimplifyController.refresh_preview` skips calling `plan()` at all above
 `ShapeSimplify.LIVE_PREVIEW_ANCHOR_BUDGET` (8000 total anchors); Apply always runs the real thing
 regardless of that skip, and passes `with_ghost = false` (so does FitCanvas) since it never draws
-it. The canvas ghost draws IN PLACE (`CanvasView.set_shape_ghost_in_place` — each replaced face's
+it. The canvas ghost draws IN PLACE (`CanvasGhosts.set_in_place` — each replaced face's
 ring at that face's own paint-order slot, opaque, true z-order, reusing the triangle list the
 simple-ring check already computed, plus a thin outline and a dot per survivor). The panel hides the
 amber selection outline AND the selected edges' pinned curve handles while open

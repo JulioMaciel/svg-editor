@@ -38,7 +38,7 @@ Hole's encloser may already be holed. Hull stays outer-only (a hull fills holes 
 
 | Op | Rule |
 |---|---|
-| `boundary_edge_ids`, `faces_along_edge`, `_edge_owned_by_any_face`, `face_owning_edge` | walk `rings()` — hole edges belong to their face (so `edge_visible`, `delete_shape`, hide, move-to-layer work unchanged) |
+| `boundary_edge_ids`, `faces_along_edge`, `TopologyOps.edge_owned_by_any_face`, `face_owning_edge` | walk `rings()` — hole edges belong to their face (so `edge_visible`, `delete_shape`, hide, move-to-layer work unchanged) |
 | `shape_component`, `connected_component(_using)`, `layer_component`, `split_disconnected_compound` | vertex sets and floods include hole rings |
 | `delete_vertex` | on the OUTER ring: the face goes (as before). On a hole ring only: that hole is dropped, the shape stays |
 | `dissolve_vertex`, `merge_vertices` | per ring; a hole left under 3 corners is dropped, an outer under 3 removes the face |

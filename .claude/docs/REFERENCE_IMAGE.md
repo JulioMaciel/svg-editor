@@ -55,7 +55,7 @@ toggle (`toggle_mode = true`,
 `crop_toggled(on: bool)` signal): pressing it on calls `editor_shell._on_crop_toggled(true)`,
 which activates the Reference tool (if not already) and calls `ReferenceTool.start_crop()` — this
 seeds a `_crop_rect` selection (initially the whole current placement) and shows it via
-`CanvasView.set_crop_preview`/`clear_crop_preview` (dims the image, redraws just the selected
+`CanvasPreviews.set_crop`/`CanvasPreviews.clear_crop` (dims the image, redraws just the selected
 sub-region at full opacity via `draw_texture_rect_region`, outlines it). While cropping,
 `ReferenceTool.on_pressed`/`on_dragged`/`on_released` branch to drag `_crop_rect` instead of the
 live placement — reusing the exact same static `_pick_grab`/`_resized_rect` corner/body-grab
@@ -110,5 +110,5 @@ that point, and the button should say so.
   `_clamp_crop_rect`), branches in `on_pressed`/`on_dragged`/`on_released`/`confirm`/`cancel`/
   `deactivate`.
 - `features/tool_controller.gd` — `reference_tool()` getter.
-- `ui/canvas_view.gd` — `set_crop_preview`/`clear_crop_preview`/`has_crop_preview`,
+- `ui/canvas_view.gd` — `CanvasPreviews.set_crop`/`CanvasPreviews.clear_crop`/`CanvasPreviews.has_crop`,
   `_draw_crop_preview`.

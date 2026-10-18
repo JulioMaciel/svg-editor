@@ -86,7 +86,7 @@ static func mirror(doc: AssetDocument, target: Dictionary, dir: int) -> Dictiona
 
 
 ## The ghost of `mirror(doc, target, dir)`, built by running it on a scratch clone -- `doc` itself
-## is never touched. Returns the CanvasView.set_shape_ghost_in_place payload (meshes, colors,
+## is never touched. Returns the CanvasGhosts.set_in_place payload (meshes, colors,
 ## indices, ring_fids, hidden, outlines) plus the axis segment (`axis_a`/`axis_b`, world space) and
 ## the `mirror` result dict (`result`). A face the mirror COPIES rides in its source's own paint
 ## slot (their meshes concatenated), since it has no id in `doc` yet.

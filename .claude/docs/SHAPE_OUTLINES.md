@@ -174,8 +174,8 @@ at submit time in `_draw_face_outline`, not baked into the cached geometry, so a
 re-uses the cached bands at zero Clipper/triangulation cost. `CanvasPolyCache.face_signature` itself is never touched
 — adding outline fields there would re-triangulate the FILL on every tick of a width drag, for nothing.
 
-A holed face's outline resolves from its rings as a region (`RegionBool.make(_face_world_points(f),
-_hole_world_points(f))` → `FaceOutline.resolve_regions`), never from the bridged fill polygon — feeding a
+A holed face's outline resolves from its rings as a region (`RegionBool.make(CanvasPolyCache.face_world_points(f),
+CanvasPolyCache.hole_world_points(f))` → `FaceOutline.resolve_regions`), never from the bridged fill polygon — feeding a
 zero-width bridge slit to Clipper would offset it into a real, visible notch. The band rims the outer AND
 every hole (2026-10-10; the older hole-as-its-own-face design outlined the outer only).
 

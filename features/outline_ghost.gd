@@ -1,6 +1,6 @@
 class_name OutlineGhost
 extends RefCounted
-## The live preview of a Layer Outline plan: the arrays `CanvasView.set_layer_outline_ghost` draws at the back
+## The live preview of a Layer Outline plan: the arrays `CanvasGhosts.set_layer_outline` draws at the back
 ## of the layer, exactly where `LayerOutline.apply` will put the real outline shapes (so the art paints over
 ## the rim the way it will). Pure -- a plan in, arrays out, no document mutation and no UI. See
 ## .claude/docs/LAYER_OUTLINES.md "The settings panel".

@@ -204,7 +204,7 @@ stay one curve.
   (2026-10-06).
 
 
-## The ghost — `CanvasView.set_asset_ghost`
+## The ghost — `CanvasGhosts.set_asset`
 
 The per-shape ghost (Subtract/Simplify) draws flat rings at 0.55 alpha over the original and hides only
 the target faces. A whole-asset preview must replace everything, so the SAME channel gained an
@@ -305,7 +305,7 @@ is dropped, never inflated to the grid. What is left is dropped -- consecutive s
 merged (only when that face alone owns both), a shape under 3 distinct corners removed and COUNTED, a
 self-crossing one counted -- and `can_scale_target` is keyed by source position with a 0.005
 coincidence epsilon, so a Split's twin vertices and float noise are no weld. (5) **The ghost is exclusive**,
-and fills through the canvas's own `FillTriangulator`: `CanvasView.set_asset_ghost` makes
+and fills through the canvas's own `FillTriangulator`: `CanvasGhosts.set_asset` makes
 `_draw()` stop after the grid so nothing draws under or over it, with triangle lists computed once by the
 planner. Simplify skips faces in a Component tree (their vertices are addressed by id from the instances'
 maps). Full detail, real-asset numbers and known gaps in `.claude/docs/FIT_CANVAS.md`.

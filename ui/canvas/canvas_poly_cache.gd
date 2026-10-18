@@ -360,7 +360,7 @@ func edge_points_cached(eid: int, e: EdgeData, serial: int) -> PackedVector2Arra
 
 
 ## `node`'s cached drawable polygons (world space), rebuilt only when its own geometry/paint changed
-## -- the same invalidation `_face_entry` uses, and for the same reason: dragging one node must not
+## -- the same invalidation `CanvasPolyCache.face_entry` uses, and for the same reason: dragging one node must not
 ## re-tessellate the rest of the document.
 func svg_entry(node: SvgNode, xf: Transform2D, id: int,
 		clip: Array[PackedVector2Array], clipped: bool) -> Dictionary:
@@ -438,7 +438,7 @@ static func triangulate_each(pieces: Array[PackedVector2Array]) -> Array[PackedI
 ## Exact (not hashed) fingerprint of everything `_build_svg_entry` reads for `node`: its composed
 ## transform, every anchor and handle of every subpath, the flags that change how those are turned
 ## into polygons, and the quantized zoom the curve sample counts come from. Same contract as
-## `_face_signature` -- cheap enough to recompute per node per frame, which is what makes a
+## `CanvasPolyCache.face_signature` -- cheap enough to recompute per node per frame, which is what makes a
 ## single-node edit rebuild exactly one entry.
 func _svg_signature(node: SvgNode, xf: Transform2D, clip: Array[PackedVector2Array],
 		clipped: bool) -> PackedFloat32Array:

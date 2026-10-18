@@ -459,7 +459,7 @@ them (a known gap).
 The same page also outlines a SELECTION (`LayerOutlinePanel.open_selection`, `OUTLINE.md` "Wrap = Selection"): the title reads "Outline
 Selection", the main button "Create Outline" (`ApplyMode.CREATE`), Sub-layers / exclusions / Remove are hidden, the session holds the
 frozen `OutlineSource` (`OutlineSession.open_selection`, `is_selection()` — `paint_only` / `unchanged` are false), the ghost sits
-directly behind the backmost shape (`CanvasView.set_outline_selection_ghost`) and Create mints ordinary shapes (`OutlineSilhouette`),
+directly behind the backmost shape (`CanvasGhosts.set_outline_selection`) and Create mints ordinary shapes (`OutlineSilhouette`),
 nothing remembered on a layer.
 
 ### Logging

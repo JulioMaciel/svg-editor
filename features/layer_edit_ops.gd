@@ -243,7 +243,7 @@ static func move_line_to_layer(doc: AssetDocument, line_id: int, target_layer: i
 ## Layers-panel "Move" right-click action, scoped to a whole layer instead of one shape (see
 ## move_shape_to_layer above). Delegates straight to LayerStore.set_parent, whose own doc comment has
 ## the full refusal list. Re-dedupes the moved layer's own name against its NEW sibling set afterward
-## (the top-level layers, for root) -- same reasoning as `_dedupe_shape_name_after_layer_change`, one
+## (the top-level layers, for root) -- same reasoning as `ShapeNaming.dedupe_shape_name_after_layer_change`, one
 ## level up (see .claude/docs/NAME_UNIQUENESS.md).
 static func move_layer_to_parent(doc: AssetDocument, layer_id: int, new_parent_id: int) -> bool:
 	if not doc.layers.set_parent(layer_id, new_parent_id):

@@ -71,7 +71,7 @@ func push_fill(outer: PackedVector2Array, color: Color, holes: Array[PackedVecto
 		_add(filled["world"], color, idx)
 
 
-## An outline band, already bridged -- CanvasView._build_outline_entry's own recipe (direct, then each
+## An outline band, already bridged -- CanvasPolyCache._build_outline_entry's own recipe (direct, then each
 ## planarized piece).
 func push(ring: PackedVector2Array, color: Color) -> void:
 	if ring.size() < 3 or color.a <= 0.0:

@@ -11,7 +11,7 @@ signal solo_requested
 signal toggled_lock(on: bool)
 signal reorder_drop(dragged_id: int, target_id: int, before: bool)
 ## A LayerShapeRow from a DIFFERENT layer was dropped directly on this layer row (not on one of its
-## shape children) -- moves the whole shape unit onto this layer, see LayersPanel.shape_layer_drop_requested.
+## shape children) -- moves the whole shape unit onto this layer, see LayerRow.shape_layer_drop_requested.
 signal shape_layer_drop_requested(seed_id: int)
 signal context_requested(screen_pos: Vector2)
 ## Right-click landed on the eye icon specifically -- see LayersPanel.layer_preview_alpha_requested.
@@ -130,7 +130,7 @@ func _name_x() -> float:
 
 
 ## The layer's composite icon: every unit and Line of the layer (and its sub-layers) in paint order,
-## each `{"art", "bbox", "lum", "area"}` from the thumbnail cache -- see LayersPanel._layer_icon_parts.
+## each `{"art", "bbox", "lum", "area"}` from the thumbnail cache -- see LayersPanel._fill_layer_icon.
 ## `pending` = some of its units are still building.
 var _icon_parts: Array[Dictionary] = []
 var _icon_pending := false

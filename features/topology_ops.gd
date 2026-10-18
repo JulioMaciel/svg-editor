@@ -1162,7 +1162,7 @@ static func shape_component(doc: AssetDocument, seed_id: int) -> Dictionary:
 
 ## Deletes the Layers-panel-row shape at `seed_id` (see shape_component): the face itself, its own
 ## plus the boundary edges of ALL of those faces
-## EXCEPT one still claimed by another still-existing face's boundary (`_edge_owned_by_any_face`,
+## EXCEPT one still claimed by another still-existing face's boundary (`TopologyOps.edge_owned_by_any_face`,
 ## checked AFTER this shape's own faces are already removed, so it only sees still-existing
 ## neighbors). Returns the ids actually
 ## removed ({"vertices","edges","faces"}; vertices via delete_edge/delete_face's own orphan-pruning,

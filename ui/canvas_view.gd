@@ -240,7 +240,7 @@ var _overlay_layer: _Layer
 var _ci: CanvasItem = self
 ## Bumped on every full invalidation and every sample-unit change: a cache entry stamped with the
 ## current serial was validated since the last possible geometry change, so the overlay may trust it
-## without recomputing its signature (`_face_entry_trusted`).
+## without recomputing its signature (`CanvasPolyCache.face_entry_trusted`).
 var _art_serial := 0
 ## World rect the art layer was last recorded for (faces whose corners miss it were skipped). Wider
 ## than `_cull_rect` so ordinary panning/zooming stays inside it -- see `_art_view_valid`.
@@ -543,7 +543,7 @@ func set_document(doc: AssetDocument) -> void:
 
 
 ## Every document mutation: the geometry may have moved, so no cached polygon may be trusted without
-## re-checking its signature (`_face_entry_trusted`) -- bumped here, synchronously, rather than only
+## re-checking its signature (`CanvasPolyCache.face_entry_trusted`) -- bumped here, synchronously, rather than only
 ## when the deferred redraw lands, so an overlay repaint that happens to run first cannot read one.
 func _on_doc_changed() -> void:
 	_art_serial += 1
@@ -1574,7 +1574,7 @@ func _visible_world_rect() -> Rect2:
 ## on a curved face: a bow is anchored to its chord's endpoints and bulges by its control offsets, so
 ## only an offset exceeding a whole screen's width could pull geometry into view from outside this
 ## rect, which is not a shape anyone authors. Cheap on purpose -- the whole point is to reject a face
-## using its loop's vertex positions alone (~3 us/1000 faces), before `_face_signature` walks its
+## using its loop's vertex positions alone (~3 us/1000 faces), before `CanvasPolyCache.face_signature` walks its
 ## edges (~20x that) and before anything is tessellated, triangulated or submitted. Matters only on
 ## very large assets: a pasted-and-converted SVG can hold 1447 faces / 15.6k edges, where drawing
 ## every one of them regardless of the viewport is most of the frame.
@@ -1998,7 +1998,7 @@ func _draw_faces_and_edges() -> void:
 			if f.hidden:
 				continue
 			if ghosts.hidden.has(fid):
-				# An armed ghost draws this face's replacement instead -- see set_shape_ghost. The
+				# An armed ghost draws this face's replacement instead -- see CanvasGhosts.set_shape. The
 				# IN-PLACE variant (ShapeSimplify) draws its ring right here, at this face's own
 				# paint-order slot, so it can never sit over or under a DIFFERENT face the way a
 				# separate translucent overlay pass would; f.hidden/layer-visibility were already
@@ -2326,7 +2326,7 @@ func _add_highlight_path(pts: PackedVector2Array, color: Color, width_px: float)
 
 
 
-## `fid`'s outline as polylines in WORLD space: its cached rings (`_entry_outline_rings`), each closed,
+## `fid`'s outline as polylines in WORLD space: its cached rings (`_face_outline_rings`), each closed,
 ## when none of its sides is in `seams`; otherwise the runs of its other sides, each traced from its
 ## own edge's samples, so a compound's shared cut lines are left out.
 func _face_outline_paths(fid: int, entry: Dictionary, seams: Dictionary[int, bool]) -> Array[PackedVector2Array]:
@@ -3252,7 +3252,7 @@ func _face_points(f: FaceData, fid: int = -1) -> PackedVector2Array:
 	return _project_world(_polys.face_entry(f, fid, _art_serial)["world"])
 
 
-## Test seam: `_entry_outline_rings` for face `fid`, projected to screen -- call after
+## Test seam: `_face_outline_rings` for face `fid`, projected to screen -- call after
 ## `_face_points(f, fid)`, which fills the cache entry this reads.
 func _face_outline_rings(fid: int, pts: PackedVector2Array) -> Array[PackedVector2Array]:
 	var entry: Dictionary = _polys.faces.get(fid, {})
@@ -3518,6 +3518,6 @@ func _pow2_unit() -> float:
 	return pow(2.0, ceil(log(unit) / log(2.0)))
 
 
-## Screen-space polyline approximating curved edge `e` — see `_edge_world_points`.
+## Screen-space polyline approximating curved edge `e` — see `CanvasPolyCache.edge_world_points`.
 func _curve_screen_points(e: EdgeData) -> PackedVector2Array:
 	return _project_world(_polys.edge_world_points(e))

@@ -456,7 +456,7 @@ func _same_polyline(a: PackedVector2Array, b: PackedVector2Array) -> bool:
 ## class doc), so forcing `a` = the new vertex when the stored edge ran the other way round
 ## (`a` = the untouched neighbor) silently re-anchors both handles to the opposite ends and the bow
 ## comes out garbled. The sibling branch of that same function already handles this, via
-## _copy_edge_curve's own `flip`.
+## TopologyOps.copy_edge_curve's own `flip`.
 func test_split_face_repointed_boundary_edge_keeps_its_curve_geometry() -> void:
 	var doc := AssetDocument.new()
 	var layer: int = doc.layers.order()[0]

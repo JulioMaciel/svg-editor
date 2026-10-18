@@ -176,7 +176,7 @@ every selected shape whole, a part widening to its compound, plus the selected L
   the exclusion row / Remove hidden, the main button **Create Outline** (`ApplyMode.CREATE`), Copy / Paste style kept. It FREEZES
   the selection at open (`OutlineSession.open_selection` holds the `OutlineSource`; the page does not follow the active layer
   or the selection); `LayerOutlineFace.flush_replan` prunes dead ids (`LayerOutlineFace._prune_selection_source`) and, when none remain, falls back to the layer
-  face. The ghost is `CanvasView.set_outline_selection_ghost`, drawn directly behind the anchor face — exactly where
+  face. The ghost is `CanvasGhosts.set_outline_selection`, drawn directly behind the anchor face — exactly where
   `OutlineSilhouette.apply` mints the real shapes.
 - **Create Outline** mints from `LayerOutlineFace._selection_recipe` (`LayerOutlineFace.selection_recipe_seed`): sticky for the session, first seeded from the
   sticky outline width / colour / join, replaced by whatever the last Create used, never stored on a layer.

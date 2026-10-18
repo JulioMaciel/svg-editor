@@ -184,7 +184,7 @@ on deactivate), never persisted by the tool itself. Only the Outline panel's own
 controls, once armed on a selected Line (see below), actually change the sticky default — the same
 division of labour the old ribbon tool never had a panel to share with.
 
-The live ghost repurposes `CanvasView.set_line_preview`/`_draw_line_preview` (the old tool's own
+The live ghost repurposes `CanvasPreviews.set_line`/`_draw_line_preview` (the old tool's own
 ribbon-polygon ghost) to resolve through `FaceOutline.resolve_open` instead, preserving the file's
 existing "preview == what commit would produce" discipline; `TopologyOps.add_line(doc, cells, layer,
 width, color, join, cap)` is the commit op, `vertex_at_or_create`/`connect_vertices` reused verbatim

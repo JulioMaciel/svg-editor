@@ -2,7 +2,7 @@ class_name FitController
 extends Node
 ## The toolbar's Fit button and its dock page (.claude/docs/FIT_CANVAS.md): the WHOLE asset is resized onto a
 ## smaller power-of-two cell frame, simplified first so its shapes survive the shrink, previewed live as the
-## exclusive whole-asset canvas ghost (CanvasView.set_asset_ghost) before Apply. Simplify's structural twin
+## exclusive whole-asset canvas ghost (CanvasGhosts.set_asset) before Apply. Simplify's structural twin
 ## -- a pure plan() drives ghost AND commit -- but scoped by the DOCUMENT, not the selection.
 
 signal page_opening(panel: Control)  ## the dock holds one page: the shell closes the sibling op pages
