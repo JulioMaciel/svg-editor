@@ -307,7 +307,7 @@ can be shared between two adjacent faces, so "which shape's dim wins" is ambiguo
 resolving for a viewing aid).
 **Multi-select** (2026-09-29): the
 left-click toggle and the right-click preview alpha (and the Ctrl+click solo, below) act on the clicked
-row's whole multi-select when it sits in one of 2+ (`LayersPanel._layer_batch` / `_shape_batch`, clicked
+row's whole multi-select when it sits in one of 2+ (`LayersPanel._vis.layer_batch` / `_shape_batch`, clicked
 id first; the popup seeds from it). For shapes the multi-select is what the dock HIGHLIGHTS
 (`_highlighted_shape_keys`), so a Vertex/Edge-mode canvas selection that only lights rows counts too.
 
@@ -378,7 +378,7 @@ middle-click shapes=N lines=M` (verbose `f= ln=`).
 **Ctrl+click on any Layers-panel eye** (user decision, 2026-10-01; layer, shape and Line rows, list or grid
 tile) keeps the clicked row visible and hides everything else, as ONE undo step. While the row sits in a
 2+ multi-select the whole selection stays: layers through `_layer_batch` (the panel's own multi-select); a
-shape or Line through every highlighted shape AND Line (`_on_leaf_eye_solo`, so a canvas selection that
+shape or Line through every highlighted shape AND Line (`_vis.on_leaf_solo`, so a canvas selection that
 lights both kinds keeps both). A row outside the selection keeps only itself. The eye's hover tooltip says
 so (`PanelRow.eye_hint`; a Line's has no preview-alpha line). Ctrl on the eye used to be a plain toggle;
 Ctrl on a row's BODY is still the multi-select toggle.

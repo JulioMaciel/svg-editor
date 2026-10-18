@@ -9,7 +9,7 @@ extends PanelRow
 signal pressed
 signal toggled_visible(on: bool)
 ## Ctrl+click on the eye -- keep this row (and the multi-select it sits in) visible, hide everything
-## else. Flips nothing locally: the shell's refresh redraws every eye, see LayersPanel._on_leaf_eye_solo.
+## else. Flips nothing locally: the shell's refresh redraws every eye, see LayersPanel._vis.on_leaf_solo.
 signal solo_requested
 signal context_requested(screen_pos: Vector2)
 signal multi_toggle_requested

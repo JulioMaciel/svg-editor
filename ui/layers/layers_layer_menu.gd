@@ -51,7 +51,7 @@ func _init(panel: LayersPanel) -> void:
 func open(row: LayerRow, screen_pos: Vector2) -> void:
 	ctx_row = row
 	ctx_pos = screen_pos
-	ctx_layer_ids = _panel._layer_batch(row.layer_id)
+	ctx_layer_ids = _panel._vis.layer_batch(row.layer_id)
 	if ctx_layer_ids.size() > 1:
 		_open_multi(screen_pos)
 		return
