@@ -118,7 +118,7 @@ static func hull_refusal(doc: AssetDocument, target: int, others: Array[int]) ->
 ## right answer, and copying the target's would collide under the parent-name pattern the moment a sibling
 ## shares its layer (see CLAUDE.md "Parent-name pattern"). A hull side that exactly retraces one candidate's
 ## own boundary edge (both endpoints survive as adjacent hull corners) copies that edge's curve across via
-## `TopologyOps.copy_edge_curve` -- but ONLY when it bows OUTWARD (`_hull_edge_bows_outward`), so two circles hull into a
+## `CurveEdgeOps.copy_edge_curve` -- but ONLY when it bows OUTWARD (`_hull_edge_bows_outward`), so two circles hull into a
 ## true round-ended capsule while an inward bow between two hull corners is deliberately clipped to a
 ## straight chord. Every candidate is then removed via `CompoundOps.delete_parts` (`TopologyDelete.delete_shape` per outline: its own
 ## now-orphaned edges/vertices ride along for free, and a compound member takes only itself --
@@ -127,7 +127,7 @@ static func hull_refusal(doc: AssetDocument, target: int, others: Array[int]) ->
 ##
 ## `delete_originals` false is Hull's keep mode (the toolbar's sticky right-click / the panel's checkbox,
 ## .claude/docs/TOPOLOGY_OPS.md "Hull"): the candidates all stay, and the hull becomes a BACKDROP -- it
-## takes the layer and slot of the BACKMOST candidate (true paint order, `TopologyOps.paint_rank`) and sits directly
+## takes the layer and slot of the BACKMOST candidate (true paint order, `ZOrderOps.paint_rank`) and sits directly
 ## behind it, so every original still shows on top and only the gaps between them fill. Only the PAINT comes
 ## from the target: its own slot could bury every original behind the hull.
 static func hull_faces(doc: AssetDocument, target: int, others: Array[int], delete_originals: bool = true) -> int:
@@ -146,7 +146,7 @@ static func hull_faces(doc: AssetDocument, target: int, others: Array[int], dele
 	var slot_fid := target
 	if not delete_originals:
 		for fid in candidates:
-			if TopologyOps.paint_rank(doc, fid) < TopologyOps.paint_rank(doc, slot_fid):
+			if ZOrderOps.paint_rank(doc, fid) < ZOrderOps.paint_rank(doc, slot_fid):
 				slot_fid = fid
 	var layer := doc.faces.get_face(slot_fid).layer
 	var donor := doc.faces.get_face(target)
@@ -174,7 +174,7 @@ static func hull_faces(doc: AssetDocument, target: int, others: Array[int], dele
 			continue
 		var se := doc.edges.get_edge(seid)
 		if se.is_curved() and _hull_edge_bows_outward(se, doc.vertices.get_pos(sa), doc.vertices.get_pos(sb), hull):
-			TopologyOps.copy_edge_curve(doc, sa, sb, va, vb)
+			CurveEdgeOps.copy_edge_curve(doc, sa, sb, va, vb)
 	var nfid := doc.faces.add(hull_verts, layer, fill)
 	if gradient != null:
 		doc.faces.set_gradient(nfid, gradient.clone())

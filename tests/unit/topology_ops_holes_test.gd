@@ -129,7 +129,7 @@ func test_flip_shape_reverses_every_ring() -> void:
 	var doc := _doc()
 	var d := Fx.donut(doc, _layer(doc), Vector2i(0, 0), 10, 3)
 	var before_hole: PackedInt32Array = (d["hole"] as PackedInt32Array).duplicate()
-	TopologyOps.flip_shape(doc, TopologyQueries.shape_component(doc, int(d["face"])), TopologyOps.FlipDir.HORIZONTAL)
+	TransformOps.flip_shape(doc, TopologyQueries.shape_component(doc, int(d["face"])), TransformOps.FlipDir.HORIZONTAL)
 	var f := doc.faces.get_face(int(d["face"]))
 	var expected := before_hole.duplicate()
 	expected.reverse()
@@ -169,7 +169,7 @@ func test_simplify_and_mirror_take_a_holed_face() -> void:
 	var fid := int(d["face"])
 	assert_eq(ShapeSimplify.refusal(doc, [fid] as Array[int]), "")  # Simplify reduces every ring (SIMPLIFY.md)
 	var target := TopologyQueries.shape_component(doc, fid)
-	assert_eq(ShapeMirror.refusal(doc, target, TopologyOps.MirrorShapeDir.LEFT_TO_RIGHT), "")  # Mirror images every ring (MIRROR.md)
+	assert_eq(ShapeMirror.refusal(doc, target, TransformOps.MirrorShapeDir.LEFT_TO_RIGHT), "")  # Mirror images every ring (MIRROR.md)
 	assert_ne(CompoundOps.holed_refusal(doc, fid), "")
 
 

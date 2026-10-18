@@ -45,7 +45,7 @@ Everything generated goes through the same four steps, so a preview, a commit an
 
 1. **`OutlineSource`** (`features/outline_source.gd`) — what is wrapped: `of_layer(id)` (a layer family, the recipe's
    source toggles deciding what counts) or `of_faces(doc, face_ids, line_ids, whole_shapes)` (an explicit set, held
-   back to front by `TopologyOps.paint_rank`, the backmost as the `anchor`; hidden / degenerate / Layer Outline faces
+   back to front by `ZOrderOps.paint_rank`, the backmost as the `anchor`; hidden / degenerate / Layer Outline faces
    dropped; the per-shape exclusion ignored — an explicit selection is an explicit request). It only dispatches;
    what counts as art stays in `OutlineContent` (`is_art_face`, `is_content_face`, `collect`, `collect_faces`).
 2. **`LayerOutline.plan_source(doc, source, recipe, clamp)`** — pure: the union of the art, the recipe's merge and

@@ -376,7 +376,7 @@ static func _hole_side(hole: PackedVector2Array, ca: Vector2, cb: Vector2, keep_
 ## curve/name/hidden untouched for free rather than needing a copy. If some other face still needs the original
 ## untouched (two shapes explicitly glued together along that edge via a shared vertex -- rare, but
 ## the same vertex-sharing this op otherwise refuses to introduce), it's left alone and a fresh edge
-## is minted instead, with the curve copied across (`TopologyOps.copy_edge_curve`) so a bowed boundary keeps
+## is minted instead, with the curve copied across (`CurveEdgeOps.copy_edge_curve`) so a bowed boundary keeps
 ## its bow on the new half too.
 static func _rewire_split_boundary_edge(doc: AssetDocument, old_v: int, keep_v: int, new_v: int, layer: int) -> void:
 	var eid := doc.edges.find_between(old_v, keep_v)
@@ -395,7 +395,7 @@ static func _rewire_split_boundary_edge(doc: AssetDocument, old_v: int, keep_v: 
 			doc.edges.set_endpoints(eid, e.a, new_v)
 		return
 	TopologyOps.connect_vertices(doc, new_v, keep_v, layer)
-	TopologyOps.copy_edge_curve(doc, old_v, keep_v, new_v, keep_v)
+	CurveEdgeOps.copy_edge_curve(doc, old_v, keep_v, new_v, keep_v)
 
 
 ## Cuts `face_id` into two faces along a new straight edge between `a` and `b` (both must already be

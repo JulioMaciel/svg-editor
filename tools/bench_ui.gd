@@ -185,7 +185,7 @@ func _breakdown(seeds: Array[int], tool: EditTool) -> void:
 	for v in tool._move_vertices:
 		vset[v] = true
 	var parts := {
-		"  gradient_faces_fully_in": func() -> void: TopologyOps.gradient_faces_fully_in(_shell._doc, vset),
+		"  gradient_faces_fully_in": func() -> void: TransformOps.gradient_faces_fully_in(_shell._doc, vset),
 		"  shape instances": func() -> void: ShapeComponentOps.instances_intersecting_vertex_set(_shell._doc, tool._move_vertices),
 		"  layer instances": func() -> void: ComponentOps.instances_intersecting_vertex_set(_shell._doc, tool._move_vertices),
 		"  snapshot box": func() -> void: tool._snapshot_move_box(),

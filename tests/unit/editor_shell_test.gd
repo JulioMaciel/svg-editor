@@ -1027,7 +1027,7 @@ func test_canvas_selection_change_still_refreshes_the_layers_panel() -> void:
 
 func test_flip_logs_its_axis_and_counts() -> void:
 	var s: Dictionary = await _toolbar_shell(true)
-	(s["shell"] as EditorShell)._shape_ops.flip(TopologyOps.FlipDir.HORIZONTAL)
+	(s["shell"] as EditorShell)._shape_ops.flip(TransformOps.FlipDir.HORIZONTAL)
 	assert_eq(LogCapture.lines("[flip]"), PackedStringArray(["[flip] axis=HORIZONTAL faces=1 v=4"]))
 
 

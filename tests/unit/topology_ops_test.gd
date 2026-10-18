@@ -588,7 +588,7 @@ func test_enclosing_loop_finds_square() -> void:
 	var doc := AssetDocument.new()
 	var layer := doc.layers.order()[0]
 	var corners := _square_edges_only(doc, layer, Vector2i(0, 0), 4)
-	var loop := TopologyOps.enclosing_loop(doc, Vector2(2, 2))
+	var loop := FillLoop.enclosing_loop(doc, Vector2(2, 2))
 	var sorted_loop := loop.duplicate()
 	sorted_loop.sort()
 	var sorted_corners := corners.duplicate()
@@ -600,7 +600,7 @@ func test_enclosing_loop_empty_when_outside() -> void:
 	var doc := AssetDocument.new()
 	var layer := doc.layers.order()[0]
 	_square_edges_only(doc, layer, Vector2i(0, 0), 4)
-	assert_empty(TopologyOps.enclosing_loop(doc, Vector2(10, 10)))
+	assert_empty(FillLoop.enclosing_loop(doc, Vector2(10, 10)))
 
 
 func test_enclosing_loop_picks_minimal_of_two_adjacent() -> void:
@@ -620,7 +620,7 @@ func test_enclosing_loop_picks_minimal_of_two_adjacent() -> void:
 	doc.edges.add(e, f, layer)
 	doc.edges.add(f, a, layer)
 	doc.edges.add(b, e, layer)  # shared middle edge
-	var loop := TopologyOps.enclosing_loop(doc, Vector2(2, 2))
+	var loop := FillLoop.enclosing_loop(doc, Vector2(2, 2))
 	assert_size(loop, 4)
 	var s := loop.duplicate()
 	s.sort()
@@ -636,7 +636,7 @@ func test_enclosing_loop_ignores_hidden_layer() -> void:
 	var layer := doc.layers.order()[0]
 	_square_edges_only(doc, layer, Vector2i(0, 0), 4)
 	doc.layers.set_visible(layer, false)
-	assert_empty(TopologyOps.enclosing_loop(doc, Vector2(2, 2)))
+	assert_empty(FillLoop.enclosing_loop(doc, Vector2(2, 2)))
 
 
 func test_enclosing_loop_ignores_locked_layer() -> void:
@@ -644,7 +644,7 @@ func test_enclosing_loop_ignores_locked_layer() -> void:
 	var layer := doc.layers.order()[0]
 	_square_edges_only(doc, layer, Vector2i(0, 0), 4)
 	doc.layers.set_locked(layer, true)
-	assert_empty(TopologyOps.enclosing_loop(doc, Vector2(2, 2)))
+	assert_empty(FillLoop.enclosing_loop(doc, Vector2(2, 2)))
 
 
 func test_delete_layer_removes_its_entities() -> void:
@@ -846,7 +846,7 @@ func test_flip_shape_horizontal_reflects_positions_in_place() -> void:
 	var target := TopologyQueries.connected_component(doc, SelectionModel.Kind.FACE, fid)
 	var v_count := doc.vertices.size()
 	var e_count := doc.edges.size()
-	TopologyOps.flip_shape(doc, target, TopologyOps.FlipDir.HORIZONTAL)
+	TransformOps.flip_shape(doc, target, TransformOps.FlipDir.HORIZONTAL)
 	assert_eq(doc.vertices.size(), v_count)
 	assert_eq(doc.edges.size(), e_count)
 	assert_eq(doc.faces.size(), 1)
@@ -874,7 +874,7 @@ func test_flip_shape_vertical_reflects_y() -> void:
 		doc.edges.add(loop[i], loop[(i + 1) % loop.size()], layer)
 	var fid := doc.faces.add(loop, layer, Color.RED)
 	var target := TopologyQueries.connected_component(doc, SelectionModel.Kind.FACE, fid)
-	TopologyOps.flip_shape(doc, target, TopologyOps.FlipDir.VERTICAL)
+	TransformOps.flip_shape(doc, target, TransformOps.FlipDir.VERTICAL)
 	assert_eq(doc.vertices.get_pos(v_top), Vector2(5, 10))
 	assert_eq(doc.vertices.get_pos(v_ur), Vector2(10, 7))
 	assert_eq(doc.vertices.get_pos(v_lr), Vector2(10, 3))
@@ -905,8 +905,8 @@ func test_flip_shape_twice_is_identity() -> void:
 	for v in loop:
 		orig_positions[int(v)] = doc.vertices.get_pos(int(v))
 	var target := TopologyQueries.connected_component(doc, SelectionModel.Kind.FACE, fid)
-	TopologyOps.flip_shape(doc, target, TopologyOps.FlipDir.HORIZONTAL)
-	TopologyOps.flip_shape(doc, target, TopologyOps.FlipDir.HORIZONTAL)
+	TransformOps.flip_shape(doc, target, TransformOps.FlipDir.HORIZONTAL)
+	TransformOps.flip_shape(doc, target, TransformOps.FlipDir.HORIZONTAL)
 	for v in loop:
 		assert_eq(doc.vertices.get_pos(int(v)), orig_positions[int(v)])
 	assert_eq(doc.faces.get_face(fid).loop, orig_loop)
@@ -933,7 +933,7 @@ func test_flip_shape_mirrors_face_gradient_axis() -> void:
 	g.p1 = Vector2(8, 5)
 	doc.faces.set_gradient(fid, g)
 	var target := TopologyQueries.connected_component(doc, SelectionModel.Kind.FACE, fid)
-	TopologyOps.flip_shape(doc, target, TopologyOps.FlipDir.HORIZONTAL)
+	TransformOps.flip_shape(doc, target, TransformOps.FlipDir.HORIZONTAL)
 	# bbox x range 0..10 -> axis2 = 10, so (x, y) mirrors to (10 - x, y)
 	var flipped := doc.faces.get_face(fid).gradient
 	assert_eq(flipped.p0, Vector2(8, 5))
@@ -955,11 +955,11 @@ func test_gradient_faces_fully_in_requires_every_loop_vertex_and_a_gradient() ->
 	var full_vset: Dictionary = {}
 	for v in loop:
 		full_vset[int(v)] = true
-	assert_eq(TopologyOps.gradient_faces_fully_in(doc, full_vset), [fid])  # plain_fid has no gradient
+	assert_eq(TransformOps.gradient_faces_fully_in(doc, full_vset), [fid])  # plain_fid has no gradient
 
 	var partial_vset: Dictionary = full_vset.duplicate()
 	partial_vset.erase(int(loop[0]))
-	assert_empty(TopologyOps.gradient_faces_fully_in(doc, partial_vset))
+	assert_empty(TransformOps.gradient_faces_fully_in(doc, partial_vset))
 
 
 func test_flip_shape_mirrors_curve_control_offsets() -> void:
@@ -973,7 +973,7 @@ func test_flip_shape_mirrors_curve_control_offsets() -> void:
 	e.cp1 = Vector2(1.5, -2.0)
 	e.extra_cp1 = [Vector2(0.5, 0.5)]
 	var target := TopologyQueries.connected_component(doc, SelectionModel.Kind.EDGE, eid)
-	TopologyOps.flip_shape(doc, target, TopologyOps.FlipDir.HORIZONTAL)
+	TransformOps.flip_shape(doc, target, TransformOps.FlipDir.HORIZONTAL)
 	assert_eq(doc.edges.get_edge(eid).cp1, Vector2(-1.5, -2.0))
 	assert_eq(doc.edges.get_edge(eid).extra_cp1, [Vector2(-0.5, 0.5)])
 
@@ -990,7 +990,7 @@ func test_flip_shape_on_a_faceless_edge_chain() -> void:
 	var eid2 := doc.edges.add(vb, vc, layer)
 	var target := TopologyQueries.connected_component(doc, SelectionModel.Kind.EDGE, eid1)
 	assert_true(target["edges"].has(eid2))  # confirms the chain floods to both edges
-	TopologyOps.flip_shape(doc, target, TopologyOps.FlipDir.HORIZONTAL)
+	TransformOps.flip_shape(doc, target, TransformOps.FlipDir.HORIZONTAL)
 	assert_eq(doc.vertices.get_pos(va), Vector2(10, 0))
 	assert_eq(doc.vertices.get_pos(vb), Vector2(0, 0))
 	assert_eq(doc.vertices.get_pos(vc), Vector2(0, 4))

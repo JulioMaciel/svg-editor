@@ -3,8 +3,8 @@ extends PopupPanel
 ## Small floating panel listing a set of directions as icon buttons -- backs the Mirror Shape,
 ## Copy Curve, AND Flip Shape toolbar trigger buttons (ToolBar owns one button per family; this is
 ## where the actual direction gets picked). `setup()` configures which glyph family + tooltips +
-## direction set to use, called once after `.new()`; defaults to all 4 TopologyOps.MirrorShapeDir
-## values (Mirror Shape/Copy Curve), but Flip Shape passes its own 2-entry TopologyOps.FlipDir set.
+## direction set to use, called once after `.new()`; defaults to all 4 TransformOps.MirrorShapeDir
+## values (Mirror Shape/Copy Curve), but Flip Shape passes its own 2-entry TransformOps.FlipDir set.
 ## `open_near` (same idiom as TileGridScalePopup.open_near) can be called repeatedly. Picking a
 ## direction emits dir_chosen and closes; clicking outside just closes (no signal). Hovering a
 ## direction emits dir_hovered(dir), leaving it (or the popup closing) dir_hovered(-1) -- Mirror
@@ -16,8 +16,8 @@ signal dir_hovered(dir: int)  ## -1: nothing hovered any more
 const BTN_SIZE := Vector2(44, 44)
 const MARGIN := 8.0
 const DIRS: Array[int] = [
-	TopologyOps.MirrorShapeDir.LEFT_TO_RIGHT, TopologyOps.MirrorShapeDir.RIGHT_TO_LEFT,
-	TopologyOps.MirrorShapeDir.TOP_TO_BOTTOM, TopologyOps.MirrorShapeDir.BOTTOM_TO_TOP,
+	TransformOps.MirrorShapeDir.LEFT_TO_RIGHT, TransformOps.MirrorShapeDir.RIGHT_TO_LEFT,
+	TransformOps.MirrorShapeDir.TOP_TO_BOTTOM, TransformOps.MirrorShapeDir.BOTTOM_TO_TOP,
 ]
 
 var _hb := HBoxContainer.new()
@@ -32,10 +32,10 @@ func _ready() -> void:
 	popup_hide.connect(func() -> void: dir_hovered.emit(-1))
 
 
-## Builds one direction button per entry in `dirs` (default: all 4 TopologyOps.MirrorShapeDir
+## Builds one direction button per entry in `dirs` (default: all 4 TransformOps.MirrorShapeDir
 ## values) -- call once, right after `.new()`. `glyph` is the per-direction ToolButton glyph to
 ## draw (Glyph.MIRROR_SHAPE/MIRROR_CURVE/FLIP); `tooltips` keyed by the same int space as `dirs`
-## (a TopologyOps.MirrorShapeDir or TopologyOps.FlipDir value, both plain ints).
+## (a TransformOps.MirrorShapeDir or TransformOps.FlipDir value, both plain ints).
 func setup(glyph: int, tooltips: Dictionary[int, String], dirs: Array[int] = DIRS) -> void:
 	for dir in dirs:
 		var b := ToolButton.new()

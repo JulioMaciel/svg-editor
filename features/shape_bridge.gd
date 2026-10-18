@@ -71,7 +71,7 @@ static func plan(doc: AssetDocument, vids: Array[int], keep: int) -> Dictionary:
 	var shapes: Array[int] = pairing["pair"]
 	var provisional := keep == -1
 	if provisional:
-		keep = shapes[0] if TopologyOps.paint_rank(doc, shapes[0]) < TopologyOps.paint_rank(doc, shapes[1]) else shapes[1]
+		keep = shapes[0] if ZOrderOps.paint_rank(doc, shapes[0]) < ZOrderOps.paint_rank(doc, shapes[1]) else shapes[1]
 	elif not shapes.has(keep):
 		return _refuse("f%d is not one of the two shapes being joined" % keep)
 	var gone := shapes[1] if keep == shapes[0] else shapes[0]

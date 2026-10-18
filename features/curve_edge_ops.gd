@@ -9,7 +9,7 @@ extends RefCounted
 ## -- the curve-only counterpart to Mirror Shape (ShapeMirror). Unlike it, this never creates,
 ## deletes, or moves a vertex or edge; it only overwrites curve fields on an edge that's already
 ## there (typically produced by Mirror Shape or a hand-authored symmetric shape). `dir` picks the
-## mirror axis + which side is authoritative, same `TopologyOps.MirrorShapeDir` as Mirror Shape. A keep-side
+## mirror axis + which side is authoritative, same `TransformOps.MirrorShapeDir` as Mirror Shape. A keep-side
 ## edge whose mirror image can't be found (no vertex at the reflected position, or no edge between
 ## the two reflected vertices) is silently left alone -- an unpaired edge in the selection is not an
 ## error. Returns the ids of edges actually overwritten.
@@ -22,9 +22,9 @@ static func mirror_edge_curves(doc: AssetDocument, edge_ids: Array, dir: int) ->
 			vertex_ids.append(e.b)
 	if vertex_ids.size() < 2:
 		return []
-	var axis_vertical := dir == TopologyOps.MirrorShapeDir.LEFT_TO_RIGHT or dir == TopologyOps.MirrorShapeDir.RIGHT_TO_LEFT
-	var keep_low := dir == TopologyOps.MirrorShapeDir.LEFT_TO_RIGHT or dir == TopologyOps.MirrorShapeDir.TOP_TO_BOTTOM
-	var bbox := TopologyOps.vertex_bbox(doc, vertex_ids)
+	var axis_vertical := dir == TransformOps.MirrorShapeDir.LEFT_TO_RIGHT or dir == TransformOps.MirrorShapeDir.RIGHT_TO_LEFT
+	var keep_low := dir == TransformOps.MirrorShapeDir.LEFT_TO_RIGHT or dir == TransformOps.MirrorShapeDir.TOP_TO_BOTTOM
+	var bbox := TransformOps.vertex_bbox(doc, vertex_ids)
 	var min_v: Vector2 = bbox["min"]
 	var max_v: Vector2 = bbox["max"]
 	var axis2 := (min_v.x + max_v.x) if axis_vertical else (min_v.y + max_v.y)
@@ -58,14 +58,14 @@ static func mirror_edge_curves(doc: AssetDocument, edge_ids: Array, dir: int) ->
 		if target_eid == -1 or target_eid == eid:
 			continue
 		var te := doc.edges.get_edge(target_eid)
-		var m_cp1 := TopologyOps.mirror_offset(e.cp1, axis_vertical)
-		var m_cp2 := TopologyOps.mirror_offset(e.cp2, axis_vertical)
+		var m_cp1 := TransformOps.mirror_offset(e.cp1, axis_vertical)
+		var m_cp2 := TransformOps.mirror_offset(e.cp2, axis_vertical)
 		var m_extra_cp1: Array[Vector2] = []
 		for v in e.extra_cp1:
-			m_extra_cp1.append(TopologyOps.mirror_offset(v, axis_vertical))
+			m_extra_cp1.append(TransformOps.mirror_offset(v, axis_vertical))
 		var m_extra_cp2: Array[Vector2] = []
 		for v in e.extra_cp2:
-			m_extra_cp2.append(TopologyOps.mirror_offset(v, axis_vertical))
+			m_extra_cp2.append(TransformOps.mirror_offset(v, axis_vertical))
 		te.curve = e.curve
 		# CUBIC's cp1/cp2 (and their extra_cp1/extra_cp2 "force" handles, see CLAUDE.md "Multi-handle
 		# curved edges") are endpoint-relative (cp1/extra_cp1 near a, cp2/extra_cp2 near b) -- if the
@@ -301,3 +301,49 @@ static func common_curve_kind(doc: AssetDocument, edge_ids: Array[int]) -> int:
 		elif kind != e.curve:
 			return -1
 	return kind
+
+
+## Copies edge-curve data (kind + control-point offsets) from the edge running `src_from` ->
+## `src_to` onto the edge running `dst_from` -> `dst_to`, so a bowed source edge makes its
+## counterpart bow too instead of cutting a straight chord across the bulge -- cp1/cp2 are stored as
+## *relative* offsets (see EdgeData's class doc), so copying them verbatim reproduces the same
+## relative bow at the destination edge's own endpoints for free, already on whatever grid the
+## source handles were already snapped to. No real curve-offset math (Minkowski sum) is attempted,
+## same "cheap approximation" every other offset helper in this file (`ScaleOps._inset_loop`) accepts.
+## QUAD's single control point is anchored to the chord midpoint, so
+## it copies as-is regardless of either edge's stored a/b direction; CUBIC's two handles are each
+## anchored to a specific endpoint (Inkscape-style), so they're swapped whenever the source and
+## destination edges disagree on which way they're stored relative to the shared loop-walk
+## direction. No-op if either edge is missing. Used by `VertexEdgeOps.split_face` (dst is the new half's own rewired boundary edge).
+static func copy_edge_curve(doc: AssetDocument, src_from: int, src_to: int,
+		dst_from: int, dst_to: int) -> void:
+	var src_eid := doc.edges.find_between(src_from, src_to)
+	var dst_eid := doc.edges.find_between(dst_from, dst_to)
+	if src_eid == -1 or dst_eid == -1:
+		return
+	var se := doc.edges.get_edge(src_eid)
+	var de := doc.edges.get_edge(dst_eid)
+	de.curve = se.curve
+	if se.curve == EdgeData.CurveKind.STRAIGHT:
+		de.cp1 = Vector2.ZERO
+		de.cp2 = Vector2.ZERO
+		de.extra_cp1.clear()
+		de.extra_cp2.clear()
+		return
+	if se.curve == EdgeData.CurveKind.QUAD:
+		de.cp1 = se.cp1
+		de.cp2 = Vector2.ZERO
+		de.extra_cp1 = se.extra_cp1.duplicate()
+		de.extra_cp2.clear()
+		return
+	var flip := (se.a != src_from) != (de.a != dst_from)
+	if flip:
+		de.cp1 = se.cp2
+		de.cp2 = se.cp1
+		de.extra_cp1 = se.extra_cp2.duplicate()
+		de.extra_cp2 = se.extra_cp1.duplicate()
+	else:
+		de.cp1 = se.cp1
+		de.cp2 = se.cp2
+		de.extra_cp1 = se.extra_cp1.duplicate()
+		de.extra_cp2 = se.extra_cp2.duplicate()

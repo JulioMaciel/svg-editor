@@ -135,8 +135,8 @@ func on_hover(cell: Vector2i) -> void:
 		ctx.canvas.previews.clear_insert()
 	# Face mode over empty enclosed space: a click fills that loop — preview the region.
 	if mode == Mode.FACE and hit["kind"] == Picker.NONE:
-		var loop := TopologyOps.enclosing_loop(ctx.doc, ctx.canvas.cursor_world())
-		if loop.size() >= 3 and not TopologyOps.face_exists_for_loop(ctx.doc, loop):
+		var loop := FillLoop.enclosing_loop(ctx.doc, ctx.canvas.cursor_world())
+		if loop.size() >= 3 and not FillLoop.face_exists_for_loop(ctx.doc, loop):
 			ctx.canvas.previews.set_fill(_loop_cells(loop))
 		else:
 			ctx.canvas.previews.clear_fill()
@@ -615,7 +615,7 @@ func _edge_tangent_away(edge_id: int, v: int) -> Vector2:
 func _try_fill() -> bool:
 	if ctx.canvas == null:
 		return false
-	var loop := TopologyOps.enclosing_loop(ctx.doc, ctx.canvas.cursor_world())
+	var loop := FillLoop.enclosing_loop(ctx.doc, ctx.canvas.cursor_world())
 	if loop.size() < 3:
 		return false
 	ctx.begin_change()
@@ -1094,7 +1094,7 @@ func _begin_move_from_selection() -> void:
 		_orig_pos[id] = ctx.doc.vertices.get_pos(id)
 	_move_one_point = MoveLanding.is_one_point(_orig_pos.values())
 	_orig_gradient.clear()
-	for fid in TopologyOps.gradient_faces_fully_in(ctx.doc, vset):
+	for fid in TransformOps.gradient_faces_fully_in(ctx.doc, vset):
 		var f := ctx.doc.faces.get_face(fid)
 		_orig_gradient[fid] = {"p0": f.gradient.p0, "p1": f.gradient.p1}
 	_move_shape_instances.clear()

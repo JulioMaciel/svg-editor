@@ -6,7 +6,7 @@ extends RefCounted
 ## what counts as art stays in `OutlineContent`, so a preview, a commit and a refusal cannot disagree about it.
 ## See .claude/docs/OUTLINE.md and LAYER_OUTLINES.md.
 ##
-## A FACES source holds its art faces BACK TO FRONT (`TopologyOps.paint_rank`) and an `anchor` -- the backmost one --
+## A FACES source holds its art faces BACK TO FRONT (`ZOrderOps.paint_rank`) and an `anchor` -- the backmost one --
 ## so the silhouette it generates can sit directly behind it (`FaceStore.place_behind`), exactly where the art paints
 ## over the rim and only the rim shows, the way a layer's outline sits at the back of its layer.
 
@@ -49,7 +49,7 @@ static func of_faces(doc: AssetDocument, p_face_ids: Array[int], p_line_ids: Arr
 			if seen.has(member) or not OutlineContent.is_art_face(doc, doc.faces.get_face(member)):
 				continue
 			seen[member] = true
-			var rank := TopologyOps.paint_rank(doc, member)
+			var rank := ZOrderOps.paint_rank(doc, member)
 			ranked.append({"fid": member, "rank": rank})
 	ranked.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
 		var ra: Vector2i = a["rank"]

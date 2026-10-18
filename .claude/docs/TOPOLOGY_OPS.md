@@ -73,7 +73,7 @@ face is placed where the target sat (`place_behind`). Name/side tags are deliber
 anyone — collapsing several shapes' tags has no single right answer, and copying the target's would collide
 under the parent-name pattern the moment a sibling shares its layer. A hull side that exactly retraces one
 candidate's own boundary edge (both endpoints survive as adjacent hull corners) copies that edge's curve
-across (`TopologyOps.copy_edge_curve`, the same helper `split_face` uses) **only when it bows OUTWARD** of the straight
+across (`CurveEdgeOps.copy_edge_curve`, the same helper `split_face` uses) **only when it bows OUTWARD** of the straight
 hull (`_hull_edge_bows_outward`, a one-point midpoint-vs-polygon probe) — so two circles hull into a true
 round-ended capsule (both of a circle's near-swallowed-corner arcs survive since its OTHER two corners keep
 both their adjacent boundary edges), while an inward bow between two surviving hull corners is deliberately
@@ -87,7 +87,7 @@ disabled button; the shared wiring is `ToolBar._wire_right_click_mode`; both con
 `TargetOpController.set_hull_delete`. Legality is the same in both modes.
 
 In keep mode (`hull_faces(..., delete_originals = false)`) nothing is deleted, and the hull becomes a
-BACKDROP. It takes the layer and slot of the BACKMOST candidate (true paint order, `TopologyOps.paint_rank`)
+BACKDROP. It takes the layer and slot of the BACKMOST candidate (true paint order, `ZOrderOps.paint_rank`)
 and sits directly behind it, so every original still shows on top and only the gaps between them fill; only
 the PAINT comes from the target. The target's own slot (the delete mode's rule) could bury every original
 behind it. The hull's vertices are fresh as ever, so the originals stay separate shapes.

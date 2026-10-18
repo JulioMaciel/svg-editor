@@ -322,7 +322,7 @@ class _Glyph extends Control:
 				# Dashed axis (perpendicular to the mirror direction, same idiom as MIRROR's) plus a
 				# single arrow showing which side wins -- one shared glyph reused for all 4 directions,
 				# distinguished only by `mirror_dir`.
-				var vertical_axis := mirror_dir == TopologyOps.MirrorShapeDir.LEFT_TO_RIGHT or mirror_dir == TopologyOps.MirrorShapeDir.RIGHT_TO_LEFT
+				var vertical_axis := mirror_dir == TransformOps.MirrorShapeDir.LEFT_TO_RIGHT or mirror_dir == TransformOps.MirrorShapeDir.RIGHT_TO_LEFT
 				if vertical_axis:
 					var dash_y := -r
 					while dash_y < r:
@@ -335,13 +335,13 @@ class _Glyph extends Control:
 						dash_x += 5.0
 				var arrow_dir := Vector2.RIGHT
 				match mirror_dir:
-					TopologyOps.MirrorShapeDir.LEFT_TO_RIGHT:
+					TransformOps.MirrorShapeDir.LEFT_TO_RIGHT:
 						arrow_dir = Vector2.RIGHT
-					TopologyOps.MirrorShapeDir.RIGHT_TO_LEFT:
+					TransformOps.MirrorShapeDir.RIGHT_TO_LEFT:
 						arrow_dir = Vector2.LEFT
-					TopologyOps.MirrorShapeDir.TOP_TO_BOTTOM:
+					TransformOps.MirrorShapeDir.TOP_TO_BOTTOM:
 						arrow_dir = Vector2.DOWN
-					TopologyOps.MirrorShapeDir.BOTTOM_TO_TOP:
+					TransformOps.MirrorShapeDir.BOTTOM_TO_TOP:
 						arrow_dir = Vector2.UP
 				var tip := c + arrow_dir * r * 0.9
 				var tail := c - arrow_dir * r * 0.3
@@ -353,7 +353,7 @@ class _Glyph extends Control:
 				# Same dashed-axis idiom as MIRROR_SHAPE, but the arrow itself bows (like CURVE's glyph,
 				# with a dot at its control point) instead of staying straight -- reads as "copies the
 				# bend", not just "copies the side", distinguishing it from MIRROR_SHAPE's plain arrow.
-				var vertical_axis2 := mirror_dir == TopologyOps.MirrorShapeDir.LEFT_TO_RIGHT or mirror_dir == TopologyOps.MirrorShapeDir.RIGHT_TO_LEFT
+				var vertical_axis2 := mirror_dir == TransformOps.MirrorShapeDir.LEFT_TO_RIGHT or mirror_dir == TransformOps.MirrorShapeDir.RIGHT_TO_LEFT
 				if vertical_axis2:
 					var dash_y2 := -r
 					while dash_y2 < r:
@@ -366,13 +366,13 @@ class _Glyph extends Control:
 						dash_x2 += 5.0
 				var arrow_dir2 := Vector2.RIGHT
 				match mirror_dir:
-					TopologyOps.MirrorShapeDir.LEFT_TO_RIGHT:
+					TransformOps.MirrorShapeDir.LEFT_TO_RIGHT:
 						arrow_dir2 = Vector2.RIGHT
-					TopologyOps.MirrorShapeDir.RIGHT_TO_LEFT:
+					TransformOps.MirrorShapeDir.RIGHT_TO_LEFT:
 						arrow_dir2 = Vector2.LEFT
-					TopologyOps.MirrorShapeDir.TOP_TO_BOTTOM:
+					TransformOps.MirrorShapeDir.TOP_TO_BOTTOM:
 						arrow_dir2 = Vector2.DOWN
-					TopologyOps.MirrorShapeDir.BOTTOM_TO_TOP:
+					TransformOps.MirrorShapeDir.BOTTOM_TO_TOP:
 						arrow_dir2 = Vector2.UP
 				var side2 := Vector2(-arrow_dir2.y, arrow_dir2.x)
 				var tail2 := c - arrow_dir2 * r * 0.3
@@ -624,9 +624,9 @@ class _Glyph extends Control:
 				# double-headed arrow spanning both sides of it -- reads as "swap the two sides"
 				# (symmetric), distinct from MIRROR_SHAPE's single-headed "which side wins" arrow. One
 				# shared glyph reused for both directions inside the 2-button Flip Shape popup,
-				# distinguished only by `mirror_dir` (holds a TopologyOps.FlipDir value here -- the same
+				# distinguished only by `mirror_dir` (holds a TransformOps.FlipDir value here -- the same
 				# plain-int field MIRROR_SHAPE/MIRROR_CURVE already reuse for their own direction enum).
-				var flip_vertical_axis := mirror_dir == TopologyOps.FlipDir.HORIZONTAL
+				var flip_vertical_axis := mirror_dir == TransformOps.FlipDir.HORIZONTAL
 				if flip_vertical_axis:
 					var dash_y := -r
 					while dash_y < r:

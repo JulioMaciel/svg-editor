@@ -30,7 +30,7 @@ const COINCIDENT_EPS := 0.005
 static func _resolve_pivot(doc: AssetDocument, vertex_ids: Array, pivot: Vector2) -> Vector2:
 	if not is_nan(pivot.x) and not is_nan(pivot.y):
 		return pivot
-	var bbox := TopologyOps.vertex_bbox(doc, vertex_ids)
+	var bbox := TransformOps.vertex_bbox(doc, vertex_ids)
 	var min_v: Vector2 = bbox["min"]
 	var max_v: Vector2 = bbox["max"]
 	return (min_v + max_v) * 0.5

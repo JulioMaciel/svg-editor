@@ -101,7 +101,7 @@ Per instance, `_resync_one_instance` does, in order:
    - Edge curve/`cp1`/`cp2`/`extra_cp1`/`extra_cp2`: copied from master, X-negated when flipped (an
      offset, so translation never applies to it — already fully captured by the transformed endpoints).
    - Face loop: rebuilt through the vertex map, **reversed when flipped** (winding correctness, same as
-     `TopologyOps.flip_shape`'s `reversed_loop`). `name` (the Layers panel's shape-row custom name) and
+     `TransformOps.flip_shape`'s `reversed_loop`). `name` (the Layers panel's shape-row custom name) and
      `pattern_recipe` are both always copied verbatim — never overridable. A gradient is cloned with
      `p0`/`p1` transformed the same way — never overridable either. A flat-filled master resolves to
      `instance_color_overrides[master_fid]` if present, else the master's own `fill`.

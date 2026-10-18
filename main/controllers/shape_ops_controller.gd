@@ -24,10 +24,10 @@ func attach_ui(toolbar: ToolBar, ctx: ToolContext, scope: OpScope) -> void:
 	_mirror_popup = DirectionPickerPopup.new()
 	add_child(_mirror_popup)
 	var mirror_tips: Dictionary[int, String] = {
-		TopologyOps.MirrorShapeDir.LEFT_TO_RIGHT: RichTooltip.title("Mirror Left to Right") + "\nReplaces the right side with the mirrored left side\nAxis found from the shape -- hover to preview",
-		TopologyOps.MirrorShapeDir.RIGHT_TO_LEFT: RichTooltip.title("Mirror Right to Left") + "\nReplaces the left side with the mirrored right side\nAxis found from the shape -- hover to preview",
-		TopologyOps.MirrorShapeDir.TOP_TO_BOTTOM: RichTooltip.title("Mirror Top to Bottom") + "\nReplaces the bottom side with the mirrored top side\nAxis found from the shape -- hover to preview",
-		TopologyOps.MirrorShapeDir.BOTTOM_TO_TOP: RichTooltip.title("Mirror Bottom to Top") + "\nReplaces the top side with the mirrored bottom side\nAxis found from the shape -- hover to preview",
+		TransformOps.MirrorShapeDir.LEFT_TO_RIGHT: RichTooltip.title("Mirror Left to Right") + "\nReplaces the right side with the mirrored left side\nAxis found from the shape -- hover to preview",
+		TransformOps.MirrorShapeDir.RIGHT_TO_LEFT: RichTooltip.title("Mirror Right to Left") + "\nReplaces the left side with the mirrored right side\nAxis found from the shape -- hover to preview",
+		TransformOps.MirrorShapeDir.TOP_TO_BOTTOM: RichTooltip.title("Mirror Top to Bottom") + "\nReplaces the bottom side with the mirrored top side\nAxis found from the shape -- hover to preview",
+		TransformOps.MirrorShapeDir.BOTTOM_TO_TOP: RichTooltip.title("Mirror Bottom to Top") + "\nReplaces the top side with the mirrored bottom side\nAxis found from the shape -- hover to preview",
 	}
 	_mirror_popup.setup(ToolButton.Glyph.MIRROR_SHAPE, mirror_tips)
 	_mirror_popup.dir_chosen.connect(mirror)
@@ -35,10 +35,10 @@ func attach_ui(toolbar: ToolBar, ctx: ToolContext, scope: OpScope) -> void:
 	_flip_popup = DirectionPickerPopup.new()
 	add_child(_flip_popup)
 	var flip_tips: Dictionary[int, String] = {
-		TopologyOps.FlipDir.HORIZONTAL: RichTooltip.title("Flip Horizontal") + "\nMirrors in place, left-right about center",
-		TopologyOps.FlipDir.VERTICAL: RichTooltip.title("Flip Vertical") + "\nMirrors in place, top-bottom about center",
+		TransformOps.FlipDir.HORIZONTAL: RichTooltip.title("Flip Horizontal") + "\nMirrors in place, left-right about center",
+		TransformOps.FlipDir.VERTICAL: RichTooltip.title("Flip Vertical") + "\nMirrors in place, top-bottom about center",
 	}
-	_flip_popup.setup(ToolButton.Glyph.FLIP, flip_tips, [TopologyOps.FlipDir.HORIZONTAL, TopologyOps.FlipDir.VERTICAL])
+	_flip_popup.setup(ToolButton.Glyph.FLIP, flip_tips, [TransformOps.FlipDir.HORIZONTAL, TransformOps.FlipDir.VERTICAL])
 	_flip_popup.dir_chosen.connect(flip)
 	toolbar.mirror_shape_menu_requested.connect(_open_mirror_popup)
 	toolbar.flip_shape_menu_requested.connect(_open_flip_popup)
@@ -76,7 +76,7 @@ func mirror(dir: int) -> void:
 	var target := TopologyQueries.selection_target(_ctx.doc, _ctx.selection)
 	if target.is_empty():
 		return
-	var dir_name := DebugLog.enum_name(TopologyOps.MirrorShapeDir.keys(), dir)
+	var dir_name := DebugLog.enum_name(TransformOps.MirrorShapeDir.keys(), dir)
 	var why := ShapeMirror.refusal(_ctx.doc, target, dir)
 	if not why.is_empty():
 		status_message.emit("Mirror: " + why)
@@ -164,10 +164,10 @@ func flip(axis: int) -> void:
 	if target.is_empty():
 		return
 	_ctx.begin_change()
-	TopologyOps.flip_shape(_ctx.doc, target, axis)
+	TransformOps.flip_shape(_ctx.doc, target, axis)
 	_ctx.end_change()
 	var faces: Array = target.get("faces", [])
-	DebugLog.line("[flip] axis=%s faces=%d v=%d" % [DebugLog.enum_name(TopologyOps.FlipDir.keys(), axis),
+	DebugLog.line("[flip] axis=%s faces=%d v=%d" % [DebugLog.enum_name(TransformOps.FlipDir.keys(), axis),
 		faces.size(), (target.get("vertices", []) as Array).size()])
 	DebugLog.verbose_line("[flip] f=%s" % DebugLog.ids("f", faces))
 
@@ -184,7 +184,7 @@ func mirror_edge_curves(dir: int) -> void:
 	_ctx.begin_change()
 	var touched := CurveEdgeOps.mirror_edge_curves(_ctx.doc, ids, dir)
 	_ctx.end_change()
-	DebugLog.line("[mirror-curve] dir=%s edges=%d" % [DebugLog.enum_name(TopologyOps.MirrorShapeDir.keys(), dir), touched.size()])
+	DebugLog.line("[mirror-curve] dir=%s edges=%d" % [DebugLog.enum_name(TransformOps.MirrorShapeDir.keys(), dir), touched.size()])
 	DebugLog.verbose_line("[mirror-curve] in=%s out=%s" % [DebugLog.ids("e", ids), DebugLog.ids("e", touched)])
 
 

@@ -78,7 +78,7 @@ static func encloser(doc: AssetDocument, fid: int, parts: Dictionary) -> Diction
 	var f := doc.faces.get_face(fid)
 	var inner := FaceBoundarySampler.face_polygon(doc, f)
 	var box := RegionBool.bbox(inner)
-	var rank := TopologyOps.paint_rank(doc, fid)
+	var rank := ZOrderOps.paint_rank(doc, fid)
 	var below: Array[int] = []
 	for id in doc.faces.ids():
 		if id == fid or not ShapeVisibility.face_visible(doc, id):
@@ -86,12 +86,12 @@ static func encloser(doc: AssetDocument, fid: int, parts: Dictionary) -> Diction
 		var c := doc.faces.get_face(id)
 		if c.part_of != -1 or c.loop.size() < 3:
 			continue
-		var r := TopologyOps.paint_rank(doc, id)
+		var r := ZOrderOps.paint_rank(doc, id)
 		if r.x < rank.x or (r.x == rank.x and r.y < rank.y):
 			below.append(id)
 	below.sort_custom(func(a: int, b: int) -> bool:
-		var ra := TopologyOps.paint_rank(doc, a)
-		var rb := TopologyOps.paint_rank(doc, b)
+		var ra := ZOrderOps.paint_rank(doc, a)
+		var rb := ZOrderOps.paint_rank(doc, b)
 		return ra.x > rb.x or (ra.x == rb.x and ra.y > rb.y))
 	for id in below:
 		var c := doc.faces.get_face(id)

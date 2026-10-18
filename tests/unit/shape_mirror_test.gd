@@ -2,9 +2,9 @@ extends "res://tests/framework/test_case.gd"
 ## ShapeMirror (Mirror Shape, .claude/docs/MIRROR.md): the auto axis, the splice / pair / copy rules,
 ## exact curves across the axis, id-mapped images (no welding), Lines, and preview == commit.
 
-const L2R := TopologyOps.MirrorShapeDir.LEFT_TO_RIGHT
-const R2L := TopologyOps.MirrorShapeDir.RIGHT_TO_LEFT
-const T2B := TopologyOps.MirrorShapeDir.TOP_TO_BOTTOM
+const L2R := TransformOps.MirrorShapeDir.LEFT_TO_RIGHT
+const R2L := TransformOps.MirrorShapeDir.RIGHT_TO_LEFT
+const T2B := TransformOps.MirrorShapeDir.TOP_TO_BOTTOM
 
 
 ## A face with fresh vertices + one edge per side, on the doc's first layer unless `layer` is given.

@@ -125,7 +125,7 @@ func nudge(dir: Vector2i) -> void:
 	for vid in vset:
 		var id := int(vid)
 		doc.vertices.set_pos(id, doc.vertices.get_pos(id) + delta)
-	for fid in TopologyOps.gradient_faces_fully_in(doc, vset):
+	for fid in TransformOps.gradient_faces_fully_in(doc, vset):
 		var f2 := doc.faces.get_face(fid)
 		f2.gradient.p0 += delta
 		f2.gradient.p1 += delta

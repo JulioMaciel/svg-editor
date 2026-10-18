@@ -30,7 +30,7 @@ static func mapped_new_seed(seed_id: int, comp: Dictionary, new_ids: Dictionary)
 ## `side_r`), the copy gets each axis's opposite tag and keeps the same name (the icon carries the
 ## distinction, no text swap); otherwise, if the name itself carries a lone left/right cue, the
 ## copy is named with the opposite term instead (legacy behavior for untagged layers, unchanged).
-## The duplicated geometry is then flipped in place (`TopologyOps.flip_shape`, about its own bounding-box
+## The duplicated geometry is then flipped in place (`TransformOps.flip_shape`, about its own bounding-box
 ## center) on whichever axes actually swapped -- horizontally when `side` was left/right, and
 ## independently vertically when `side_v` was top/bottom (both can fire for a shape tagged on both
 ## axes, e.g. "top-left" duplicates into a diagonally-mirrored "bottom-right"); `side_r`
@@ -121,9 +121,9 @@ static func duplicate_layer(doc: AssetDocument, layer_id: int) -> int:
 		if f.part_of != -1 and fmap.has(f.part_of):
 			doc.faces.get_face(int(fmap[fid])).part_of = int(fmap[f.part_of])
 	if flip_h:
-		TopologyOps.flip_shape(doc, {"vertices": vmap.values(), "edges": new_edge_ids, "faces": new_face_ids}, TopologyOps.FlipDir.HORIZONTAL)
+		TransformOps.flip_shape(doc, {"vertices": vmap.values(), "edges": new_edge_ids, "faces": new_face_ids}, TransformOps.FlipDir.HORIZONTAL)
 	if flip_v:
-		TopologyOps.flip_shape(doc, {"vertices": vmap.values(), "edges": new_edge_ids, "faces": new_face_ids}, TopologyOps.FlipDir.VERTICAL)
+		TransformOps.flip_shape(doc, {"vertices": vmap.values(), "edges": new_edge_ids, "faces": new_face_ids}, TransformOps.FlipDir.VERTICAL)
 	return new_id
 
 

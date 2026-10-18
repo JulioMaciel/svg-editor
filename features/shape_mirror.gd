@@ -56,7 +56,7 @@ const PAIR_GROW := 0.05
 enum _Plan { UNTOUCHED, SPLICE, WHOLE_KEEP, WHOLE_REPLACE, COMPLEX }
 
 
-## Why `target` cannot be mirrored in direction `dir` (a TopologyOps.MirrorShapeDir), or "" when it
+## Why `target` cannot be mirrored in direction `dir` (a TransformOps.MirrorShapeDir), or "" when it
 ## can. Checked by the caller BEFORE begin_change(), so a refusal pushes no undo step.
 static func refusal(doc: AssetDocument, target: Dictionary, dir: int) -> String:
 	return String(axis_for(doc, target, dir)["refusal"])
@@ -279,8 +279,8 @@ static func _adjacent_in(seq: PackedInt32Array, a: int, b: int, closed: bool) ->
 # ---------------------------------------------------------------------------------------------
 
 static func _axis(doc: AssetDocument, s: MirrorScope, dir: int) -> Dictionary:
-	var vertical := dir == TopologyOps.MirrorShapeDir.LEFT_TO_RIGHT or dir == TopologyOps.MirrorShapeDir.RIGHT_TO_LEFT
-	var keep_low := dir == TopologyOps.MirrorShapeDir.LEFT_TO_RIGHT or dir == TopologyOps.MirrorShapeDir.TOP_TO_BOTTOM
+	var vertical := dir == TransformOps.MirrorShapeDir.LEFT_TO_RIGHT or dir == TransformOps.MirrorShapeDir.RIGHT_TO_LEFT
+	var keep_low := dir == TransformOps.MirrorShapeDir.LEFT_TO_RIGHT or dir == TransformOps.MirrorShapeDir.TOP_TO_BOTTOM
 	var out := {"refusal": "", "coord": 0.0, "vertical": vertical, "keep_low": keep_low,
 		"mode": AxisMode.BEST_FIT, "u_min": 0.0, "u_max": 0.0}
 	if s.vertices.is_empty():

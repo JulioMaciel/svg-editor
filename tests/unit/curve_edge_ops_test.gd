@@ -16,7 +16,7 @@ func test_mirror_edge_curves_left_to_right_copies_curve_same_orientation() -> vo
 	var l := doc.edges.get_edge(l_edge)
 	l.curve = EdgeData.CurveKind.QUAD
 	l.cp1 = Vector2(1, 3)
-	var touched := CurveEdgeOps.mirror_edge_curves(doc, [l_edge, r_edge], TopologyOps.MirrorShapeDir.LEFT_TO_RIGHT)
+	var touched := CurveEdgeOps.mirror_edge_curves(doc, [l_edge, r_edge], TransformOps.MirrorShapeDir.LEFT_TO_RIGHT)
 	assert_eq(touched, [r_edge])
 	var r := doc.edges.get_edge(r_edge)
 	assert_eq(r.curve, EdgeData.CurveKind.QUAD)
@@ -40,7 +40,7 @@ func test_mirror_edge_curves_right_to_left_copies_curve_same_orientation() -> vo
 	var r := doc.edges.get_edge(r_edge)
 	r.curve = EdgeData.CurveKind.QUAD
 	r.cp1 = Vector2(-1, 3)
-	var touched := CurveEdgeOps.mirror_edge_curves(doc, [l_edge, r_edge], TopologyOps.MirrorShapeDir.RIGHT_TO_LEFT)
+	var touched := CurveEdgeOps.mirror_edge_curves(doc, [l_edge, r_edge], TransformOps.MirrorShapeDir.RIGHT_TO_LEFT)
 	assert_eq(touched, [l_edge])
 	var l := doc.edges.get_edge(l_edge)
 	assert_eq(l.curve, EdgeData.CurveKind.QUAD)
@@ -65,7 +65,7 @@ func test_mirror_edge_curves_swaps_cp_when_partner_reversed() -> void:
 	l.curve = EdgeData.CurveKind.CUBIC
 	l.cp1 = Vector2(1, 3)   # near v1/a
 	l.cp2 = Vector2(2, -1)  # near v2/b
-	CurveEdgeOps.mirror_edge_curves(doc, [l_edge, r_edge], TopologyOps.MirrorShapeDir.LEFT_TO_RIGHT)
+	CurveEdgeOps.mirror_edge_curves(doc, [l_edge, r_edge], TransformOps.MirrorShapeDir.LEFT_TO_RIGHT)
 	var r := doc.edges.get_edge(r_edge)
 	assert_eq(r.curve, EdgeData.CurveKind.CUBIC)
 	# r.a is mirror(v2) -- gets l's cp2 (mirrored), not cp1
@@ -90,7 +90,7 @@ func test_mirror_edge_curves_mirrors_extra_handles_and_swaps_slots_when_reversed
 	l.cp2 = Vector2(2, -1)
 	l.extra_cp1.append(Vector2(1, 1))
 	l.extra_cp2.append(Vector2(2, 2))
-	CurveEdgeOps.mirror_edge_curves(doc, [l_edge, r_edge], TopologyOps.MirrorShapeDir.LEFT_TO_RIGHT)
+	CurveEdgeOps.mirror_edge_curves(doc, [l_edge, r_edge], TransformOps.MirrorShapeDir.LEFT_TO_RIGHT)
 	var r := doc.edges.get_edge(r_edge)
 	# r.a is mirror(v2) -- slots swap: r's extra_cp1 gets l's mirrored extra_cp2, and vice versa
 	assert_eq(r.extra_cp1, [Vector2(-2, 2)])
@@ -114,7 +114,7 @@ func test_mirror_edge_curves_quad_reversed_orientation_does_not_lose_the_bow() -
 	var l := doc.edges.get_edge(l_edge)
 	l.curve = EdgeData.CurveKind.QUAD
 	l.cp1 = Vector2(1, 3)
-	CurveEdgeOps.mirror_edge_curves(doc, [l_edge, r_edge], TopologyOps.MirrorShapeDir.LEFT_TO_RIGHT)
+	CurveEdgeOps.mirror_edge_curves(doc, [l_edge, r_edge], TransformOps.MirrorShapeDir.LEFT_TO_RIGHT)
 	var r := doc.edges.get_edge(r_edge)
 	assert_eq(r.curve, EdgeData.CurveKind.QUAD)
 	assert_eq(r.cp1, Vector2(-1, 3))
@@ -131,7 +131,7 @@ func test_mirror_edge_curves_skips_when_no_mirror_vertex_exists() -> void:
 	var v4 := doc.vertices.add(Vector2i(53, 5))  # deliberately off the x=0/x=2 vertices' mirror line
 	var l_edge := doc.edges.add(v1, v2, layer)
 	var far_edge := doc.edges.add(v3, v4, layer)
-	var touched := CurveEdgeOps.mirror_edge_curves(doc, [l_edge, far_edge], TopologyOps.MirrorShapeDir.LEFT_TO_RIGHT)
+	var touched := CurveEdgeOps.mirror_edge_curves(doc, [l_edge, far_edge], TransformOps.MirrorShapeDir.LEFT_TO_RIGHT)
 	assert_true(touched.is_empty())
 	assert_eq(doc.edges.get_edge(l_edge).curve, EdgeData.CurveKind.STRAIGHT)
 
@@ -149,7 +149,7 @@ func test_mirror_edge_curves_top_to_bottom_flips_y_offset() -> void:
 	var t := doc.edges.get_edge(t_edge)
 	t.curve = EdgeData.CurveKind.QUAD
 	t.cp1 = Vector2(3, 1)
-	CurveEdgeOps.mirror_edge_curves(doc, [t_edge, b_edge], TopologyOps.MirrorShapeDir.TOP_TO_BOTTOM)
+	CurveEdgeOps.mirror_edge_curves(doc, [t_edge, b_edge], TransformOps.MirrorShapeDir.TOP_TO_BOTTOM)
 	var b := doc.edges.get_edge(b_edge)
 	assert_eq(b.curve, EdgeData.CurveKind.QUAD)
 	assert_eq(b.cp1, Vector2(3, -1))

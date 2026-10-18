@@ -19,29 +19,29 @@ func test_pressing_a_direction_button_emits_dir_chosen_and_hides() -> void:
 	p.open_near(Rect2(10, 10, 40, 40))
 	var got: Array[int] = []
 	p.dir_chosen.connect(func(dir: int) -> void: got.append(dir))
-	(p._buttons[TopologyOps.MirrorShapeDir.TOP_TO_BOTTOM] as ToolButton).pressed.emit()
-	assert_eq(got, [TopologyOps.MirrorShapeDir.TOP_TO_BOTTOM])
+	(p._buttons[TransformOps.MirrorShapeDir.TOP_TO_BOTTOM] as ToolButton).pressed.emit()
+	assert_eq(got, [TransformOps.MirrorShapeDir.TOP_TO_BOTTOM])
 	assert_false(p.visible)
 
 
 func test_setup_applies_tooltip_per_direction() -> void:
 	var p := DirectionPickerPopup.new()
 	_mount(p)
-	var tips: Dictionary[int, String] = {TopologyOps.MirrorShapeDir.LEFT_TO_RIGHT: "L2R tip"}
+	var tips: Dictionary[int, String] = {TransformOps.MirrorShapeDir.LEFT_TO_RIGHT: "L2R tip"}
 	p.setup(ToolButton.Glyph.MIRROR_SHAPE, tips)
-	assert_eq((p._buttons[TopologyOps.MirrorShapeDir.LEFT_TO_RIGHT] as Button).tooltip_text, "L2R tip")
+	assert_eq((p._buttons[TransformOps.MirrorShapeDir.LEFT_TO_RIGHT] as Button).tooltip_text, "L2R tip")
 	# a direction missing from the dict falls back to an empty tooltip rather than crashing
-	assert_eq((p._buttons[TopologyOps.MirrorShapeDir.RIGHT_TO_LEFT] as Button).tooltip_text, "")
+	assert_eq((p._buttons[TransformOps.MirrorShapeDir.RIGHT_TO_LEFT] as Button).tooltip_text, "")
 
 
-## Flip Shape passes its own 2-entry TopologyOps.FlipDir set instead of the default 4-way DIRS.
+## Flip Shape passes its own 2-entry TransformOps.FlipDir set instead of the default 4-way DIRS.
 func test_setup_with_explicit_dirs_builds_only_those_buttons() -> void:
 	var p := DirectionPickerPopup.new()
 	_mount(p)
-	p.setup(ToolButton.Glyph.FLIP, {}, [TopologyOps.FlipDir.HORIZONTAL, TopologyOps.FlipDir.VERTICAL])
+	p.setup(ToolButton.Glyph.FLIP, {}, [TransformOps.FlipDir.HORIZONTAL, TransformOps.FlipDir.VERTICAL])
 	assert_eq(p._buttons.size(), 2)
-	assert_true(p._buttons.has(TopologyOps.FlipDir.HORIZONTAL))
-	assert_true(p._buttons.has(TopologyOps.FlipDir.VERTICAL))
+	assert_true(p._buttons.has(TransformOps.FlipDir.HORIZONTAL))
+	assert_true(p._buttons.has(TransformOps.FlipDir.VERTICAL))
 
 
 func test_open_near_clamps_within_room_bounds() -> void:
@@ -66,10 +66,10 @@ func test_hover_emits_dir_hovered_and_leaving_clears() -> void:
 	p.open_near(Rect2(10, 10, 40, 40))
 	var got: Array[int] = []
 	p.dir_hovered.connect(func(dir: int) -> void: got.append(dir))
-	var b := p._buttons[TopologyOps.MirrorShapeDir.RIGHT_TO_LEFT] as ToolButton
+	var b := p._buttons[TransformOps.MirrorShapeDir.RIGHT_TO_LEFT] as ToolButton
 	b.mouse_entered.emit()
 	b.mouse_exited.emit()
-	assert_eq(got, [TopologyOps.MirrorShapeDir.RIGHT_TO_LEFT, -1])
+	assert_eq(got, [TransformOps.MirrorShapeDir.RIGHT_TO_LEFT, -1])
 	got.clear()
 	p.hide()
 	assert_eq(got, [-1])
@@ -84,6 +84,6 @@ func test_pick_clears_hover_before_choosing() -> void:
 	var order: Array[String] = []
 	p.dir_hovered.connect(func(dir: int) -> void: order.append("hover %d" % dir))
 	p.dir_chosen.connect(func(dir: int) -> void: order.append("chosen %d" % dir))
-	(p._buttons[TopologyOps.MirrorShapeDir.LEFT_TO_RIGHT] as ToolButton).pressed.emit()
+	(p._buttons[TransformOps.MirrorShapeDir.LEFT_TO_RIGHT] as ToolButton).pressed.emit()
 	assert_eq(order[0], "hover -1")
-	assert_eq(order[1], "chosen %d" % TopologyOps.MirrorShapeDir.LEFT_TO_RIGHT)
+	assert_eq(order[1], "chosen %d" % TransformOps.MirrorShapeDir.LEFT_TO_RIGHT)

@@ -35,7 +35,7 @@ func test_mirror_hover_previews_and_leaving_clears() -> void:
 	shell._on_toolbar(ToolBar.Btn.SHAPE)
 	shell._selection.add(SelectionModel.Kind.FACE, fid)
 	var before := JSON.stringify(shell._doc.snapshot())
-	shell._shape_ops.on_mirror_hovered(TopologyOps.MirrorShapeDir.LEFT_TO_RIGHT)
+	shell._shape_ops.on_mirror_hovered(TransformOps.MirrorShapeDir.LEFT_TO_RIGHT)
 	assert_true(shell._canvas.ghosts.is_armed())
 	var axis := shell._canvas.ghosts.axis()
 	assert_eq(axis[0].x, 5.0)
@@ -54,7 +54,7 @@ func test_mirror_commit_is_one_undo_step() -> void:
 	shell._on_toolbar(ToolBar.Btn.SHAPE)
 	shell._selection.add(SelectionModel.Kind.FACE, fid)
 	var v0 := shell._history.version()
-	shell._shape_ops.mirror(TopologyOps.MirrorShapeDir.LEFT_TO_RIGHT)
+	shell._shape_ops.mirror(TransformOps.MirrorShapeDir.LEFT_TO_RIGHT)
 	assert_eq(shell._history.version(), v0 + 1)
 	var pts: Array[Vector2] = []
 	for v in shell._doc.faces.get_face(fid).loop:
@@ -77,7 +77,7 @@ func test_mirror_refusal_pushes_no_undo_step() -> void:
 	shell._on_toolbar(ToolBar.Btn.SHAPE)
 	shell._selection.add(SelectionModel.Kind.FACE, fid)
 	var v0 := shell._history.version()
-	shell._shape_ops.mirror(TopologyOps.MirrorShapeDir.LEFT_TO_RIGHT)
+	shell._shape_ops.mirror(TransformOps.MirrorShapeDir.LEFT_TO_RIGHT)
 	assert_eq(shell._history.version(), v0)
 
 
@@ -92,7 +92,7 @@ func test_flip_in_layer_mode_flips_every_shape_on_the_layer() -> void:
 	for e in comp["edges"]:
 		shell._selection.add(SelectionModel.Kind.EDGE, int(e))
 	shell._on_toolbar(ToolBar.Btn.LAYER)
-	shell._shape_ops.flip(TopologyOps.FlipDir.HORIZONTAL)
+	shell._shape_ops.flip(TransformOps.FlipDir.HORIZONTAL)
 	# Both shapes reflect about the LAYER's combined bbox (x 4..28, axis2 = 32), so they swap sides.
 	assert_eq(_face_bbox_x(shell._doc, a), Vector2(20, 28))
 	assert_eq(_face_bbox_x(shell._doc, b), Vector2(4, 12))

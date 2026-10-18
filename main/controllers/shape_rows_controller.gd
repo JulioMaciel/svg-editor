@@ -280,7 +280,7 @@ func on_duplicate(seed_ids: Array[int]) -> void:
 		var new_ids := ClipboardOps.paste_selection(_ctx.doc, units[seed_id]["blob"], f.layer)
 		var swapped_name := ShapeNaming.opposite_directional_name(f.name)
 		if swapped_name != "":
-			TopologyOps.flip_shape(_ctx.doc, new_ids, TopologyOps.FlipDir.HORIZONTAL)
+			TransformOps.flip_shape(_ctx.doc, new_ids, TransformOps.FlipDir.HORIZONTAL)
 			var new_seed_id := LayerEditOps.mapped_new_seed(seed_id, comp, new_ids)
 			if new_seed_id != -1:
 				LayerEditOps.set_shape_name(_ctx.doc, new_seed_id, swapped_name)

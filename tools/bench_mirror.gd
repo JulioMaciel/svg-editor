@@ -23,7 +23,7 @@ func _initialize() -> void:
 		var t_shape := _time_preview(doc, shape)
 		var t_whole := _time_preview(doc, whole)
 		var t0 := Time.get_ticks_usec()
-		var res := ShapeMirror.mirror(doc, whole, TopologyOps.MirrorShapeDir.LEFT_TO_RIGHT)
+		var res := ShapeMirror.mirror(doc, whole, TransformOps.MirrorShapeDir.LEFT_TO_RIGHT)
 		var t_commit := float(Time.get_ticks_usec() - t0) / 1000.0
 		rows.append([t_whole, key, doc.faces.size(), t_shape, t_commit, res])
 	rows.sort_custom(func(a: Array, b: Array) -> bool: return float(a[0]) < float(b[0]))
@@ -48,5 +48,5 @@ func _biggest_shape(doc: AssetDocument) -> int:
 
 func _time_preview(doc: AssetDocument, target: Dictionary) -> float:
 	var t0 := Time.get_ticks_usec()
-	ShapeMirror.preview(doc, target, TopologyOps.MirrorShapeDir.LEFT_TO_RIGHT)
+	ShapeMirror.preview(doc, target, TransformOps.MirrorShapeDir.LEFT_TO_RIGHT)
 	return float(Time.get_ticks_usec() - t0) / 1000.0

@@ -155,7 +155,7 @@ func test_release_is_the_inverse_of_make() -> void:
 	assert_eq(ids, want)
 	assert_eq(f.name, "Wall hole")
 	assert_eq(f.fill, doc.faces.get_face(outer).fill)
-	assert_lt(TopologyOps.paint_rank(doc, outer).y, TopologyOps.paint_rank(doc, released[0]).y)
+	assert_lt(ZOrderOps.paint_rank(doc, outer).y, ZOrderOps.paint_rank(doc, released[0]).y)
 
 
 func test_touched_holes_follows_the_vertex_or_edge_picked() -> void:

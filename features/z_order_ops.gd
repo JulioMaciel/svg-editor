@@ -127,3 +127,10 @@ static func _reorder_layer(doc: AssetDocument, layer_id: int, to_index: int) -> 
 	var before := doc.layers.order()
 	doc.layers.reorder(layer_id, to_index)
 	return doc.layers.order() != before
+
+
+## `fid`'s slot in TRUE paint order (layer by layer, then z-slot), back = smallest -- `doc.faces.ids()`
+## is store order, not paint order across layers.
+static func paint_rank(doc: AssetDocument, fid: int) -> Vector2i:
+	var layer := doc.faces.get_face(fid).layer
+	return Vector2i(doc.layers.order().find(layer), doc.faces.ids_in_layer(layer).find(fid))
