@@ -17,7 +17,7 @@ coordinate (`d=0.231438,-0.3` in the session log is that magnet).
   own off-grid vertices (Subtract junctions) unchanged, so seams stay shared and the art is not distorted.
 - **A press that never drags changes nothing** — the repair applies on the first real drag step, after the
   zero-delta early return.
-- **Smart-align matches only on-grid coordinates** (`TopologyOps.on_decimal_grid`): `_apply_alignment` skips an
+- **Smart-align matches only on-grid coordinates** (`TopologyOps.on_decimal_grid`): `MoveAlign.apply` skips an
   off-grid candidate coordinate and an off-grid dragged coordinate (per axis); Layer mode drops off-grid
   candidate coordinates when gathering and off-grid moving anchors per frame (`BboxAlign.on_grid_only`).
   A centre anchor on a 0.05 therefore no longer matches — the price of never leaving the grid.

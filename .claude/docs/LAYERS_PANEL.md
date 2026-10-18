@@ -143,12 +143,12 @@ can outlive a later canvas selection, so they are never an input to the rule.
 ## Layer mode snaps by bounding box
 
 **Layer mode snaps by bounding box, against every other layer.** Every other EditTool mode's
-smart-align magnet (`_apply_alignment`) pairs each dragged vertex against candidates scoped by
+smart-align magnet (`MoveAlign.apply`) pairs each dragged vertex against candidates scoped by
 `CanvasView.is_in_edit_scope`. Layer mode can't use either half: the panel focus *is* the layer
 being dragged (a Layers-panel row click sets focus AND selection, see "Edit focus ≠ selection"), so
 scoping left zero candidates and a layer was the one thing that could never snap to anything; and a
 whole-layer drag carries hundreds of vertices, so the pair loop would be millions of comparisons per
-frame. So Layer mode has its own pair (`_gather_align_candidates_layer` / `_apply_alignment_layer`)
+frame. So Layer mode has its own pair (`MoveAlign.gather_layer` / `MoveAlign.apply_layer`)
 built on `features/bbox_align.gd`: the dragged side is the selection's bbox anchors
 (left/center/right, top/middle/bottom — 3 x + 3 y values, flat cost regardless of layer size), and
 the candidate side is flat coordinates gathered from every OTHER visible, unlocked layer — each

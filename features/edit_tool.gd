@@ -41,21 +41,8 @@ var _move_shape_instances: Dictionary[int, Vector2] = {}  # instance face id -> 
 # writes below (harmless there -- the same-frame resync overwrites an instance's own vertices from
 # the new offset anyway).
 var _move_layer_instances: Dictionary[int, Vector2] = {}  # same, for layer-level Component Instances
-var _align_candidates: Array[int] = []
-var _align_own_shape: Dictionary[int, bool] = {}  # vertex ids TopologyQueries.connected_component floods
-# to from any dragged vertex -- "same shape as what's being dragged" for the guide-color split
-var _align_cand_xs := PackedFloat64Array()  # Layer mode only: the candidate x/y coordinates
-var _align_cand_ys := PackedFloat64Array()  # BboxAlign matches against -- every candidate vertex's
-# own x/y PLUS every candidate layer's bbox anchors (left/center/right, top/middle/bottom), deduped.
-# Built alongside _align_candidates (which stays vertex ids, for the guide highlight rings).
-var _move_bbox_min := Vector2.ZERO  # Layer mode only: bbox of _orig_pos, snapshotted at gesture
-var _move_bbox_max := Vector2.ZERO  # start -- the dragged side of the match (see _apply_alignment_layer)
-var _move_layers: Dictionary[int, bool] = {}  # layer ids owning this drag's selected edges/faces --
-# their own bbox anchors are never candidates (a layer can't align against itself)
-## A MOVE gesture's alignment candidates are gathered on its first real drag step, not on the press
-## (see `_ensure_align_candidates`): the scan walks every vertex in the document, and most presses
-## -- a Shift+click adding a shape to the selection -- never move anything.
-var _align_pending := false
+## Smart align for MOVE gestures (candidates, guides, Layer mode's bbox match): see `MoveAlign`.
+var _align := MoveAlign.new(self)
 var _handle_edge_id := -1
 var _handle_idx := -1
 var _handle_promote_cubic := false  # this HANDLE drag started on a STRAIGHT edge while ctx.curve_default_kind is CUBIC -- upgrade it on release, see on_released
@@ -213,7 +200,7 @@ func _press(cell: Vector2i, additive: bool, alt_held: bool) -> void:
 		_move_shape_instances.clear()  # a freshly minted vertex is never instance-owned
 		_move_layer_instances.clear()
 		_state = MOVE
-		_gather_align_candidates()
+		_align.gather()
 		ctx.emit_live_change()
 		DebugLog.line("[edit] insert v%d on e%d" % [v, id])
 		return
@@ -263,7 +250,7 @@ func on_dragged(cell: Vector2i) -> void:
 			return
 		if _move_one_point:
 			delta = MoveLanding.landing_delta(_orig_pos[_move_vertices[0]], delta)
-		delta = _apply_alignment(delta)
+		delta = _align.apply(delta)
 		_move_delta = delta
 		if not _change_open:
 			ctx.begin_change()
@@ -304,135 +291,6 @@ func _drag_delta(cell: Vector2i) -> Vector2:
 	return Vector2(delta)
 
 
-## Figma-style smart-align magnet: given this frame's raw drag `delta` (already grid/shift-
-## constrained by _drag_delta), finds the single best x-match and single best y-match across every
-## (dragged vertex x candidate vertex) pair -- not per-vertex independent snapping, so a multi-vertex
-## drag (an edge's two endpoints, a face/shape's whole loop) still moves as one rigid translation. x
-## and y are matched independently: a drag can land on two different candidates' x and y, the same
-## one's, just one axis, or neither -- and each axis's match is independently flagged "outside" when
-## its candidate isn't part of _align_own_shape (the dragged shape's own other vertices), so the
-## canvas can render the vertical/horizontal guide in different colors. "Best" = smallest on-screen
-## offset, within ctx.canvas.world_align_tol(). Feeds the matched line(s) + every in-scope candidate
-## lying on them (not just the nearest, split same-shape/outside) to the canvas guide overlay on
-## every call, clearing it when nothing qualifies.
-func _apply_alignment(delta: Vector2) -> Vector2:
-	if ctx.canvas == null:
-		return delta
-	_ensure_align_candidates()
-	if unit() == Mode.LAYER:
-		return _apply_alignment_layer(delta)
-	if _align_candidates.is_empty():
-		ctx.canvas.clear_alignment_guides()
-		return delta
-	var tol := ctx.canvas.world_align_tol()
-	if tol <= 0.0:
-		ctx.canvas.clear_alignment_guides()
-		return delta
-
-	var best_dx := INF
-	var offset_x := 0.0
-	var target_x := 0.0
-	var best_cid_x := -1
-	var best_dy := INF
-	var offset_y := 0.0
-	var target_y := 0.0
-	var best_cid_y := -1
-	# A match is between two coordinates ON the 0.1 grid: an off-grid candidate (a Subtract junction) would
-	# pull the dragged vertices off it, and an off-grid dragged vertex (the rigid drag of a shape holding
-	# one) would shift every other vertex by a sub-grid offset. Both checks run only on a near hit, or
-	# once per dragged vertex, so the per-frame pair loop stays as cheap as before.
-	for vid in _move_vertices:
-		var orig: Vector2 = _orig_pos[vid]
-		var live_x := orig.x + delta.x
-		var live_y := orig.y + delta.y
-		var x_live_ok := TopologyOps.on_decimal_grid(live_x)
-		var y_live_ok := TopologyOps.on_decimal_grid(live_y)
-		for cid in _align_candidates:
-			var cp := ctx.doc.vertices.get_pos(cid)
-			var dx := absf(live_x - cp.x)
-			if x_live_ok and dx <= tol and dx < best_dx and TopologyOps.on_decimal_grid(cp.x):
-				best_dx = dx
-				offset_x = cp.x - live_x
-				target_x = cp.x
-				best_cid_x = cid
-			var dy := absf(live_y - cp.y)
-			if y_live_ok and dy <= tol and dy < best_dy and TopologyOps.on_decimal_grid(cp.y):
-				best_dy = dy
-				offset_y = cp.y - live_y
-				target_y = cp.y
-				best_cid_y = cid
-
-	var has_x := best_dx < INF
-	var has_y := best_dy < INF
-	if not has_x and not has_y:
-		ctx.canvas.clear_alignment_guides()
-		return delta
-
-	var snapped := delta
-	if has_x:
-		snapped.x += offset_x
-	if has_y:
-		snapped.y += offset_y
-
-	var x_outside := has_x and not _align_own_shape.has(best_cid_x)
-	var y_outside := has_y and not _align_own_shape.has(best_cid_y)
-
-	var highlighted: Array[int] = []
-	var highlighted_outside: Array[int] = []
-	for cid in _align_candidates:
-		var cp := ctx.doc.vertices.get_pos(cid)
-		if (has_x and absf(cp.x - target_x) <= tol) or (has_y and absf(cp.y - target_y) <= tol):
-			if _align_own_shape.has(cid):
-				highlighted.append(cid)
-			else:
-				highlighted_outside.append(cid)
-	ctx.canvas.set_alignment_guides(has_x, target_x, x_outside, has_y, target_y, y_outside, highlighted, highlighted_outside)
-	return snapped
-
-
-## Layer mode's own smart-align magnet, replacing _apply_alignment's per-vertex pair loop above.
-## The dragged side is the whole selection's BOUNDING BOX -- its left/center/right and
-## top/middle/bottom anchors (BboxAlign.anchors), moved by this frame's `delta` -- instead of every
-## dragged vertex: a whole-layer drag carries hundreds of vertices, so the pair loop would be
-## millions of comparisons per frame, and "line this layer up by its edge or its center" is what
-## the gesture actually means anyway. The candidate side (_align_cand_xs/_align_cand_ys, snapshotted
-## by _gather_align_candidates) is flat coordinates -- other layers' vertices AND their own bbox
-## anchors -- so a layer can equally snap to a neighbor's edge, center, or one lone corner point.
-## Guides render in the "outside" color on both axes: a Layer-mode match is by construction never
-## the dragged layer's own geometry.
-func _apply_alignment_layer(delta: Vector2) -> Vector2:
-	var tol := ctx.canvas.world_align_tol()
-	if tol <= 0.0 or (_align_cand_xs.is_empty() and _align_cand_ys.is_empty()):
-		ctx.canvas.clear_alignment_guides()
-		return delta
-	var box := BboxAlign.anchors(_move_bbox_min + delta, _move_bbox_max + delta)
-	var m := BboxAlign.snap(BboxAlign.on_grid_only(box["xs"]), BboxAlign.on_grid_only(box["ys"]),
-			_align_cand_xs, _align_cand_ys, tol)
-	var has_x: bool = m["has_x"]
-	var has_y: bool = m["has_y"]
-	if not has_x and not has_y:
-		ctx.canvas.clear_alignment_guides()
-		return delta
-
-	var snapped := delta
-	var target_x: float = m["x"]
-	var target_y: float = m["y"]
-	if has_x:
-		snapped.x += m["offset_x"]
-	if has_y:
-		snapped.y += m["offset_y"]
-
-	# Ring-highlight every candidate VERTEX sitting on a matched line (a match against a layer's
-	# bbox anchor may have no vertex there at all -- the dashed guide line still draws, see
-	# CanvasView._draw_alignment_guides).
-	var highlighted: Array[int] = []
-	var highlighted_outside: Array[int] = []
-	for cid in _align_candidates:
-		var cp := ctx.doc.vertices.get_pos(cid)
-		if (has_x and absf(cp.x - target_x) <= tol) or (has_y and absf(cp.y - target_y) <= tol):
-			highlighted_outside.append(cid)
-	ctx.canvas.set_alignment_guides(has_x, target_x, true, has_y, target_y, true, highlighted, highlighted_outside)
-	return snapped
 
 
 ## Where a Vertex-mode press-on-edge / Edge-mode right-click-insert actually places the new vertex:
@@ -916,7 +774,7 @@ func _drag_handle() -> void:
 ## kind" means only other curve handle points, on the same edge or a sibling boundary edge, never a
 ## vertex or a different shape's handle. Feeds the
 ## match to the canvas's handle-alignment guide overlay every call, same "Figma dashed guide line"
-## idiom EditTool's own vertex-drag _apply_alignment already uses (see HandleAlign.snap for why this
+## idiom EditTool's own vertex-drag MoveAlign.apply already uses (see HandleAlign.snap for why this
 ## is a separate, simpler single-point version of that).
 func _apply_handle_alignment(raw: Vector2) -> Vector2:
 	if ctx.canvas == null:
@@ -1053,161 +911,14 @@ func _begin_move_from_selection() -> void:
 	_move_layer_instances.clear()
 	for lid in ComponentOps.instances_intersecting_vertex_set(ctx.doc, _move_vertices):
 		_move_layer_instances[lid] = ctx.doc.layers.get_layer(lid).instance_offset
-	_snapshot_move_box()
+	_align.snapshot_box()
 	_state = MOVE if not _move_vertices.is_empty() else IDLE
-	_align_candidates.clear()
-	_align_own_shape.clear()
-	_align_cand_xs = PackedFloat64Array()
-	_align_cand_ys = PackedFloat64Array()
-	_align_pending = _state == MOVE
+	_align.reset(_state == MOVE)
 
 
-## Layer mode's dragged side (see _apply_alignment_layer): the bounding box of everything this drag
-## moves, plus which layers own it -- both snapshotted once at gesture start, mirroring _orig_pos's
-## own convention. Cheap enough to always compute; only Layer mode reads it back.
-func _snapshot_move_box() -> void:
-	_move_layers.clear()
-	_move_bbox_min = Vector2.ZERO
-	_move_bbox_max = Vector2.ZERO
-	var first := true
-	for vid in _move_vertices:
-		var p: Vector2 = _orig_pos[vid]
-		if first:
-			_move_bbox_min = p
-			_move_bbox_max = p
-			first = false
-		else:
-			_move_bbox_min = _move_bbox_min.min(p)
-			_move_bbox_max = _move_bbox_max.max(p)
-	for eid in ctx.selection.of_kind(SelectionModel.Kind.EDGE):
-		var lid := TopologyQueries.layer_of(ctx.doc, SelectionModel.Kind.EDGE, eid)
-		if lid != -1:
-			_move_layers[lid] = true
-	for fid in ctx.selection.of_kind(SelectionModel.Kind.FACE):
-		var lid := TopologyQueries.layer_of(ctx.doc, SelectionModel.Kind.FACE, fid)
-		if lid != -1:
-			_move_layers[lid] = true
 
 
-## Candidate vertices this MOVE gesture's alignment snapping can match against: every vertex NOT in
-## this drag's own _move_vertices, scoped like _box_vertices (CanvasView.is_in_edit_scope) --
-## EXCEPT when the Layers panel has no selection (has_edit_focus() is
-## false): is_in_edit_scope's normal "empty focus = everywhere in scope" would make alignment snap
-## against the WHOLE document, which this feature deliberately narrows to just the active layer
-## instead (_layer_vertex_ids) -- a one-off deviation from every other is_in_edit_scope caller's
-## semantics, scoped only to this feature. Snapshotted once at MOVE-gesture start, mirroring
-## _move_vertices/_orig_pos's own snapshot convention. Also snapshots _align_own_shape -- every
-## vertex TopologyQueries.connected_component floods to from a dragged vertex (shared edges/faces, same
-## "shape" flood Shape mode itself selects with) -- so a match can be told apart as "the dragged
-## shape's own other geometry" vs. "a different shape entirely" for the guide-color split.
-## Gathers this MOVE gesture's candidates if the press deferred them (`_align_pending`).
-func _ensure_align_candidates() -> void:
-	if _align_pending:
-		_gather_align_candidates()
 
-
-func _gather_align_candidates() -> void:
-	_align_pending = false
-	_align_candidates.clear()
-	_align_own_shape.clear()
-	_align_cand_xs = PackedFloat64Array()
-	_align_cand_ys = PackedFloat64Array()
-	if ctx.canvas == null:
-		return
-	var moving: Dictionary[int, bool] = {}
-	for vid in _move_vertices:
-		moving[vid] = true
-	if unit() == Mode.LAYER:
-		_gather_align_candidates_layer(moving)  # different scope AND different match unit -- see below
-		return
-	var parts := CompoundOps.parts_by_primary(ctx.doc)
-	for vid in _move_vertices:
-		if _align_own_shape.has(vid):
-			continue
-		var comp := TopologyQueries.connected_component_using(ctx.doc, SelectionModel.Kind.VERTEX, vid, parts)
-		for v in comp["vertices"]:
-			_align_own_shape[int(v)] = true
-	# Only the scope's own vertices are walked, never the whole document: with a Layers-panel focus
-	# that is the focus set itself (is_in_edit_scope's other half -- "touched by the selection" --
-	# is exactly the vertices being dragged, which are excluded anyway), else the active layer's.
-	var pool: Array[int] = ctx.canvas.edit_focus_ids() if ctx.canvas.has_edit_focus() \
-		else _layer_vertex_ids(ctx.active_layer)
-	pool.sort()  # document (id) order, as the whole-store walk this replaced produced
-	for vid in pool:
-		if moving.has(vid) or not ctx.doc.vertices.has(vid):
-			continue
-		if not ctx.canvas.vertex_visible(vid):
-			continue
-		_align_candidates.append(vid)
-
-
-## Every vertex on `layer_id` -- VertexStore carries no layer field itself, so this is inferred from
-## the layer-tagged edges and faces using it: the endpoints of the layer's edges and the loops of its
-## faces. A vertex touching neither belongs to no layer and is never an active-layer candidate.
-func _layer_vertex_ids(layer_id: int) -> Array[int]:
-	var seen: Dictionary[int, bool] = {}
-	for eid in ctx.doc.edges.ids_in_layer(layer_id):
-		var e := ctx.doc.edges.get_edge(eid)
-		seen[e.a] = true
-		seen[e.b] = true
-	for fid in ctx.doc.faces.ids_in_layer(layer_id):
-		for ring in ctx.doc.faces.get_face(fid).rings():
-			for v in ring:
-				seen[int(v)] = true
-	var out: Array[int] = []
-	for vid in seen:
-		out.append(vid)
-	return out
-
-
-## Layer mode's own candidate scan (see _apply_alignment_layer for the match itself). Two deliberate
-## differences from the general version above:
-##
-## * SCOPE -- the Layers-panel edit focus is ignored entirely. Every other caller of
-##   is_in_edit_scope narrows to the focused layer/shape, but in Layer mode that focus IS the layer
-##   being dragged (clicking a layer row sets both the focus and the selection), so scoping down
-##   left the candidate list empty and no guide could ever appear -- a layer was the one thing that
-##   could never be lined up against anything. Candidates here are every OTHER visible, unlocked
-##   layer (_move_layers holds the dragged ones). This is the second one-off deviation from
-##   is_in_edit_scope's semantics, alongside the active-layer fallback documented above.
-## * UNIT -- besides each candidate vertex's own x/y, every candidate layer contributes its bbox
-##   anchors (left/center/right, top/middle/bottom), so a dragged layer can snap edge-to-edge or
-##   center-to-center with a neighbor, not just onto some individual point of it. Coordinates are
-##   deduped (whole-grid geometry repeats the same few values constantly) to keep the per-frame
-##   BboxAlign scan short.
-func _gather_align_candidates_layer(moving: Dictionary[int, bool]) -> void:
-	var xs: Dictionary[float, bool] = {}
-	var ys: Dictionary[float, bool] = {}
-	var seen: Dictionary[int, bool] = {}
-	for lid in ctx.doc.layers.order():
-		if _move_layers.has(lid):
-			continue
-		if not ctx.doc.layers.is_visible(lid) or ctx.doc.layers.is_locked(lid):
-			continue
-		var lo := Vector2.ZERO
-		var hi := Vector2.ZERO
-		var any := false
-		for v in TopologyQueries.layer_component(ctx.doc, lid)["vertices"]:
-			var vid := int(v)
-			if moving.has(vid) or seen.has(vid) or not ctx.canvas.vertex_visible(vid):
-				continue
-			seen[vid] = true
-			var p := ctx.doc.vertices.get_pos(vid)
-			_align_candidates.append(vid)
-			xs[p.x] = true
-			ys[p.y] = true
-			lo = p if not any else lo.min(p)
-			hi = p if not any else hi.max(p)
-			any = true
-		if not any:
-			continue
-		var box := BboxAlign.anchors(lo, hi)
-		for x in box["xs"]:
-			xs[x] = true
-		for y in box["ys"]:
-			ys[y] = true
-	_align_cand_xs = BboxAlign.on_grid_only(PackedFloat64Array(xs.keys()))
-	_align_cand_ys = BboxAlign.on_grid_only(PackedFloat64Array(ys.keys()))
 
 
 ## The box's moving corner: the live fractional cursor, not the pre-rounded `cell`, so a box spans

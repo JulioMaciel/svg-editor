@@ -1862,7 +1862,7 @@ func test_curve_mode_right_click_straightens_off_grid_edge() -> void:
 	assert_eq(doc.edges.get_edge(eid).curve, EdgeData.CurveKind.STRAIGHT)
 
 
-## --- Figma-style smart alignment guides (_apply_alignment / _gather_align_candidates) -----------
+## --- Figma-style smart alignment guides (MoveAlign.apply / MoveAlign.gather) -----------
 
 ## Magnet snap: a candidate on the active layer (Layers panel focus empty, so the active-layer
 ## fallback applies) sits just within ALIGN_TOL of the drag's landing x -- the drag snaps exactly
@@ -2078,7 +2078,7 @@ func test_curve_mode_handle_drag_never_shows_alignment_guide() -> void:
 	edit.on_released(Vector2i(8, 1))
 
 
-## --- Layer-mode alignment (_gather_align_candidates_layer / _apply_alignment_layer) -------------
+## --- Layer-mode alignment (MoveAlign.gather_layer / MoveAlign.apply_layer) -------------
 
 ## Regression: clicking a layer row sets the panel edit focus TO that layer, and Layer mode selects
 ## the whole layer -- so the general candidate scan (is_in_edit_scope, or the active-layer fallback)
@@ -3083,11 +3083,11 @@ func test_press_defers_align_candidates_until_the_drag_moves() -> void:
 	TopologyOps.add_default_shape(doc, Vector2i(20, 4), 2, ctx.active_layer, Color.RED)
 	canvas.set_cursor_for_test(canvas.view_cell_to_screen(Vector2i(4, 4)))
 	edit.on_pressed(Vector2i(4, 4), false)
-	assert_true(edit._align_pending)
-	assert_empty(edit._align_candidates)
+	assert_true(edit._align.pending)
+	assert_empty(edit._align.candidates)
 	edit.on_dragged(Vector2i(5, 4))
-	assert_false(edit._align_pending)
-	assert_eq(edit._align_candidates.size(), 4, "the other square's corners, on the active layer")
+	assert_false(edit._align.pending)
+	assert_eq(edit._align.candidates.size(), 4, "the other square's corners, on the active layer")
 	edit.on_released(Vector2i(5, 4))
 
 

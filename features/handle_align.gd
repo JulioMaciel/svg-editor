@@ -2,7 +2,7 @@ class_name HandleAlign
 extends RefCounted
 ## Figma-style smart-align magnet for a single dragged point (curve bend handles and gradient axis
 ## handles only ever move one point at a time, unlike EditTool's multi-vertex MOVE gesture -- see
-## EditTool._apply_alignment for that richer per-vertex version this mirrors). Finds the best x match
+## MoveAlign.apply for that richer per-vertex version this mirrors). Finds the best x match
 ## and best y match independently across `candidates` within `tol` (world units), snaps `raw` onto
 ## them, and returns every candidate lying on the matched line(s) for the guide-highlight overlay.
 

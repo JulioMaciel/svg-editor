@@ -71,8 +71,8 @@ it now draws only while its lines are `DECIMAL_GRID_MIN_PX` apart (`decimal_grid
 face loop until a pass changed nothing (~3 ms on a 139-shape asset), and runs once per shape in
 align-candidate gathering, `_box_shapes`, `selection_target` and the panel's edit focus, so a
 Shift+click cost ~80 ms and a box select of everything 200-360 ms. It is now a BFS over
-`using_vertex`; EditTool also defers `_gather_align_candidates` from the press to the first real
-drag step (`_align_pending`) and walks only its scope (focus set or active layer), never every vertex.
+`using_vertex`; EditTool also defers `MoveAlign.gather` from the press to the first real
+drag step (`MoveAlign.pending`) and walks only its scope (focus set or active layer), never every vertex.
 
 ## Bulk selection changes emit `changed` once
 

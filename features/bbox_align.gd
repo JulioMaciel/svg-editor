@@ -4,7 +4,7 @@ extends RefCounted
 ## selection's bounding-box anchors (left/center/right, top/middle/bottom) against a flat list of
 ## candidate x/y coordinates, independently per axis. EditTool's Layer mode is the caller -- a
 ## whole-layer drag moves hundreds of vertices, so the per-vertex pair loop
-## `EditTool._apply_alignment` uses for Vertex/Edge/Face/Shape mode (dragged x candidate, every
+## `MoveAlign.apply` uses for Vertex/Edge/Face/Shape mode (dragged x candidate, every
 ## frame) is both too slow and the wrong unit: what a user lines a layer up by is its edges and its
 ## center, not one arbitrary corner point. HandleAlign is the same idea for a single dragged point.
 ##

@@ -188,8 +188,8 @@ func _breakdown(seeds: Array[int], tool: EditTool) -> void:
 		"  gradient_faces_fully_in": func() -> void: TransformOps.gradient_faces_fully_in(_shell._doc, vset),
 		"  shape instances": func() -> void: ShapeComponentOps.instances_intersecting_vertex_set(_shell._doc, tool._move_vertices),
 		"  layer instances": func() -> void: ComponentOps.instances_intersecting_vertex_set(_shell._doc, tool._move_vertices),
-		"  snapshot box": func() -> void: tool._snapshot_move_box(),
-		"  align candidates": func() -> void: tool._gather_align_candidates(),
+		"  snapshot box": func() -> void: tool._align.snapshot_box(),
+		"  align candidates": func() -> void: tool._align.gather(),
 		"canvas highlight": func() -> void:
 			_shell._canvas._hl_key = Vector4i(-1, -1, -1, -1)
 			_shell._canvas._ensure_selection_highlight(),
