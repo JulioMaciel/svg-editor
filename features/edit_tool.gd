@@ -1309,7 +1309,7 @@ func _box_edges(end: Vector2) -> void:
 			if ctx.canvas != null and not ctx.canvas.is_in_edit_scope(SelectionModel.Kind.EDGE, eid):
 				continue
 			var e := ctx.doc.edges.get_edge(eid)
-			if not TopologyOps.edge_visible(ctx.doc, eid):
+			if not ShapeVisibility.edge_visible(ctx.doc, eid):
 				continue
 			if _in_rect(ctx.doc.vertices.get_pos(e.a), _press_world, end) and _in_rect(ctx.doc.vertices.get_pos(e.b), _press_world, end):
 				hits.append(eid)
@@ -1324,7 +1324,7 @@ func _box_faces(end: Vector2) -> void:
 		for fid in ctx.doc.faces.ids_in_layer(layer_id):
 			if ctx.canvas != null and not ctx.canvas.is_in_edit_scope(SelectionModel.Kind.FACE, fid):
 				continue
-			if not TopologyOps.face_visible(ctx.doc, fid):
+			if not ShapeVisibility.face_visible(ctx.doc, fid):
 				continue
 			if _loop_in_rect(ctx.doc.faces.get_face(fid).loop, _press_world, end):
 				hits.append(fid)
@@ -1371,14 +1371,14 @@ func _box_layers(end: Vector2) -> void:
 			if ctx.canvas != null and not ctx.canvas.is_in_edit_scope(SelectionModel.Kind.EDGE, eid):
 				continue
 			var e := ctx.doc.edges.get_edge(eid)
-			if not TopologyOps.edge_visible(ctx.doc, eid):
+			if not ShapeVisibility.edge_visible(ctx.doc, eid):
 				continue
 			if _in_rect(ctx.doc.vertices.get_pos(e.a), _press_world, end) and _in_rect(ctx.doc.vertices.get_pos(e.b), _press_world, end):
 				layer_ids[layer_id] = true
 		for fid in ctx.doc.faces.ids_in_layer(layer_id):
 			if ctx.canvas != null and not ctx.canvas.is_in_edit_scope(SelectionModel.Kind.FACE, fid):
 				continue
-			if not TopologyOps.face_visible(ctx.doc, fid):
+			if not ShapeVisibility.face_visible(ctx.doc, fid):
 				continue
 			if _loop_in_rect(ctx.doc.faces.get_face(fid).loop, _press_world, end):
 				layer_ids[layer_id] = true
@@ -1412,15 +1412,15 @@ func _visible_only(comp: Dictionary) -> Dictionary:
 	var edges: Array[int] = []
 	var faces: Array[int] = []
 	for v in comp["vertices"]:
-		if not TopologyOps.vertex_visible(ctx.doc, int(v)):
+		if not ShapeVisibility.vertex_visible(ctx.doc, int(v)):
 			continue
 		verts.append(int(v))
 	for e in comp["edges"]:
-		if not TopologyOps.edge_visible(ctx.doc, int(e)):
+		if not ShapeVisibility.edge_visible(ctx.doc, int(e)):
 			continue
 		edges.append(int(e))
 	for f in comp["faces"]:
-		if not TopologyOps.face_visible(ctx.doc, int(f)):
+		if not ShapeVisibility.face_visible(ctx.doc, int(f)):
 			continue
 		faces.append(int(f))
 	return {"vertices": verts, "edges": edges, "faces": faces}

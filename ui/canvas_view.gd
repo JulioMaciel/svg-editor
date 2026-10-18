@@ -2296,7 +2296,7 @@ func _ensure_selection_highlight() -> void:
 					chain.append_array(seg.slice(1))
 			_flush_highlight_chain(chain, chain_color)
 	for eid in _selection.of_kind(SelectionModel.Kind.EDGE):
-		if covered.has(eid) or not TopologyOps.edge_visible(_doc, eid):
+		if covered.has(eid) or not ShapeVisibility.edge_visible(_doc, eid):
 			continue
 		var e := _doc.edges.get_edge(eid)
 		_add_highlight_path(_polys.edge_points_cached(eid, e, _art_serial), _edge_highlight_draw_color(e), 3.0)
@@ -2384,7 +2384,7 @@ func _on_selection_changed() -> void:
 
 ## Highlights every HOVERED edge (see `_draw_one_edge`) -- a selected one is part of the cached
 ## selection paths (`_ensure_selection_highlight`). An edge answers visibility with its faces
-## (TopologyOps.edge_visible), exactly like picking does. `seams` (the hovered compound's shared cut
+## (ShapeVisibility.edge_visible), exactly like picking does. `seams` (the hovered compound's shared cut
 ## lines, `_hover_seam_edges`) are left out.
 func _draw_edge_highlights(cull: Rect2, seams: Dictionary[int, bool] = {}) -> void:
 	var ids: Dictionary[int, bool] = _hover_preview_e.duplicate()
@@ -2392,7 +2392,7 @@ func _draw_edge_highlights(cull: Rect2, seams: Dictionary[int, bool] = {}) -> vo
 		ids[_hover_id] = true
 	for eid in ids:
 		var e := _doc.edges.get_edge(eid)
-		if e == null or seams.has(eid) or not _edge_intersects(e, cull) or not TopologyOps.edge_visible(_doc, eid):
+		if e == null or seams.has(eid) or not _edge_intersects(e, cull) or not ShapeVisibility.edge_visible(_doc, eid):
 			continue
 		_draw_one_edge(e, eid, _layer_draw_opacity(e.layer))
 
@@ -2794,10 +2794,10 @@ func vertex_visible(vid: int) -> bool:
 	return _vertex_on_visible_layer(vid)
 
 
-## A vertex has no layer of its own -- see TopologyOps.vertex_visible, the shared predicate every
+## A vertex has no layer of its own -- see ShapeVisibility.vertex_visible, the shared predicate every
 ## pick/selection path answers this with.
 func _vertex_on_visible_layer(vid: int) -> bool:
-	return TopologyOps.vertex_visible(_doc, vid)
+	return ShapeVisibility.vertex_visible(_doc, vid)
 
 
 ## Which vertex handles are shown: everything, when the Layers panel has nothing selected

@@ -67,7 +67,7 @@ static func has_shapes(doc: AssetDocument) -> bool:
 
 
 static func _is_shape(doc: AssetDocument, fid: int, f: FaceData) -> bool:
-	return f.part_of == -1 and not f.layer_outline and TopologyOps.face_visible(doc, fid)
+	return f.part_of == -1 and not f.layer_outline and ShapeVisibility.face_visible(doc, fid)
 
 
 ## The one colour a face reads as: its fill, or the mean of its gradient's stops.

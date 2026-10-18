@@ -2,7 +2,7 @@ class_name VisibilitySolo
 extends RefCounted
 ## Ctrl+click on a Layers-panel eye: keeps the clicked row -- and the whole multi-select it sits in --
 ## visible and hides everything else. The inverse of a plain eye click, built from the very flags those
-## handlers set (`LayerStore.set_visible`, `TopologyOps.set_shape_hidden`, `LineStore.set_hidden`), so the
+## handlers set (`LayerStore.set_visible`, `ShapeVisibility.set_shape_hidden`, `LineStore.set_hidden`), so the
 ## two can never drift. See .claude/docs/LAYERS_PANEL.md "Ctrl+click an eye". Pure: no UI, no history.
 ##
 ## "Everything else" is hidden at the highest level that does it, so a restore is as short as the hide:
@@ -105,11 +105,11 @@ static func apply(doc: AssetDocument, changes: Dictionary) -> void:
 	for lid in layers_show:
 		doc.layers.set_visible(lid, true)
 	for seed_id in shapes_hide:
-		TopologyOps.set_shape_hidden(doc, seed_id, true)
+		ShapeVisibility.set_shape_hidden(doc, seed_id, true)
 	for line_id in lines_hide:
 		doc.lines.set_hidden(line_id, true)
 	for seed_id in shapes_show:
-		TopologyOps.set_shape_hidden(doc, seed_id, false)
+		ShapeVisibility.set_shape_hidden(doc, seed_id, false)
 	for line_id in lines_show:
 		doc.lines.set_hidden(line_id, false)
 

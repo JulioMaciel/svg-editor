@@ -81,7 +81,7 @@ static func encloser(doc: AssetDocument, fid: int, parts: Dictionary) -> Diction
 	var rank := TopologyOps.paint_rank(doc, fid)
 	var below: Array[int] = []
 	for id in doc.faces.ids():
-		if id == fid or not TopologyOps.face_visible(doc, id):
+		if id == fid or not ShapeVisibility.face_visible(doc, id):
 			continue
 		var c := doc.faces.get_face(id)
 		if c.part_of != -1 or c.loop.size() < 3:

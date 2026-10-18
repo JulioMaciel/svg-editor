@@ -48,7 +48,7 @@ static func plan(doc: AssetDocument, selected: Array[int]) -> Dictionary:
 	var seen: Dictionary[int, bool] = {}
 	for fid in doc.faces.ids():
 		var f := doc.faces.get_face(fid)
-		if not colors.has(f.fill.to_rgba32()) or not is_solid(doc, f) or not TopologyOps.face_visible(doc, fid):
+		if not colors.has(f.fill.to_rgba32()) or not is_solid(doc, f) or not ShapeVisibility.face_visible(doc, fid):
 			continue
 		var primary := TopologyOps.compound_primary(doc, fid)
 		if picked.has(primary) or seen.has(primary):

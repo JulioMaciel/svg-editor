@@ -360,7 +360,7 @@ for the same panel.
 **Middle-click on the canvas** (user decision, 2026-10-01; a drag still pans) hides the shape or Line
 under the cursor AND every other selected shape/Line, exactly as eye-toggling a multi-select row does:
 `CanvasHide.targets` (pure) names the shape seeds (a face's compound primary) and Line ids not already
-hidden, and `apply` runs the same `TopologyOps.set_shape_hidden` (parts cascade) /
+hidden, and `apply` runs the same `ShapeVisibility.set_shape_hidden` (parts cascade) /
 `LineStore.set_hidden` the row handlers do. One undo step via `record_change` (nothing left to hide =
 no step), then `LayersService.refresh` so every row's eye catches up. Only the selection's faces and Lines
 count: selected vertices/edges name no whole shape (a Layer-mode selection holds every face of the layer,
@@ -384,7 +384,7 @@ so (`PanelRow.eye_hint`; a Line's has no preview-alpha line). Ctrl on the eye us
 Ctrl on a row's BODY is still the multi-select toggle.
 
 `VisibilitySolo.plan` (pure, `features/visibility_solo.gd`; `apply` writes it) is the one rule, built from
-the same flags the plain handlers set (`LayerStore.set_visible`, `TopologyOps.set_shape_hidden` with its
+the same flags the plain handlers set (`LayerStore.set_visible`, `ShapeVisibility.set_shape_hidden` with its
 parts cascade, `LineStore.set_hidden`):
 - the targets end visible -- a hidden one is SHOWN, and every layer above a target is forced visible or the
   target could not draw;

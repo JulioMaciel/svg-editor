@@ -8,7 +8,7 @@ pointing here. Benches: `tools/bench_drag.gd`, `tools/bench_draw.gd`, `tools/ben
 ## "Is it on screen?" — visibility predicates
 
 **"Is it on screen?" is three shared predicates, and an edge answers with its faces.**
-`TopologyOps.face_visible`/`edge_visible`/`vertex_visible` are the ONLY way any pick, hover or
+`ShapeVisibility.face_visible`/`edge_visible`/`vertex_visible` are the ONLY way any pick, hover or
 selection path asks whether geometry is visible — `Picker` (which layers just its own LOCK checks on
 top), `CanvasView._vertex_on_visible_layer`, and EditTool's `_visible_only` + every `_box_*` all
 delegate, so what a click can reach and what a box-select can reach cannot drift apart. The subtle

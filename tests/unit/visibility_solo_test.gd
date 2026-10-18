@@ -49,7 +49,7 @@ func test_a_hidden_target_is_shown() -> void:
 	var layer: int = doc.layers.order()[0]
 	var a := _shape(doc, layer, 4)
 	var b := _shape(doc, layer, 12)
-	TopologyOps.set_shape_hidden(doc, a, true)
+	ShapeVisibility.set_shape_hidden(doc, a, true)
 	var changes := _solo(doc, [], [a])
 	assert_eq(changes["shapes_show"], [a])
 	assert_eq(changes["shapes_hide"], [b])
@@ -71,8 +71,8 @@ func test_other_layers_hide_as_layers_and_their_shapes_keep_their_own_flags() ->
 	assert_false(_hidden(doc, b1))
 	assert_false(_hidden(doc, b2))
 	doc.layers.set_visible(b_layer, true)  # one click on the layer's eye restores it as it was
-	assert_true(TopologyOps.face_visible(doc, b1))
-	assert_true(TopologyOps.face_visible(doc, b2))
+	assert_true(ShapeVisibility.face_visible(doc, b1))
+	assert_true(ShapeVisibility.face_visible(doc, b2))
 
 
 func test_the_targets_own_layer_is_forced_visible() -> void:
@@ -82,7 +82,7 @@ func test_the_targets_own_layer_is_forced_visible() -> void:
 	doc.layers.set_visible(layer, false)
 	var changes := _solo(doc, [], [a])
 	assert_eq(changes["layers_show"], [layer])
-	assert_true(TopologyOps.face_visible(doc, a))
+	assert_true(ShapeVisibility.face_visible(doc, a))
 
 
 func test_a_multi_selection_all_stays_visible() -> void:
@@ -105,7 +105,7 @@ func test_a_layer_target_keeps_its_own_contents_as_they_were() -> void:
 	var a1 := _shape(doc, a_layer, 4)
 	var a2 := _shape(doc, a_layer, 12)
 	var b := _shape(doc, b_layer, 20)
-	TopologyOps.set_shape_hidden(doc, a1, true)
+	ShapeVisibility.set_shape_hidden(doc, a1, true)
 	var changes := _solo(doc, [a_layer], [])
 	assert_eq(changes["layers_hide"], [b_layer])
 	assert_empty(changes["shapes_hide"])
@@ -142,7 +142,7 @@ func test_a_sub_layer_target_keeps_its_parent_visible_and_hides_what_surrounds_i
 	assert_true(_hidden(doc, direct))  # a shape sitting directly on the parent is "everything else"
 	assert_false(_hidden(doc, in_s1))
 	assert_false(_hidden(doc, in_s2))  # its sub-layer hides it, no flag of its own moves
-	assert_true(TopologyOps.face_visible(doc, in_s1))
+	assert_true(ShapeVisibility.face_visible(doc, in_s1))
 	assert_eq(changes["layers_hide"], [s2, other])
 
 
@@ -156,10 +156,10 @@ func test_a_shape_in_a_sub_layer_hides_the_sibling_sub_layer_and_the_other_shape
 	var in_s2 := _shape(doc, s2, 20)
 	var direct := _shape(doc, parent, 28)
 	_solo(doc, [], [keep])
-	assert_true(TopologyOps.face_visible(doc, keep))
-	assert_false(TopologyOps.face_visible(doc, sibling))
-	assert_false(TopologyOps.face_visible(doc, in_s2))
-	assert_false(TopologyOps.face_visible(doc, direct))
+	assert_true(ShapeVisibility.face_visible(doc, keep))
+	assert_false(ShapeVisibility.face_visible(doc, sibling))
+	assert_false(ShapeVisibility.face_visible(doc, in_s2))
+	assert_false(ShapeVisibility.face_visible(doc, direct))
 	assert_false(doc.layers.get_layer(s2).visible)
 
 
@@ -181,7 +181,7 @@ func test_a_compound_part_resolves_to_its_primary() -> void:
 	var part := _shape(doc, layer, 8)
 	var other := _shape(doc, layer, 20)
 	doc.faces.get_face(part).part_of = primary
-	TopologyOps.set_shape_hidden(doc, primary, true)
+	ShapeVisibility.set_shape_hidden(doc, primary, true)
 	var changes := _solo(doc, [], [part])
 	assert_eq(changes["shapes_show"], [primary])
 	assert_eq(changes["shapes_hide"], [other])

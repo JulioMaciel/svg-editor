@@ -1160,7 +1160,7 @@ func test_vertex_hidden_when_sole_owner_face_hidden() -> void:
 	var fid := TopologyOps.add_default_shape(doc, Vector2i(0, 0), 4, layer, Color.WHITE)
 	var v1 := doc.faces.get_face(fid).loop[0]
 	assert_true(c._vertex_on_visible_layer(v1))
-	TopologyOps.set_shape_hidden(doc, fid, true)
+	ShapeVisibility.set_shape_hidden(doc, fid, true)
 	assert_false(c._vertex_on_visible_layer(v1))
 
 

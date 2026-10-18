@@ -336,7 +336,7 @@ static func candidates_z(doc: AssetDocument, face_ids: Array[int]) -> Dictionary
 
 ## True when `fid` really HIDES what is behind it, which is the only thing that may cut in Z mode --
 ## the whole point of the op is that the rendering does not change. So: actually drawn
-## (`TopologyOps.face_visible`, the shared predicate), on a fully-opaque layer (`get_opacity`,
+## (`ShapeVisibility.face_visible`, the shared predicate), on a fully-opaque layer (`get_opacity`,
 ## CanvasView's own read -- see `_draw_faces_and_edges`), and opaquely painted. A gradient answers
 ## from its stops, since it overrides `fill` entirely. Unlike the one-cutter `plan`, a see-through
 ## shape is skipped rather than cutting: trimming what shows through it would visibly change the art.
@@ -344,7 +344,7 @@ static func _z_cutter(doc: AssetDocument, fid: int) -> bool:
 	var f := doc.faces.get_face(fid)
 	if f == null or f.loop.size() < 3:
 		return false
-	if not TopologyOps.face_visible(doc, fid):
+	if not ShapeVisibility.face_visible(doc, fid):
 		return false
 	if doc.layers.get_opacity(f.layer) < 1.0:
 		return false

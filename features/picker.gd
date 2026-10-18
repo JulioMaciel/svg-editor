@@ -3,7 +3,7 @@ extends RefCounted
 ## Pure screen-space hit-testing over an AssetDocument. Returns the entity near a screen point as
 ## {"kind": SelectionModel.Kind, "id": int} (or kind == NONE). `pick` uses vertex > edge > face
 ## priority; `pick_for_mode` narrows targets per edit mode. Visibility is answered by
-## `TopologyOps.face_visible`/`edge_visible`/`vertex_visible` — the same predicates the selection
+## `ShapeVisibility.face_visible`/`edge_visible`/`vertex_visible` — the same predicates the selection
 ## paths use, so what can be clicked and what can be boxed can never drift apart — and this file
 ## layers only the LOCK checks on top of them. Two consequences worth keeping in mind: an edge that
 ## bounds faces is pickable only while one of those faces is visible (it draws no outline of its own,
@@ -101,11 +101,11 @@ static func _vertex_pickable(doc: AssetDocument, vid: int) -> bool:
 		return true
 	for fid in faces:
 		var f := doc.faces.get_face(fid)
-		if f != null and TopologyOps.face_visible(doc, fid) and not doc.layers.is_locked(f.layer):
+		if f != null and ShapeVisibility.face_visible(doc, fid) and not doc.layers.is_locked(f.layer):
 			return true
 	for eid in edges:
 		var e := doc.edges.get_edge(eid)
-		if e != null and TopologyOps.edge_visible(doc, eid) and not doc.layers.is_locked(e.layer):
+		if e != null and ShapeVisibility.edge_visible(doc, eid) and not doc.layers.is_locked(e.layer):
 			return true
 	return false
 
@@ -141,11 +141,11 @@ static func nearest_edge(doc: AssetDocument, screen: Vector2, pan: Vector2, zoom
 			var d := _dist_to_edge(doc, edge, screen, pan, zoom, cell_px)
 			if d > best_d:
 				continue
-			# TopologyOps.edge_visible walks the edge's owning faces, so it runs only on a candidate
+			# ShapeVisibility.edge_visible walks the edge's owning faces, so it runs only on a candidate
 			# that already beat the current best distance -- a handful of times per hover, never once
 			# per edge. An invisible candidate simply never becomes best, leaving the search to fall
 			# through to the nearest visible edge behind it.
-			if not TopologyOps.edge_visible(doc, eid):
+			if not ShapeVisibility.edge_visible(doc, eid):
 				continue
 			best_d = d
 			best = eid

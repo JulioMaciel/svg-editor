@@ -689,7 +689,7 @@ func test_edge_mode_box_select_skips_locked_layer() -> void:
 ## hoverable, clickable and box-selectable, and its vertices then lit its Layers-panel row up as
 ## selected (LayersPanel._shape_selected treats one selected loop vertex as "this shape is
 ## selected"). An edge that bounds only invisible faces is not visually present and must not be
-## reachable -- see TopologyOps.edge_visible.
+## reachable -- see ShapeVisibility.edge_visible.
 func _hidden_layer_with_stray_visible_edges(doc: AssetDocument) -> int:
 	# Builds exactly that state: shape authored on the visible layer, then ONLY its face moved to a
 	# hidden one, leaving its boundary edges on the visible layer. Returns the seed face id.
@@ -792,7 +792,7 @@ func test_shape_mode_box_select_skips_hidden_shapes() -> void:
 	var canvas: CanvasView = s["canvas"]
 	edit.set_mode(EditTool.Mode.SHAPE)
 	var fid := TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, doc.layers.order()[0], Color.RED)
-	TopologyOps.set_shape_hidden(doc, fid, true)
+	ShapeVisibility.set_shape_hidden(doc, fid, true)
 	canvas.set_cursor_for_test(canvas.view_cell_to_screen(Vector2i(0, 0)))
 	edit.on_pressed(Vector2i(0, 0), false)
 	canvas.set_cursor_for_test(canvas.view_cell_to_screen(Vector2i(20, 20)))
@@ -879,7 +879,7 @@ func test_shape_mode_box_select_does_not_flood_into_hidden_neighbor() -> void:
 	TopologyOps.connect_vertices(doc, vb1, vb2, layer)
 	TopologyOps.connect_vertices(doc, vb2, shared, layer)
 	var fid_b := doc.faces.add(PackedInt32Array([shared, vb1, vb2]), layer, Color.BLUE)
-	TopologyOps.set_shape_hidden(doc, fid_b, true)
+	ShapeVisibility.set_shape_hidden(doc, fid_b, true)
 
 	edit.set_mode(EditTool.Mode.SHAPE)
 	# Box covers shape A fully (0,0)-(14,14) -- touches the shared vertex but NOT vb1/vb2.

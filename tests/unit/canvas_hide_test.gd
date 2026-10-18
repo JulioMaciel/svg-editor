@@ -76,7 +76,7 @@ func test_already_hidden_shapes_and_lines_are_skipped() -> void:
 	var doc := _doc()
 	var a := _shape(doc, Vector2i(4, 4))
 	var ln: int = _line(doc, 12.0)["line"]
-	TopologyOps.set_shape_hidden(doc, a, true)
+	ShapeVisibility.set_shape_hidden(doc, a, true)
 	doc.lines.set_hidden(ln, true)
 	var sel := SelectionModel.new()
 	sel.add(SelectionModel.Kind.FACE, a)

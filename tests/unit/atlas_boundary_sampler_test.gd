@@ -86,7 +86,7 @@ func test_hidden_face_excluded() -> void:
 	var layer := doc.layers.order()[0]
 	var visible_fid := TopologyOps.add_default_shape(doc, Vector2i(2, 2), 1, layer, Color.RED)
 	var hidden_fid := TopologyOps.add_default_shape(doc, Vector2i(20, 20), 1, layer, Color.BLUE)
-	TopologyOps.set_shape_hidden(doc, hidden_fid, true)
+	ShapeVisibility.set_shape_hidden(doc, hidden_fid, true)
 	var built := AtlasBoundarySampler.build(doc)
 	assert_size(built["polygons"], 1)
 	assert_eq(built["colors"][0], Color.RED)

@@ -465,7 +465,7 @@ func test_a_hidden_outline_stays_hidden_after_update() -> void:
 	var layer := doc.layers.order()[0]
 	_rect(doc, layer, 0, 0, 2, 2)
 	_rect(doc, layer, 10, 0, 12, 2)
-	TopologyOps.set_shape_hidden(doc, _add(doc, layer), true)
+	ShapeVisibility.set_shape_hidden(doc, _add(doc, layer), true)
 	_add(doc, layer)
 	for fid in LayerOutline.outline_faces(doc, layer):
 		assert_true(doc.faces.get_face(fid).hidden)
@@ -1004,7 +1004,7 @@ func test_a_ring_that_is_new_comes_up_visible() -> void:
 	var doc := _doc16()
 	var layer := doc.layers.order()[0]
 	_rect(doc, layer, 0, 0, 2, 2)
-	TopologyOps.set_shape_hidden(doc, _add(doc, layer), true)  # one ring, hidden
+	ShapeVisibility.set_shape_hidden(doc, _add(doc, layer), true)  # one ring, hidden
 	_add_with(doc, layer, _two_rings)
 	for fid in LayerOutline.outline_faces(doc, layer, 0):
 		assert_true(doc.faces.get_face(fid).hidden)

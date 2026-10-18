@@ -476,11 +476,11 @@ func test_set_shape_hidden_cascades_to_boundary_edges() -> void:
 	var layer := doc.layers.order()[0]
 	var fid := TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, layer, Color.RED)
 	var boundary := TopologyOps.boundary_edge_ids(doc, fid)
-	TopologyOps.set_shape_hidden(doc, fid, true)
+	ShapeVisibility.set_shape_hidden(doc, fid, true)
 	assert_true(doc.faces.get_face(fid).hidden)
 	for eid in boundary:
 		assert_true(doc.edges.get_edge(eid).hidden)
-	TopologyOps.set_shape_hidden(doc, fid, false)
+	ShapeVisibility.set_shape_hidden(doc, fid, false)
 	assert_false(doc.faces.get_face(fid).hidden)
 	for eid in boundary:
 		assert_false(doc.edges.get_edge(eid).hidden)
@@ -713,7 +713,7 @@ func test_delete_layer_prunes_orphaned_vertices() -> void:
 	assert_true(doc.vertices.has(shared))
 
 
-## TopologyOps.edge_visible: an edge that bounds faces has no presence of its own, so it is visible
+## ShapeVisibility.edge_visible: an edge that bounds faces has no presence of its own, so it is visible
 ## only while at least one face it bounds is. An edge bounding no face answers for itself.
 func test_edge_visible_false_when_every_face_it_bounds_is_on_a_hidden_layer() -> void:
 	var doc := AssetDocument.new()
@@ -721,11 +721,11 @@ func test_edge_visible_false_when_every_face_it_bounds_is_on_a_hidden_layer() ->
 	var hidden := doc.layers.add("Hidden")
 	var fid := TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, base, Color.RED)
 	var boundary := TopologyOps.boundary_edge_ids(doc, fid)
-	assert_true(TopologyOps.edge_visible(doc, boundary[0]))
+	assert_true(ShapeVisibility.edge_visible(doc, boundary[0]))
 	doc.faces.set_layer(fid, hidden)   # face moves, edges deliberately left on the visible layer
 	doc.layers.set_visible(hidden, false)
-	assert_false(TopologyOps.edge_visible(doc, boundary[0]))
-	assert_false(TopologyOps.vertex_visible(doc, doc.edges.get_edge(boundary[0]).a))
+	assert_false(ShapeVisibility.edge_visible(doc, boundary[0]))
+	assert_false(ShapeVisibility.vertex_visible(doc, doc.edges.get_edge(boundary[0]).a))
 
 
 func test_edge_visible_true_while_one_bounded_face_is_still_visible() -> void:
@@ -735,7 +735,7 @@ func test_edge_visible_true_while_one_bounded_face_is_still_visible() -> void:
 	var boundary := TopologyOps.boundary_edge_ids(doc, fid)
 	var shared := doc.faces.add(doc.faces.get_face(fid).loop.duplicate(), base, Color.BLUE)
 	doc.faces.set_hidden(shared, true)
-	assert_true(TopologyOps.edge_visible(doc, boundary[0]))
+	assert_true(ShapeVisibility.edge_visible(doc, boundary[0]))
 
 
 func test_edge_visible_for_a_faceless_edge_answers_from_its_own_layer() -> void:
@@ -744,9 +744,9 @@ func test_edge_visible_for_a_faceless_edge_answers_from_its_own_layer() -> void:
 	var v1 := doc.vertices.add(Vector2i(0, 0))
 	var v2 := doc.vertices.add(Vector2i(4, 0))
 	var eid := doc.edges.add(v1, v2, base)
-	assert_true(TopologyOps.edge_visible(doc, eid))
+	assert_true(ShapeVisibility.edge_visible(doc, eid))
 	doc.layers.set_visible(base, false)
-	assert_false(TopologyOps.edge_visible(doc, eid))
+	assert_false(ShapeVisibility.edge_visible(doc, eid))
 
 
 ## Without line_owning_edge, a Line's chain edge (bounding no face) would fall through to the
@@ -759,9 +759,9 @@ func test_edge_visible_for_a_lines_chain_edge_answers_from_the_lines_own_hidden_
 	var v2 := doc.vertices.add(Vector2i(4, 0))
 	var eid := doc.edges.add(v1, v2, base)
 	var lid := doc.lines.add(PackedInt32Array([v1, v2]), base)
-	assert_true(TopologyOps.edge_visible(doc, eid))
+	assert_true(ShapeVisibility.edge_visible(doc, eid))
 	doc.lines.set_hidden(lid, true)
-	assert_false(TopologyOps.edge_visible(doc, eid))
+	assert_false(ShapeVisibility.edge_visible(doc, eid))
 
 
 func test_edge_visible_for_a_lines_chain_edge_answers_from_the_lines_own_layer() -> void:
@@ -772,7 +772,7 @@ func test_edge_visible_for_a_lines_chain_edge_answers_from_the_lines_own_layer()
 	var eid := doc.edges.add(v1, v2, base)
 	doc.lines.add(PackedInt32Array([v1, v2]), base)
 	doc.layers.set_visible(base, false)
-	assert_false(TopologyOps.edge_visible(doc, eid))
+	assert_false(ShapeVisibility.edge_visible(doc, eid))
 
 
 func test_line_owning_edge_finds_the_chain_edge_either_direction() -> void:
@@ -784,8 +784,8 @@ func test_line_owning_edge_finds_the_chain_edge_either_direction() -> void:
 	var e12 := doc.edges.add(v1, v2, base)
 	var e32 := doc.edges.add(v3, v2, base)  # edge's own a/b reversed relative to chain walk order
 	var lid := doc.lines.add(PackedInt32Array([v1, v2, v3]), base)
-	assert_eq(TopologyOps.line_owning_edge(doc, e12), lid)
-	assert_eq(TopologyOps.line_owning_edge(doc, e32), lid)
+	assert_eq(ShapeVisibility.line_owning_edge(doc, e12), lid)
+	assert_eq(ShapeVisibility.line_owning_edge(doc, e32), lid)
 
 
 func test_line_owning_edge_returns_minus_one_for_an_unrelated_edge() -> void:
@@ -794,7 +794,7 @@ func test_line_owning_edge_returns_minus_one_for_an_unrelated_edge() -> void:
 	var v1 := doc.vertices.add(Vector2i(0, 0))
 	var v2 := doc.vertices.add(Vector2i(4, 0))
 	var eid := doc.edges.add(v1, v2, base)
-	assert_eq(TopologyOps.line_owning_edge(doc, eid), -1)
+	assert_eq(ShapeVisibility.line_owning_edge(doc, eid), -1)
 
 
 func test_line_edge_ids_walks_the_chain_without_wraparound() -> void:
@@ -1288,7 +1288,7 @@ func test_delete_shape_on_the_primary_deletes_every_part() -> void:
 func test_hiding_the_primary_hides_every_part() -> void:
 	var s := _compound()
 	var doc: AssetDocument = s["doc"]
-	TopologyOps.set_shape_hidden(doc, s["primary"], true)
+	ShapeVisibility.set_shape_hidden(doc, s["primary"], true)
 	assert_true(doc.faces.get_face(s["part"]).hidden)
 	assert_false(doc.faces.get_face(s["other"]).hidden)
 

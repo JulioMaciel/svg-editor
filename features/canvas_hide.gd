@@ -1,7 +1,7 @@
 class_name CanvasHide
 extends RefCounted
 ## Canvas middle-click: hides the shape or Line under the cursor AND every other selected shape/Line --
-## the pointer twin of clicking a Layers-panel row's eye (`TopologyOps.set_shape_hidden` for a shape,
+## the pointer twin of clicking a Layers-panel row's eye (`ShapeVisibility.set_shape_hidden` for a shape,
 ## `LineStore.set_hidden` for a Line), so the two paths can never drift. See .claude/docs/LAYERS_PANEL.md.
 ##
 ## A shape is the unit a panel row shows: a face's compound primary (a part resolves to it, and the
@@ -23,7 +23,7 @@ static func targets(doc: AssetDocument, selection: SelectionModel, hit: Dictiona
 	elif hit_kind == SelectionModel.Kind.LINE:
 		_add_line(doc, hit_id, lines)
 	elif hit_kind == SelectionModel.Kind.EDGE:
-		_add_line(doc, TopologyOps.line_owning_edge(doc, hit_id), lines)  # a Line's chain edge IS the Line
+		_add_line(doc, ShapeVisibility.line_owning_edge(doc, hit_id), lines)  # a Line's chain edge IS the Line
 	if selection != null:
 		for fid in selection.of_kind(SelectionModel.Kind.FACE):
 			_add_shape(doc, fid, shapes)
@@ -37,7 +37,7 @@ static func apply(doc: AssetDocument, plan: Dictionary) -> bool:
 	var shapes: Array[int] = plan["shapes"]
 	var lines: Array[int] = plan["lines"]
 	for seed_id in shapes:
-		TopologyOps.set_shape_hidden(doc, seed_id, true)
+		ShapeVisibility.set_shape_hidden(doc, seed_id, true)
 	for line_id in lines:
 		doc.lines.set_hidden(line_id, true)
 	return not shapes.is_empty() or not lines.is_empty()

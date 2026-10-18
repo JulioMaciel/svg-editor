@@ -302,7 +302,7 @@ static func _draws_the_same(doc: AssetDocument, keep: int, gone: int, loop: Pack
 	var box := RegionBool.bbox(poly)
 	for fid: int in order:
 		var z: int = order[fid]
-		if z <= lo or z >= hi or not TopologyOps.face_visible(doc, fid):
+		if z <= lo or z >= hi or not ShapeVisibility.face_visible(doc, fid):
 			continue
 		var other := FaceBoundarySampler.face_polygon(doc, doc.faces.get_face(fid))
 		if not box.intersects(RegionBool.bbox(other)):

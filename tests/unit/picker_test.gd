@@ -120,7 +120,7 @@ func test_hidden_shape_edge_not_picked() -> void:
 ## Bug: a vertex owned ONLY by a fully-hidden shape's own edges/faces was always pickable
 ## regardless (nearest_vertex had no visibility check at all, unlike nearest_edge/topmost_face) --
 ## so Shape mode's vertex-first flood (TopologyOps.connected_component) could select an entirely
-## invisible shape just by clicking its corner. TopologyOps.set_shape_hidden hides both the face
+## invisible shape just by clicking its corner. ShapeVisibility.set_shape_hidden hides both the face
 ## and its boundary edges, same as the Layers panel's eye toggle does.
 func test_hidden_shape_vertex_not_picked() -> void:
 	var doc := AssetDocument.new()
@@ -129,7 +129,7 @@ func test_hidden_shape_vertex_not_picked() -> void:
 	var b := doc.vertices.add(Vector2i(4, 0))
 	var c := doc.vertices.add(Vector2i(4, 4))
 	var f := doc.faces.add(PackedInt32Array([a, b, c]), layer, Color.GREEN)
-	TopologyOps.set_shape_hidden(doc, f, true)
+	ShapeVisibility.set_shape_hidden(doc, f, true)
 	var hit := Picker.pick(doc, Vector2(0, 0), Vector2.ZERO, 1.0, 24.0, 9.0)  # exactly on vertex a
 	assert_eq(hit["kind"], Picker.NONE)
 
@@ -143,7 +143,7 @@ func test_shared_vertex_still_picked_when_one_owner_visible() -> void:
 	var b := doc.vertices.add(Vector2i(4, 0))
 	var c := doc.vertices.add(Vector2i(4, 4))
 	var hidden_f := doc.faces.add(PackedInt32Array([a, b, c]), layer, Color.GREEN)
-	TopologyOps.set_shape_hidden(doc, hidden_f, true)
+	ShapeVisibility.set_shape_hidden(doc, hidden_f, true)
 	var d := doc.vertices.add(Vector2i(0, 4))
 	doc.faces.add(PackedInt32Array([a, d, c]), layer, Color.BLUE)  # shares vertex a (and c), visible
 	var hit := Picker.pick(doc, Vector2(0, 0), Vector2.ZERO, 1.0, 24.0, 9.0)  # vertex a

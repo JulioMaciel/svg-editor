@@ -164,7 +164,7 @@ static func merge_layer_down(doc: AssetDocument, layer_id: int) -> bool:
 ## (Face mode selects faces only) -- a face stranded on a different layer from its own outline is a
 ## broken state, not a lesser move: the art follows the FACE's layer while every pick/selection path
 ## used to answer per-primitive, so hiding that layer left an invisible shape that was still fully
-## clickable through its left-behind edges (a real bug; `TopologyOps.edge_visible` now refuses those
+## clickable through its left-behind edges (a real bug; `ShapeVisibility.edge_visible` now refuses those
 ## edges too, but the two halves belong together in the first place).
 static func move_selection_to_layer(doc: AssetDocument, selection: SelectionModel, target_layer: int) -> void:
 	if not doc.layers.has(target_layer):
@@ -227,7 +227,7 @@ static func _clear_layer_outline(doc: AssetDocument, fid: int) -> void:
 
 ## `move_shape_to_layer`'s Line twin -- cascades to the chain edges too, so a Line's own `layer`
 ## field and its chain edges' `layer` never drift apart (Picker.nearest_line/nearest_edge and
-## TopologyOps.edge_visible's own layer check all read whichever one THEY look at, so a mismatch would show/hide
+## ShapeVisibility.edge_visible's own layer check all read whichever one THEY look at, so a mismatch would show/hide
 ## a moved Line inconsistently between its band and its skeleton). See .claude/docs/LINES.md.
 static func move_line_to_layer(doc: AssetDocument, line_id: int, target_layer: int) -> bool:
 	var l := doc.lines.get_line(line_id)

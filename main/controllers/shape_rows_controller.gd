@@ -95,14 +95,14 @@ func on_select_kind(seed_ids: Array[int], select_kind: int) -> void:
 	_svc.refresh()
 
 
-## A hidden shape is missing from the baked atlas, so the eye is a real undo step. `TopologyOps.set_shape_hidden`
+## A hidden shape is missing from the baked atlas, so the eye is a real undo step. `ShapeVisibility.set_shape_hidden`
 ## cascades to the boundary edges; the whole-document snapshot covers that.
 func on_shape_visibility(seed_id: int, visible: bool) -> void:
 	var f := _ctx.doc.faces.get_face(seed_id)
 	if f == null or f.hidden == (not visible):
 		return  # a no-op costs no undo step
 	_ctx.record_change()
-	TopologyOps.set_shape_hidden(_ctx.doc, seed_id, not visible)
+	ShapeVisibility.set_shape_hidden(_ctx.doc, seed_id, not visible)
 	_ctx.doc.emit_changed()
 	dirtied.emit()
 
@@ -116,7 +116,7 @@ func on_shape_visibility_batch(seed_ids: Array[int], visible: bool) -> void:
 			if not changed:
 				_ctx.record_change()
 				changed = true
-			TopologyOps.set_shape_hidden(_ctx.doc, seed_id, not visible)
+			ShapeVisibility.set_shape_hidden(_ctx.doc, seed_id, not visible)
 	if changed:
 		_ctx.doc.emit_changed()
 		dirtied.emit()

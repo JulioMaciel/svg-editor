@@ -250,7 +250,7 @@ build_exe.ps1                     # release -> build\svg-editor.exe (PCK embedde
 - **Terrain reuses `tile_period`** (must be > 0; export skips a terrain asset without one). `TERRAINS.md`
 
 **Canvas and performance** (`CANVAS_PERFORMANCE.md`; run the benches before/after)
-- **Visibility is three predicates** — `TopologyOps.face_visible`/`edge_visible`/`vertex_visible` — for every
+- **Visibility is three predicates** — `ShapeVisibility.face_visible`/`edge_visible`/`vertex_visible` — for every
   pick, hover and box select. An edge bounding faces is visible only while one of its faces is.
 - **The per-frame draw path stays linear**: no per-item store scans (`find_between`, `using_vertex` are
   indexed), viewport culling, a density floor on every grid overlay.

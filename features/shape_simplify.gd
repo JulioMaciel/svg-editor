@@ -262,7 +262,7 @@ static func plan_tol(doc: AssetDocument, face_ids: Array[int], tol: float,
 			continue
 		var f := doc.faces.get_face(fid)
 		var entries := _plan_face(doc, f, fid, tol, out, claimed, cache, cache_cap,
-			seams[TopologyOps.face_visible(doc, fid)])
+			seams[ShapeVisibility.face_visible(doc, fid)])
 		if entries.is_empty():
 			continue
 		by_fid[fid] = entries
@@ -510,7 +510,7 @@ static func _claim_new_sides(ring: PackedInt32Array, keep: PackedInt32Array, cla
 ## seam between faces that share positions but not vertex ids (`_pinned_indices` pins them). A shared
 ## vertex id counts too, harmlessly: `_pinned_indices` pins it anyway. One pass over every loop.
 ##
-## `drawn` true counts only faces something draws and bakes (`TopologyOps.face_visible`: not hidden, layer
+## `drawn` true counts only faces something draws and bakes (`ShapeVisibility.face_visible`: not hidden, layer
 ## shown); false only the rest. A seam pin guards a crack in the DRAWN art, and a face nothing draws can
 ## neither open one nor show one -- counting it left a shape traced exactly over a hidden outline compound
 ## pinned at every vertex, so Simplify did nothing to it at any strength (maga5.5 f377, 2026-10-01). The
@@ -520,7 +520,7 @@ static func seam_positions(doc: AssetDocument, drawn: bool) -> Dictionary[Vector
 	var first_face: Dictionary[Vector2, int] = {}
 	var seams: Dictionary[Vector2, bool] = {}
 	for fid in doc.faces.ids():
-		if TopologyOps.face_visible(doc, fid) != drawn:
+		if ShapeVisibility.face_visible(doc, fid) != drawn:
 			continue
 		for ring: PackedInt32Array in doc.faces.get_face(fid).rings():
 			for vid in ring:

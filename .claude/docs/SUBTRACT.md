@@ -478,7 +478,7 @@ The front-most pick is cut by nothing and so never enters `faces` at all — `pl
 untouched face is absent from the plan" no-op guard, reached from the other end.
 
 - **Only a shape that really hides what is behind it may cut** (`_z_cutter`):
-  `TopologyOps.face_visible`, `doc.layers.get_opacity(layer) >= 1` (CanvasView's own read), and an
+  `ShapeVisibility.face_visible`, `doc.layers.get_opacity(layer) >= 1` (CanvasView's own read), and an
   opaque paint — `fill.a >= 1`, or every gradient stop opaque when the face carries a gradient.
   This is the **deliberate difference from plain Subtract**, where any shape may cut: trimming to a
   see-through or hidden shape would remove art the user can see, which is exactly the thing this op

@@ -124,7 +124,7 @@ func test_per_shape_hidden_face_excluded_from_bounds() -> void:
 	var doc := AssetDocument.new()
 	var layer := doc.layers.order()[0]
 	var fid := TopologyOps.add_default_shape(doc, Vector2i(50, 50), 2, layer, Color.RED)
-	TopologyOps.set_shape_hidden(doc, fid, true)
+	ShapeVisibility.set_shape_hidden(doc, fid, true)
 	var bounds := ExportBounds.compute(doc)
 	assert_eq(bounds, Rect2i(0, 0, ExportBounds.EMPTY_FALLBACK_CELLS, ExportBounds.EMPTY_FALLBACK_CELLS))
 

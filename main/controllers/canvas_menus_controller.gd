@@ -85,7 +85,7 @@ func hide_pick() -> Dictionary:
 	var canvas := _ctx.canvas
 	var hit := canvas.pick_at_cursor()
 	var on_line_edge: bool = hit["kind"] == SelectionModel.Kind.EDGE \
-			and TopologyOps.line_owning_edge(_ctx.doc, hit["id"]) != -1
+			and ShapeVisibility.line_owning_edge(_ctx.doc, hit["id"]) != -1
 	if (hit["kind"] == SelectionModel.Kind.VERTEX or hit["kind"] == SelectionModel.Kind.EDGE) and not on_line_edge:
 		hit = canvas.pick_at_cursor_mode(EditTool.Mode.FACE)
 	if hit["kind"] == Picker.NONE:

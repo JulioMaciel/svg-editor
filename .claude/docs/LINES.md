@@ -124,7 +124,7 @@ click than its thin chain. Priority in `Picker.pick` is vertex > edge > **line**
 below the shared vertex/edge geometry (so Vertex/Edge-mode clicks on a Line's own chain still win)
 and above a plain face fill, matching the "what's actually on top wins" draw-order rule.
 
-## `TopologyOps.edge_visible` gained a Line case
+## `ShapeVisibility.edge_visible` gained a Line case
 
 The standing decision "an edge that bounds no face has no presence of its own" used to have exactly
 one fallback for that case: answer from the edge's own layer/`hidden` flag, because a face-less edge
@@ -132,7 +132,7 @@ otherwise had nothing else to defer to. A Line's chain edges bound no face eithe
 explicit case, a HIDDEN Line's chain edges would answer from the fallback (`e.hidden` is never set by
 a Line, so they'd read as always-visible) regardless of the Line's own `hidden` flag: fully
 hoverable/clickable/box-selectable while drawing nothing. The exact 2026-09-13 bug this standing
-decision already records, one store over. `TopologyOps.line_owning_edge(doc, eid)` (O(result) via
+decision already records, one store over. `ShapeVisibility.line_owning_edge(doc, eid)` (O(result) via
 `LineStore.using_vertex`) resolves which Line, if any, owns a face-less edge; `edge_visible` answers
 from THAT Line's own `hidden`/`layer` when one is found, and only falls through to "always visible"
 for a genuinely ownerless/orphan edge.
@@ -340,7 +340,7 @@ weakness profile, one feature over. A Line draws (`CanvasView`) and bakes
 (`AtlasBoundarySampler`) ABOVE every face of its own layer and BELOW every layer above it -- both walk
 the layers once, each layer's Lines right after its faces (the bake appended every Line after every
 layer until 2026-09-26, painting a bottom layer's Line over the top layer).
-`TopologyOps.edge_visible` gained a Line case for the same reason the 2026-09-13 fix above exists: a
-face-less edge's "answer from your own layer/hidden flag" fallback had nothing to defer to for a Line's own chain edges until `TopologyOps.line_owning_edge` gave it one. Full
+`ShapeVisibility.edge_visible` gained a Line case for the same reason the 2026-09-13 fix above exists: a
+face-less edge's "answer from your own layer/hidden flag" fallback had nothing to defer to for a Line's own chain edges until `ShapeVisibility.line_owning_edge` gave it one. Full
 detail, including the Outline panel's shared CAP/ALIGN-disable wiring and Close Path/Open Path
 conversion, in `.claude/docs/LINES.md`.

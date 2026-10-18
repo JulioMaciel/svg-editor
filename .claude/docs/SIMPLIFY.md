@@ -271,9 +271,9 @@ A face whose every vertex is pinned simply produces no change and never enters t
 ### Seam pins only count faces drawn alike (2026-10-01)
 
 A seam pin guards a crack in the DRAWN art, so `seam_positions(doc, drawn)` is a census **per
-visibility class** — `drawn` true counts only `TopologyOps.face_visible` faces (not `hidden`, layer
+visibility class** — `drawn` true counts only `ShapeVisibility.face_visible` faces (not `hidden`, layer
 shown), false only the rest — and `plan_tol` hands each planned face the set of its OWN class
-(`seams[TopologyOps.face_visible(doc, fid)]`). Two rules follow:
+(`seams[ShapeVisibility.face_visible(doc, fid)]`). Two rules follow:
 
 - **A hidden face (or one on a hidden layer) never pins a drawn one.** It is neither drawn nor baked
   (`FaceBoundarySampler._visible_faces`), so no crack can open against it or show in it. Reported case:

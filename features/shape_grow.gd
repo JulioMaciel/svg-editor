@@ -229,7 +229,7 @@ static func plan(doc: AssetDocument, fids: Array[int], delete_others: bool) -> D
 			lost.append(sides[Vector2i(s.y, s.x)])
 		for side in lost:
 			var eid := doc.edges.find_between(side.y, side.z)
-			if gone.has(side.x) and eid != -1 and TopologyOps.line_owning_edge(doc, eid) != -1:
+			if gone.has(side.x) and eid != -1 and ShapeVisibility.line_owning_edge(doc, eid) != -1:
 				return _refuse("a Line runs along v%d-v%d, a side f%d would take with it"
 					% [side.y, side.z, TopologyOps.compound_primary(doc, side.x)])
 	# Sharing a seam says nothing about the rest of two shapes: one may still reach into another. The
@@ -435,5 +435,5 @@ static func _drop_strays(doc: AssetDocument, old_loop: PackedInt32Array) -> void
 	for i in n:
 		var eid := doc.edges.find_between(int(old_loop[i]), int(old_loop[(i + 1) % n]))
 		if eid != -1 and TopologyOps.faces_along_edge(doc, eid).is_empty() \
-				and TopologyOps.line_owning_edge(doc, eid) == -1:
+				and ShapeVisibility.line_owning_edge(doc, eid) == -1:
 			TopologyOps.delete_edge(doc, eid)
