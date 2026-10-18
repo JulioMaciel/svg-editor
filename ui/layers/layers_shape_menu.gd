@@ -43,7 +43,7 @@ func _init(panel: LayersPanel) -> void:
 ## Builds the menu for the shape row (`layer_id`, `seed_id`) the panel just made the selection around and shows it
 ## at `screen_pos`: at one selected shape the full single menu, at 2+ only what applies to every selected shape.
 func open(layer_id: int, seed_id: int, screen_pos: Vector2) -> void:
-	if _panel._selected_shape_keys.size() == 1:
+	if _panel.sel.shape_keys.size() == 1:
 		mode = Mode.SINGLE
 		popup.clear()
 		popup.add_item("Duplicate", Id.DUPLICATE)
@@ -133,8 +133,8 @@ func open(layer_id: int, seed_id: int, screen_pos: Vector2) -> void:
 	# "Move to Layer" does not -- every selected shape lands on the same target regardless of where
 	# it came from. So a cross-layer multi-select still gets a menu, just without Group.
 	var same_layer := true
-	for k in _panel._selected_shape_keys:
-		var d: Dictionary = _panel._selected_shape_keys[k]
+	for k in _panel.sel.shape_keys:
+		var d: Dictionary = _panel.sel.shape_keys[k]
 		if int(d["layer_id"]) != layer_id:
 			same_layer = false
 			break
@@ -213,8 +213,8 @@ const MULTI_LABELS: Dictionary[int, String] = {
 ## offer rules, per shape.
 func multi_targets(menu_id: int) -> Array[int]:
 	var all: Dictionary[int, bool] = {}
-	for k in _panel._selected_shape_keys:
-		all[int((_panel._selected_shape_keys[k] as Dictionary)["seed_id"])] = true
+	for k in _panel.sel.shape_keys:
+		all[int((_panel.sel.shape_keys[k] as Dictionary)["seed_id"])] = true
 	var out: Array[int] = []
 	var parts: Dictionary = CompoundOps.parts_by_primary(_panel._doc) if menu_id == Id.MAKE_HOLE else {}
 	for seed_id in all:
@@ -254,8 +254,8 @@ func multi_targets(menu_id: int) -> Array[int]:
 ## a child of the popup), and both the layer tree and the grayed-out set are selection-dependent.
 func _add_move_submenu() -> void:
 	var sources: Dictionary[int, bool] = {}
-	for k in _panel._selected_shape_keys:
-		var d: Dictionary = _panel._selected_shape_keys[k]
+	for k in _panel.sel.shape_keys:
+		var d: Dictionary = _panel.sel.shape_keys[k]
 		sources[int(d["layer_id"])] = true
 	var disabled: Dictionary[int, bool] = {}
 	if sources.size() == 1:
@@ -275,11 +275,11 @@ func _add_move_submenu() -> void:
 ## of them just went stale.
 func on_move_action(id: int) -> void:
 	var seed_ids: Array[int] = []
-	for k in _panel._selected_shape_keys:
-		var d: Dictionary = _panel._selected_shape_keys[k]
+	for k in _panel.sel.shape_keys:
+		var d: Dictionary = _panel.sel.shape_keys[k]
 		if int(d["layer_id"]) != id:
 			seed_ids.append(int(d["seed_id"]))
-	_panel.clear_selection()
+	_panel.sel.clear_selection()
 	if not seed_ids.is_empty():
 		_panel.shapes_move_to_layer_requested.emit(seed_ids, id)
 
@@ -292,15 +292,15 @@ func on_action(id: int) -> void:
 			if id == MultiId.GROUP:
 				var member_ids: Array[int] = []
 				var lid := -1
-				for k in _panel._selected_shape_keys:
-					var d: Dictionary = _panel._selected_shape_keys[k]
+				for k in _panel.sel.shape_keys:
+					var d: Dictionary = _panel.sel.shape_keys[k]
 					member_ids.append(int(d["seed_id"]))
 					lid = int(d["layer_id"])
-				_panel.clear_selection()
+				_panel.sel.clear_selection()
 				_panel.group_requested.emit(lid, member_ids)
 				return
 			var ids := multi_targets(id)
-			_panel.clear_selection()
+			_panel.sel.clear_selection()
 			if ids.is_empty():
 				return
 			match id:
@@ -337,10 +337,10 @@ func on_action(id: int) -> void:
 		Mode.SINGLE:
 			if id == Id.MOVE_TO_LAYER:
 				return  # submenu parent item -- the real action arrives on move_menu.id_pressed
-			var only_key: String = _panel._selected_shape_keys.keys()[0]
-			var d: Dictionary = _panel._selected_shape_keys[only_key]
+			var only_key: String = _panel.sel.shape_keys.keys()[0]
+			var d: Dictionary = _panel.sel.shape_keys[only_key]
 			var seed_id: int = int(d["seed_id"])
-			_panel.clear_selection()
+			_panel.sel.clear_selection()
 			match id:
 				Id.DUPLICATE:
 					_panel.shape_duplicate_requested.emit(seed_id)

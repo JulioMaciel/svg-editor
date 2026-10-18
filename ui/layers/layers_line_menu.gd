@@ -25,11 +25,11 @@ func _init(panel: LayersPanel) -> void:
 ## Builds the menu for the Line `line_id` the panel just made the selection around and shows it at `screen_pos`.
 func open(line_id: int, screen_pos: Vector2) -> void:
 	var sources: Dictionary[int, bool] = {}
-	for k in _panel._selected_line_keys:
-		sources[int((_panel._selected_line_keys[k] as Dictionary)["layer_id"])] = true
+	for k in _panel.sel.line_keys:
+		sources[int((_panel.sel.line_keys[k] as Dictionary)["layer_id"])] = true
 	popup.clear()
 	popup.add_item("Delete", Id.DELETE)
-	if _panel._selected_line_keys.size() == 1:
+	if _panel.sel.line_keys.size() == 1:
 		popup.add_item("Close Path", Id.CLOSE_PATH)
 		popup.set_item_disabled(popup.get_item_index(Id.CLOSE_PATH), not TopologyOps.close_line_candidate(_panel._doc, line_id))
 	var disabled: Dictionary[int, bool] = sources if sources.size() == 1 else {}
@@ -44,8 +44,8 @@ func open(line_id: int, screen_pos: Vector2) -> void:
 ## multi-select's Delete/Move to whichever Line the dict listed first, not the one right-clicked.
 func ctx_line_ids() -> Array[int]:
 	var ids: Array[int] = []
-	for k in _panel._selected_line_keys:
-		ids.append(int((_panel._selected_line_keys[k] as Dictionary)["line_id"]))
+	for k in _panel.sel.line_keys:
+		ids.append(int((_panel.sel.line_keys[k] as Dictionary)["line_id"]))
 	return ids
 
 
@@ -58,7 +58,7 @@ func on_action(id: int) -> void:
 			if ids.size() == 1:
 				_panel.line_delete_requested.emit(ids[0])
 			else:
-				_panel.clear_selection()
+				_panel.sel.clear_selection()
 				_panel.lines_delete_requested.emit(ids)
 		Id.CLOSE_PATH:
 			_panel.line_close_requested.emit(ids[0])
@@ -75,7 +75,7 @@ func on_move_action(id: int) -> void:
 		var l := _panel._doc.lines.get_line(line_id)
 		if l != null and l.layer != id:
 			moving.append(line_id)
-	_panel.clear_selection()
+	_panel.sel.clear_selection()
 	if moving.is_empty():
 		return
 	if batch:

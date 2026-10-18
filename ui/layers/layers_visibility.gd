@@ -34,18 +34,18 @@ func on_shape_toggled(layer_id: int, seed_id: int, on: bool) -> void:
 ## selected layer while it sits in a 2+ multi-select -- else just itself.
 func layer_batch(layer_id: int) -> Array[int]:
 	var ids: Array[int] = [layer_id]
-	if _panel._selected_layer_ids.size() > 1 and _panel._selected_layer_ids.has(layer_id):
-		for lid in _panel._selected_layer_ids:
+	if _panel.sel.layer_ids.size() > 1 and _panel.sel.layer_ids.has(layer_id):
+		for lid in _panel.sel.layer_ids:
 			if int(lid) != layer_id:
 				ids.append(int(lid))
 	return ids
 
 
 ## The shape twin of _layer_batch. The multi-select is what the dock HIGHLIGHTS
-## (_highlighted_shape_keys), so a selection made on the canvas counts too.
+## (sel.highlighted_shapes), so a selection made on the canvas counts too.
 func shape_batch(layer_id: int, seed_id: int) -> Array[int]:
 	var ids: Array[int] = [seed_id]
-	var lit := _panel._highlighted_shape_keys()
+	var lit := _panel.sel.highlighted_shapes()
 	if lit.size() > 1 and lit.has(_panel._shape_key(layer_id, seed_id)):
 		for k in lit:
 			var sid := int((lit[k] as Dictionary)["seed_id"])
@@ -56,10 +56,10 @@ func shape_batch(layer_id: int, seed_id: int) -> Array[int]:
 
 ## The Line-row twin of _on_layer_eye_toggled above.
 func on_line_toggled(layer_id: int, line_id: int, on: bool) -> void:
-	if _panel._selected_line_keys.size() > 1 and _panel._selected_line_keys.has(_panel._line_key(layer_id, line_id)):
+	if _panel.sel.line_keys.size() > 1 and _panel.sel.line_keys.has(_panel._line_key(layer_id, line_id)):
 		var ids: Array[int] = []
-		for k in _panel._selected_line_keys:
-			ids.append(int((_panel._selected_line_keys[k] as Dictionary)["line_id"]))
+		for k in _panel.sel.line_keys:
+			ids.append(int((_panel.sel.line_keys[k] as Dictionary)["line_id"]))
 		_panel.line_visibility_batch_set.emit(ids, on)
 	else:
 		_panel.line_visibility_set.emit(line_id, on)
@@ -79,8 +79,8 @@ func on_layer_solo(layer_id: int) -> void:
 func on_leaf_solo(kind: String, layer_id: int, id: int) -> void:
 	var seed_ids: Array[int] = []
 	var line_ids: Array[int] = []
-	var lit_shapes := _panel._highlighted_shape_keys()
-	var lit_lines := _panel._highlighted_line_keys()
+	var lit_shapes := _panel.sel.highlighted_shapes()
+	var lit_lines := _panel.sel.highlighted_lines()
 	var key := _panel._shape_key(layer_id, id) if kind == "shape" else _panel._line_key(layer_id, id)
 	var lit_here := lit_shapes if kind == "shape" else lit_lines
 	if kind == "shape":

@@ -234,7 +234,7 @@ side-tag/drag-reorder machinery — deliberately out of v1 scope (see "Known gap
 **overrides `_show_trash() -> false`**, `LayerShapeRow`'s own convention: the eye icon and a hover-trash
 icon would occupy the same rightmost slot and collide, so Delete lives only in the context menu.
 
-**A separate `_selected_line_keys` multi-select dict**, not folded into `_selected_shape_keys`, for
+**A separate `sel.line_keys` multi-select dict**, not folded into `sel.shape_keys`, for
 the same id-space reason. Every existing mutual-exclusivity site (`_on_shape_row_selected`,
 `_on_layer_row_selected`, `clear_selection`, `select_shape`, etc.) was widened to clear this dict too
 — Lines, shapes and layers are all mutually exclusive in this multi-select, the existing shape/layer

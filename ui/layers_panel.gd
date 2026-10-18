@@ -9,13 +9,13 @@ extends VBoxContainer
 ## set_asset_key/_persist_state.
 ##
 ## Left-click a layer row or shape row to select it into this panel's own persistent multi-select
-## (`_selected_shape_keys`/`_selected_layer_ids`) — a plain click replaces the selection with just
+## (`sel.shape_keys`/`sel.layer_ids`) — a plain click replaces the selection with just
 ## that row, ctrl/shift-click toggles it in/out (standard multi-select idiom), so multiple layers
 ## and/or shapes can be selected together at once. Selecting a layer row is shorthand for selecting
 ## every one of its current children, so a layer's own row highlights ONLY when ALL of its children
 ## are selected (a partial selection leaves it unhighlighted — same idea as a tri-state checkbox
 ## tree); an empty layer (no children to expand into) tracks its own selected flag directly
-## (`_selected_layer_ids`) since there's nothing else to derive it from. `panel_selection_changed`
+## (`sel.layer_ids`) since there's nothing else to derive it from. `panel_selection_changed`
 ## fires on every change, carrying the fully-expanded shape list — `editor_shell` resolves it into
 ## every vertex of the picked shapes THEMSELVES (never a neighbour sharing a corner) and feeds
 ## `CanvasView.set_edit_focus`, scoping which vertex handles show, which edges the Edge/Curve wireframe
@@ -304,20 +304,8 @@ var _refresh_gen := 0
 var _sel_lines: Dictionary = {}
 ## Set once per refresh() call, like `_sel_lines`: which shape rows the canvas selection lights.
 var _highlight: ShapeHighlight
-var _selected_shape_keys: Dictionary = {}  # "layer:seed" -> {"layer_id","seed_id"}, this panel's own persistent multi-select
-var _selected_layer_ids: Dictionary = {}  # layer_id -> true; ONLY meaningful for a childless layer (nothing to expand a selection into)
-## "layer:line" -> {"layer_id","line_id"}, this panel's own persistent multi-select for Line rows --
-## a SEPARATE dict from _selected_shape_keys since a line id and a face id are different id spaces
-## (LineStore vs FaceStore both start at 1), so folding them into one dict risks a same-numbered
-## line and face reading as the same key. See .claude/docs/LINES.md.
-var _selected_line_keys: Dictionary = {}
-## Ephemeral shift-range anchor -- {"kind": "layer"/"shape"/"line", "layer_id", ["seed_id"/"line_id"]}
-## -- the last plain/ctrl/alt-clicked row, one end of the next shift-click's range. Not part of the
-## persisted multi-select: it's interaction state, not selection, so it's never saved/restored by
-## _persist_state/set_asset_key/selection_state. See _range_select.
-var _range_anchor: Dictionary = {}
-## Set by a shape row's `drag_started` -- see _collapse_shape_select_on_release.
-var _shape_drag_began := false
+## The panel's own multi-select (LayersSelection): dicts, range anchor, every selecting gesture.
+var sel: LayersSelection
 ## Whether editor_shell's session-only paint clipboard currently holds anything -- pushed down by
 ## the shell right after a Copy/Paste Painting action (never read from `_doc`, since the clipboard
 ## itself lives on the shell, not the document). Gates whether "Paste Painting" is enabled next
@@ -350,6 +338,7 @@ var _hover_card: LayersHoverCard
 
 func _init() -> void:
 	_hover_card = LayersHoverCard.new(self)
+	sel = LayersSelection.new(self)
 	_filt = LayersFilter.new(self)
 	nav = LayersKeyNav.new(self)
 	_box = LayersBoxSelect.new(self)
@@ -410,15 +399,15 @@ func set_asset_key(key: String) -> void:
 	var all_state: Dictionary = Settings.get_dictionary(SettingsKeys.SECTION_UI, SettingsKeys.UI_LAYERS_PANEL_STATE, {})
 	var state: Dictionary = all_state.get(key, {})
 	_expanded = (state.get("expanded", {}) as Dictionary).duplicate()
-	_selected_shape_keys = (state.get("selected_shape_keys", {}) as Dictionary).duplicate(true)
-	_selected_layer_ids = (state.get("selected_layer_ids", {}) as Dictionary).duplicate()
-	_range_anchor = {}
+	sel.shape_keys = (state.get("selected_shape_keys", {}) as Dictionary).duplicate(true)
+	sel.layer_ids = (state.get("selected_layer_ids", {}) as Dictionary).duplicate()
+	sel.range_anchor = {}
 	_auto_expanded_layers.clear()
 	_thumb.cache.clear()  # another asset's shapes -- its ids mean nothing here
 	_thumb.scheduler.cancel_all()
 	_canvas_hover = {"kind": "", "id": -1}
 	_pool.drop_all()  # ...and nor do its rows: no hover, flash or rename carries over to a new asset
-	_emit_panel_selection()
+	sel.emit_selection()
 
 
 ## Re-keys this panel's persistence bucket without reloading -- used when the currently-open
@@ -430,25 +419,6 @@ func rekey_asset(new_key: String) -> void:
 	_persist_state()
 
 
-## This panel's own multi-select, as a plain Dictionary -- the same pair _persist_state writes to
-## Settings, exposed so EditorShell can stash it in an undo entry and put the row highlight back on
-## a restore. Deliberately NOT `expanded`: which rows are folded open is a navigation state the user
-## owns, not something an undo should rearrange.
-func selection_state() -> Dictionary:
-	return {
-		"selected_shape_keys": _selected_shape_keys.duplicate(true),
-		"selected_layer_ids": _selected_layer_ids.duplicate(),
-	}
-
-
-## Restores what selection_state() captured. Does NOT emit panel_selection_changed (unlike
-## set_asset_key's _emit_panel_selection): the shell writes the canvas edit focus and the real
-## SelectionModel itself during a restore, so an emit here would just race its own caller. Callers
-## refresh() afterwards to repaint the rows.
-func set_selection_state(state: Dictionary) -> void:
-	_selected_shape_keys = (state.get("selected_shape_keys", {}) as Dictionary).duplicate(true)
-	_selected_layer_ids = (state.get("selected_layer_ids", {}) as Dictionary).duplicate()
-	_persist_state()
 
 
 func _persist_state() -> void:
@@ -457,14 +427,14 @@ func _persist_state() -> void:
 	var all_state: Dictionary = Settings.get_dictionary(SettingsKeys.SECTION_UI, SettingsKeys.UI_LAYERS_PANEL_STATE, {})
 	all_state[_asset_key] = {
 		"expanded": _expanded.duplicate(),
-		"selected_shape_keys": _selected_shape_keys.duplicate(true),
-		"selected_layer_ids": _selected_layer_ids.duplicate(),
+		"selected_shape_keys": sel.shape_keys.duplicate(true),
+		"selected_layer_ids": sel.layer_ids.duplicate(),
 	}
 	Settings.set_dictionary(SettingsKeys.SECTION_UI, SettingsKeys.UI_LAYERS_PANEL_STATE, all_state)
 
 
 ## Starts an inline rename (same edit double-clicking a row starts) on the single row currently
-## selected in this panel's own multi-select (`_selected_shape_keys`/`_selected_layer_ids`) -- but
+## selected in this panel's own multi-select (`sel.shape_keys`/`sel.layer_ids`) -- but
 ## only while the mouse is actually over this panel (`_mouse_over`, tracked via mouse_entered/exited
 ## same as every row's own `_hovered`). editor_shell calls this first on every F2 press, before its
 ## normal ShortcutActions dispatch -- the mouse-over gate is what keeps this from stealing a
@@ -481,12 +451,12 @@ func try_rename_selected() -> bool:
 
 
 ## Every layer/sub-layer row picked in this panel's own multi-select. Read-only view of
-## `_selected_layer_ids`, which has no SelectionModel twin (the selection holds only the Edit mode's
+## `sel.layer_ids`, which has no SelectionModel twin (the selection holds only the Edit mode's
 ## handles of a pick, and may have been cleared since) -- so a caller scoping an action to "the
 ## selected layers" (the toolbar's Simplify in Layer mode) has to ask here.
 func selected_layer_ids() -> Array[int]:
 	var out: Array[int] = []
-	for lid in _selected_layer_ids:
+	for lid in sel.layer_ids:
 		out.append(int(lid))
 	return out
 
@@ -495,12 +465,12 @@ func selected_layer_ids() -> Array[int]:
 ## shape/Outline) -- null on an empty or multi-selection. A linear scan over `_items()`, same idiom as
 ## set_layer_preview_alpha/set_shape_preview_alpha above.
 func _selected_single_row() -> PanelRow:
-	if _selected_shape_keys.size() + _selected_layer_ids.size() != 1:
+	if sel.shape_keys.size() + sel.layer_ids.size() != 1:
 		return null
-	if not _selected_layer_ids.is_empty():
-		return _layer_row_for(int(_selected_layer_ids.keys()[0]))
-	var only_key: String = _selected_shape_keys.keys()[0]
-	return _shape_item_for(int((_selected_shape_keys[only_key] as Dictionary)["seed_id"]))
+	if not sel.layer_ids.is_empty():
+		return _layer_row_for(int(sel.layer_ids.keys()[0]))
+	var only_key: String = sel.shape_keys.keys()[0]
+	return _shape_item_for(int((sel.shape_keys[only_key] as Dictionary)["seed_id"]))
 
 
 ## Every LIVE row on screen, in on-screen order, with each grid layer's tiles (a TileFlow's children)
@@ -545,12 +515,12 @@ func _layer_row_for(layer_id: int) -> LayerRow:
 ## sub-layer never has sub-layers of its own. `selected_faces`/`selected_edges`/`selected_vertices`
 ## are the canvas SelectionModel's current contents (shell passes `_selection.of_kind(...)`) -- any
 ## shape row that owns a selected element (directly, or via one of its own edges/vertices), OR is
-## part of this panel's own persistent multi-select (`_selected_shape_keys`), is drawn selected (see
+## part of this panel's own persistent multi-select (`sel.shape_keys`), is drawn selected (see
 ## LayerShapeRow `setup`'s trailing `selected` param) and its layer is auto-expanded so the highlight is
 ## actually visible -- mirrors canvas selection into the dock in
 ## both directions (see ShapeRowsController.on_select) as well as this panel's own click-to-
-## select. A layer row is drawn selected purely from `_selected_layer_ids` -- a DIRECT fact set by
-## clicking/ctrl-clicking that row itself (see _on_layer_row_selected/_on_layer_row_multi_toggle), NOT
+## select. A layer row is drawn selected purely from `sel.layer_ids` -- a DIRECT fact set by
+## clicking/ctrl-clicking that row itself (see sel.on_layer_selected/sel.on_layer_toggle), NOT
 ## inferred from whether all of its current children happen to also be individually selected.
 ## Called by editor_shell once PreviewAlphaPopup's alpha_changed fires -- writes the panel's own
 ## mirror dict, then updates the matching LIVE row's eye-icon alpha directly (a linear scan over
@@ -699,14 +669,14 @@ func _scroll_row_into_view(row: Control) -> void:
 
 
 ## Cheap counterpart to refresh() -- reconciles this panel's shape/line multi-select dicts
-## (`_selected_shape_keys`/`_selected_line_keys`) against the CURRENT canvas selection and flips
+## (`sel.shape_keys`/`sel.line_keys`) against the CURRENT canvas selection and flips
 ## already-built rows' highlight in place via PanelRow.set_row_active, without freeing or rebuilding
 ## a single Control. This is what lets a canvas-only selection change (a grid Filter criteria tick, a
 ## Shape-mode marquee-select) stay in sync with the Layers panel on every change instead of only at
 ## occasional full refreshes -- CLAUDE.md "whole-document sweeps get a batched form" applies to a dock
 ## rebuild exactly as much as to a canvas redraw.
 ##
-## `_selected_layer_ids` is NOT reconciled here except to clear it when the rebuilt shape/line dicts
+## `sel.layer_ids` is NOT reconciled here except to clear it when the rebuilt shape/line dicts
 ## come out non-empty -- a layer pick has no SelectionModel twin to rebuild it from (the selection
 ## holds only the Edit mode's handles of it), so it stays exclusively click-driven; this
 ## only enforces the same "shape/line and layer selection are mutually exclusive" invariant every
@@ -732,7 +702,7 @@ func update_selection(faces: Array[int], edges: Array[int], verts: Array[int], l
 	_last_sel_edges = edges
 	_last_sel_verts = verts
 	_last_sel_lines = lines
-	_reconcile_dicts_from_selection(faces, lines)
+	sel.reconcile(faces, lines)
 	for child in _items():
 		var row := child as PanelRow
 		if row == null:
@@ -740,11 +710,11 @@ func update_selection(faces: Array[int], edges: Array[int], verts: Array[int], l
 		var id := LayersIdentity.of(child)
 		match id.get("kind", ""):
 			"shape":
-				row.set_row_active(_selected_shape_keys.has(_shape_key(int(id["layer_id"]), int(id["seed_id"]))))
+				row.set_row_active(sel.shape_keys.has(_shape_key(int(id["layer_id"]), int(id["seed_id"]))))
 			"line":
-				row.set_row_active(_selected_line_keys.has(_line_key(int(id["layer_id"]), int(id["line_id"]))))
+				row.set_row_active(sel.line_keys.has(_line_key(int(id["layer_id"]), int(id["line_id"]))))
 			"layer":
-				row.set_row_active(_selected_layer_ids.has(int(id["layer_id"])))
+				row.set_row_active(sel.layer_ids.has(int(id["layer_id"])))
 	_scroll_to_selected_row()
 	return true
 
@@ -772,28 +742,6 @@ func _selection_needs_full_rebuild(faces: Array[int], lines: Array[int]) -> bool
 			return true
 	return false
 
-
-## Rebuilds `_selected_shape_keys`/`_selected_line_keys` from the given live-selection ids (the
-## `SvgTreePanel._selected` mirror pattern, ported here for just these two dicts -- `_selected_layer_ids`
-## stays panel-owned, see update_selection's own doc comment). Used only from update_selection's cheap
-## path; refresh() deliberately does NOT call this -- several internal callers pass `_last_sel_*` right
-## after writing these dicts directly themselves (e.g. _on_shape_context's collapse-to-one-row branch),
-## and a rebuild from those stale args there would clobber that same write moments later.
-func _reconcile_dicts_from_selection(faces: Array[int], lines: Array[int]) -> void:
-	_selected_shape_keys.clear()
-	for fid in faces:
-		var f := _doc.faces.get_face(fid)
-		if f != null:
-			# A compound part has no row of its own -- it keys its primary's (.claude/docs/COMPOUND_SHAPES.md).
-			var row_fid := CompoundOps.compound_primary(_doc, fid)
-			_selected_shape_keys[_shape_key(f.layer, row_fid)] = {"layer_id": f.layer, "seed_id": row_fid}
-	_selected_line_keys.clear()
-	for lid in lines:
-		var l := _doc.lines.get_line(lid)
-		if l != null:
-			_selected_line_keys[_line_key(l.layer, lid)] = {"layer_id": l.layer, "line_id": lid}
-	if not _selected_shape_keys.is_empty() or not _selected_line_keys.is_empty():
-		_selected_layer_ids.clear()
 
 
 ## Builds one layer row (top-level, or -- called recursively once, one level only -- a sub-layer)
@@ -853,7 +801,7 @@ func _add_layer_row(layer_id: int, l: LayerData, show_all: bool = false) -> void
 	# A layer with ONLY Lines (no faces, no sub-layers) still needs a clickable chevron -- without
 	# `lines` here, has_shapes would read false and the chevron would never respond to a click,
 	# permanently stranding its Line rows uncollapsible/unexpandable in the UI.
-	var row := _make_row(layer_id, l, _selected_layer_ids.has(layer_id), not shapes.is_empty() or not sub_layers.is_empty() or not lines.is_empty(), expanded)
+	var row := _make_row(layer_id, l, sel.layer_ids.has(layer_id), not shapes.is_empty() or not sub_layers.is_empty() or not lines.is_empty(), expanded)
 	row.set_indent(indent)
 	row.set_band(_layer_band(layer_id))
 	_thumb.fill_layer_icon(row, layer_id)
@@ -1113,7 +1061,7 @@ func _shapes_have_selection(layer_id: int, shapes: Array) -> bool:
 ## selection lights it (`ShapeHighlight`: a face of it selected, or a vertex/edge picked on its own --
 ## never one that only belongs to a neighbour selected whole, .claude/docs/LAYERS_PANEL.md "Row highlight").
 func _shape_selected(layer_id: int, shape: Dictionary) -> bool:
-	return _selected_shape_keys.has(_shape_key(layer_id, int(shape["seed_id"]))) or _highlight.lights(shape)
+	return sel.shape_keys.has(_shape_key(layer_id, int(shape["seed_id"]))) or _highlight.lights(shape)
 
 
 ## Layer `layer_id`'s row for this pass -- reused (see `_pool.take`) and re-filled.
@@ -1135,9 +1083,9 @@ func _new_layer_row() -> Control:
 	var row := LayerRow.new()
 	row.selected.connect(func() -> void:
 		_hover_card.hide()
-		_on_layer_row_selected(row.layer_id))
-	row.multi_toggle_requested.connect(func() -> void: _on_layer_row_multi_toggle(row.layer_id))
-	row.range_select_requested.connect(func() -> void: _range_select({"kind": "layer", "layer_id": row.layer_id}))
+		sel.on_layer_selected(row.layer_id))
+	row.multi_toggle_requested.connect(func() -> void: sel.on_layer_toggle(row.layer_id))
+	row.range_select_requested.connect(func() -> void: sel.range_select({"kind": "layer", "layer_id": row.layer_id}))
 	row.toggled_visible.connect(func(on: bool) -> void: _vis.on_layer_toggled(row.layer_id, on))
 	row.solo_requested.connect(func() -> void: _vis.on_layer_solo(row.layer_id))
 	row.toggled_lock.connect(func(on: bool) -> void: lock_set.emit(row.layer_id, on))
@@ -1243,12 +1191,12 @@ func _make_shape_item(row: ShapeItem, layer_id: int, item: Dictionary) -> void:
 func _wire_shape_item(row: ShapeItem) -> ShapeItem:
 	row.pressed.connect(func() -> void:
 		_hover_card.hide()
-		_on_shape_row_selected(row.layer_id, row.seed_id))
+		sel.on_shape_selected(row.layer_id, row.seed_id))
 	row.drag_started.connect(func() -> void:
 		_hover_card.hide()
-		_shape_drag_began = true)
-	row.range_select_requested.connect(func() -> void: _range_select({"kind": "shape", "layer_id": row.layer_id, "seed_id": row.seed_id}))
-	row.alt_select_requested.connect(func() -> void: _on_shape_alt_select(row.layer_id, row.seed_id))
+		sel.drag_began = true)
+	row.range_select_requested.connect(func() -> void: sel.range_select({"kind": "shape", "layer_id": row.layer_id, "seed_id": row.seed_id}))
+	row.alt_select_requested.connect(func() -> void: sel.on_shape_alt(row.layer_id, row.seed_id))
 	row.hover_entered.connect(func() -> void:
 		shape_hover_requested.emit(row.seed_id)
 		_hover_card.arm(row))
@@ -1259,7 +1207,7 @@ func _wire_shape_item(row: ShapeItem) -> ShapeItem:
 	row.solo_requested.connect(func() -> void: _vis.on_leaf_solo("shape", row.layer_id, row.seed_id))
 	row.rename_committed.connect(func(t: String) -> void: shape_rename_requested.emit(row.seed_id, t))
 	row.reorder_drop.connect(_on_shape_row_drop)
-	row.multi_toggle_requested.connect(func() -> void: _on_shape_multi_toggle(row.layer_id, row.seed_id))
+	row.multi_toggle_requested.connect(func() -> void: sel.on_shape_toggle(row.layer_id, row.seed_id))
 	row.context_requested.connect(func(screen_pos: Vector2) -> void: _on_shape_context(row.layer_id, row.seed_id, screen_pos))
 	row.preview_alpha_requested.connect(func(at: Vector2) -> void: shape_preview_alpha_requested.emit(_vis.shape_batch(row.layer_id, row.seed_id), at))
 	return row
@@ -1316,7 +1264,7 @@ func _make_line_item(row: LineItem, layer_id: int, line_id: int, fallback_name: 
 	# Active when either this panel's OWN multi-select holds it, or the real canvas SelectionModel
 	# does (a Line selected by clicking it on the canvas, not through this row) -- the same two-
 	# source check _shape_selected does for a shape row.
-	var selected := _selected_line_keys.has(_line_key(layer_id, line_id)) or _sel_lines.has(line_id)
+	var selected := sel.line_keys.has(_line_key(layer_id, line_id)) or _sel_lines.has(line_id)
 	row.setup(layer_id, line_id, display_name, hidden, selected)
 	row.set_external_hover(_canvas_hover["kind"] == "line" and int(_canvas_hover["id"]) == line_id)
 	row.queue_redraw()
@@ -1326,15 +1274,15 @@ func _make_line_item(row: LineItem, layer_id: int, line_id: int, fallback_name: 
 func _wire_line_item(row: LineItem) -> LineItem:
 	row.pressed.connect(func() -> void:
 		_hover_card.hide()
-		_on_line_row_selected(row.layer_id, row.line_id))
+		sel.on_line_selected(row.layer_id, row.line_id))
 	row.hover_entered.connect(func() -> void: _hover_card.arm(row))
 	row.hover_exited.connect(func() -> void: _hover_card.disarm(row))
 	row.toggled_visible.connect(func(on: bool) -> void: _vis.on_line_toggled(row.layer_id, row.line_id, on))
 	row.solo_requested.connect(func() -> void: _vis.on_leaf_solo("line", row.layer_id, row.line_id))
 	row.rename_committed.connect(func(t: String) -> void: line_rename_requested.emit(row.line_id, t))
-	row.multi_toggle_requested.connect(func() -> void: _on_line_multi_toggle(row.layer_id, row.line_id))
-	row.range_select_requested.connect(func() -> void: _range_select({"kind": "line", "layer_id": row.layer_id, "line_id": row.line_id}))
-	row.alt_select_requested.connect(func() -> void: _on_line_alt_select(row.layer_id, row.line_id))
+	row.multi_toggle_requested.connect(func() -> void: sel.on_line_toggle(row.layer_id, row.line_id))
+	row.range_select_requested.connect(func() -> void: sel.range_select({"kind": "line", "layer_id": row.layer_id, "line_id": row.line_id}))
+	row.alt_select_requested.connect(func() -> void: sel.on_line_alt(row.layer_id, row.line_id))
 	row.context_requested.connect(func(screen_pos: Vector2) -> void: _on_line_context(row.layer_id, row.line_id, screen_pos))
 	return row
 
@@ -1343,49 +1291,7 @@ func _line_key(layer_id: int, line_id: int) -> String:
 	return "%d:%d" % [layer_id, line_id]
 
 
-## Plain click on a Line row: replaces the whole multi-select with just this one Line -- the
-## _on_shape_row_selected twin.
-func _on_line_row_selected(layer_id: int, line_id: int) -> void:
-	_selected_shape_keys.clear()
-	_selected_layer_ids.clear()
-	_selected_line_keys.clear()
-	_selected_line_keys[_line_key(layer_id, line_id)] = {"layer_id": layer_id, "line_id": line_id}
-	line_select_requested.emit(layer_id, line_id)
-	_range_anchor = {"kind": "line", "layer_id": layer_id, "line_id": line_id}
-	_emit_panel_selection()
-	_persist_state()
-	_deferred_refresh()
 
-
-## Ctrl-click on a Line row: toggles just this line in/out of the multi-select -- the
-## _on_shape_multi_toggle twin. Lines, shapes and layers are all mutually exclusive in this
-## multi-select, matching the existing shape/layer rule.
-func _on_line_multi_toggle(layer_id: int, line_id: int) -> void:
-	var key := _line_key(layer_id, line_id)
-	if _selected_line_keys.has(key):
-		_selected_line_keys.erase(key)
-	else:
-		_selected_shape_keys.clear()
-		_selected_layer_ids.clear()
-		_selected_line_keys[key] = {"layer_id": layer_id, "line_id": line_id}
-	_range_anchor = {"kind": "line", "layer_id": layer_id, "line_id": line_id}
-	_emit_panel_selection()
-	_persist_state()
-	_deferred_refresh()
-
-
-## Alt-click on a Line row: selects every sibling Line directly under this row's own layer -- the
-## _on_shape_alt_select twin. Also becomes the new shift-range anchor.
-func _on_line_alt_select(layer_id: int, line_id: int) -> void:
-	_selected_shape_keys.clear()
-	_selected_layer_ids.clear()
-	_selected_line_keys.clear()
-	for lid in _doc.lines.ids_in_layer(layer_id):
-		_selected_line_keys[_line_key(layer_id, lid)] = {"layer_id": layer_id, "line_id": lid}
-	_range_anchor = {"kind": "line", "layer_id": layer_id, "line_id": line_id}
-	_emit_panel_selection()
-	_persist_state()
-	_deferred_refresh()
 
 
 ## Right-click on a Line row: collapses the multi-select to it unless it is already part of it, then
@@ -1394,118 +1300,20 @@ func _on_line_alt_select(layer_id: int, line_id: int) -> void:
 ## Delete and Move act on all of them; Close Path (one Line into one face) is single-only.
 func _on_line_context(layer_id: int, line_id: int, screen_pos: Vector2) -> void:
 	var key := _line_key(layer_id, line_id)
-	if not _selected_line_keys.has(key):
-		_selected_shape_keys.clear()
-		_selected_layer_ids.clear()
-		_selected_line_keys.clear()
-		_selected_line_keys[key] = {"layer_id": layer_id, "line_id": line_id}
-		_emit_panel_selection()
+	if not sel.line_keys.has(key):
+		sel.shape_keys.clear()
+		sel.layer_ids.clear()
+		sel.line_keys.clear()
+		sel.line_keys[key] = {"layer_id": layer_id, "line_id": line_id}
+		sel.emit_selection()
 		_persist_state()
 		_refresh_local()
 	_line_menu.open(line_id, screen_pos)
 
 
-## Resolves this panel's current multi-select into `panel_selection_changed` -- called after every
-## selection mutation so editor_shell can recompute CanvasView's edit focus.
-func _emit_panel_selection() -> void:
-	var shapes: Array[Dictionary] = []
-	for k in _selected_shape_keys:
-		var d: Dictionary = _selected_shape_keys[k]
-		shapes.append({"seed_id": int(d["seed_id"])})
-	for lid in _selected_layer_ids:
-		shapes.append({"layer_id": int(lid)})
-	for k in _selected_line_keys:
-		var d: Dictionary = _selected_line_keys[k]
-		shapes.append({"line_id": int(d["line_id"])})
-	panel_selection_changed.emit(shapes)
 
 
-## Single-row select, keyed by the same identity dict _range_select uses -- the no-anchor fallback's
-## way of reusing whichever plain-click handler `target`'s kind actually needs, without the caller
-## having to know which one that is.
-func _select_single(target: Dictionary) -> void:
-	match target["kind"]:
-		"layer":
-			_on_layer_row_selected(int(target["layer_id"]))
-		"shape":
-			_on_shape_row_selected(int(target["layer_id"]), int(target["seed_id"]))
-		"line":
-			_on_line_row_selected(int(target["layer_id"]), int(target["line_id"]))
 
-
-## Shift-click range-select, shared by layer/shape/Line rows (the standard file-manager gesture):
-## selects every row currently visible on screen between `_range_anchor` (the last plain/ctrl/alt-
-## clicked row) and `target`, inclusive, replacing the whole multi-select -- so the range can span
-## mixed row kinds (e.g. a layer row and the shape rows nested under it), each landing in its own
-## dict same as `_emit_panel_selection` already tolerates. Falls back to a plain single-row select
-## on `target` if there's no anchor yet, or the anchor's own row isn't currently on screen (its
-## layer got collapsed since, or it was deleted) -- deliberately NOT updating `_range_anchor` here,
-## so repeated shift-clicks keep extending/shrinking the range from the SAME original anchor, same
-## as Explorer/VS Code.
-func _range_select(target: Dictionary) -> void:
-	var rows := _items()
-	var anchor_idx := -1
-	var target_idx := -1
-	for i in rows.size():
-		var id := LayersIdentity.of(rows[i])
-		if LayersIdentity.same(id, _range_anchor):
-			anchor_idx = i
-		if LayersIdentity.same(id, target):
-			target_idx = i
-	if anchor_idx == -1 or target_idx == -1:
-		_select_single(target)
-		return
-	var lo: int = min(anchor_idx, target_idx)
-	var hi: int = max(anchor_idx, target_idx)
-	_selected_shape_keys.clear()
-	_selected_layer_ids.clear()
-	_selected_line_keys.clear()
-	for i in range(lo, hi + 1):
-		var id := LayersIdentity.of(rows[i])
-		match id.get("kind", ""):
-			"layer":
-				_selected_layer_ids[int(id["layer_id"])] = true
-			"shape":
-				_selected_shape_keys[_shape_key(int(id["layer_id"]), int(id["seed_id"]))] = {"layer_id": id["layer_id"], "seed_id": id["seed_id"]}
-			"line":
-				_selected_line_keys[_line_key(int(id["layer_id"]), int(id["line_id"]))] = {"layer_id": id["layer_id"], "line_id": id["line_id"]}
-	_emit_panel_selection()
-	_persist_state()
-	_deferred_refresh()
-
-
-## Plain click on a layer row: also marks it the active layer (unrelated "new shapes go here"
-## concept, unchanged) and replaces this panel's whole multi-select with just a direct marker in
-## `_selected_layer_ids` for the row itself. Layers and shapes are mutually exclusive in this
-## multi-select -- clears `_selected_shape_keys` outright rather than folding the layer's children
-## into it.
-func _on_layer_row_selected(layer_id: int) -> void:
-	select_requested.emit(layer_id)
-	_selected_shape_keys.clear()
-	_selected_layer_ids.clear()
-	_selected_line_keys.clear()
-	_selected_layer_ids[layer_id] = true
-	_range_anchor = {"kind": "layer", "layer_id": layer_id}
-	_emit_panel_selection()
-	_persist_state()
-	_deferred_refresh()
-
-
-## Ctrl-click on a layer row: toggles just this layer (via `_selected_layer_ids`) in/out of
-## the multi-select, without touching other layers already selected. Layers and shapes are mutually
-## exclusive -- turning a layer ON clears `_selected_shape_keys` outright (any individually-selected
-## shapes are dropped), same rule `_on_shape_multi_toggle` enforces in the other direction.
-func _on_layer_row_multi_toggle(layer_id: int) -> void:
-	if _selected_layer_ids.has(layer_id):
-		_selected_layer_ids.erase(layer_id)
-	else:
-		_selected_shape_keys.clear()
-		_selected_line_keys.clear()
-		_selected_layer_ids[layer_id] = true
-	_range_anchor = {"kind": "layer", "layer_id": layer_id}
-	_emit_panel_selection()
-	_persist_state()
-	_deferred_refresh()
 
 
 ## `refresh()` reuses rows (`_pool.nodes`) but still frees the ones it no longer shows and moves or
@@ -1534,74 +1342,9 @@ func _refresh_once_mouse_released() -> void:
 	_refresh_local()
 
 
-## Plain press on a shape row: replaces the whole multi-select with just this one shape -- except
-## when the row already sits in a 2+ multi-select, where the press may be the start of a drag of the
-## WHOLE selection (Move-to-layer by drop), so the collapse waits for the release instead.
-func _on_shape_row_selected(layer_id: int, seed_id: int) -> void:
-	if _adopt_highlighted_shapes(_shape_key(layer_id, seed_id)):
-		_collapse_shape_select_on_release(layer_id, seed_id)
-		return
-	_select_single_shape(layer_id, seed_id)
 
 
-## Waits for the left button to come up, then collapses to just this row -- unless a drag began in
-## the meantime (`_shape_drag_began`, set by the row's `drag_started`), in which case the
-## multi-select is left intact for the drop. Fire-and-forget coroutine, same idiom as
-## _refresh_once_mouse_released; with the button already up (a synthetic click) it never awaits.
-func _collapse_shape_select_on_release(layer_id: int, seed_id: int) -> void:
-	_shape_drag_began = false
-	while Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT):
-		await get_tree().process_frame
-	if _shape_drag_began:
-		return
-	_select_single_shape(layer_id, seed_id)
 
-
-## Every shape row drawn selected -- this panel's own dict PLUS rows highlighted only because the
-## canvas selection owns them (`_shape_selected`), which never land in `_selected_shape_keys` -- as
-## a "layer:seed" -> {"layer_id","seed_id"} dict. A panel key naming an Outline (the toolbar's Shape ->
-## Vertex hand-off picks the Outline that was clicked, so the edit focus lands on it) stands for its
-## SHAPE's row: an Outline has no row of its own, and must never count as a second selected shape beside
-## the row it lights.
-func _highlighted_shape_keys() -> Dictionary:
-	var lit: Dictionary = {}
-	for k in _selected_shape_keys:
-		var d: Dictionary = _selected_shape_keys[k]
-		var layer_id := int(d["layer_id"])
-		var seed_id := int(d["seed_id"])
-		if _doc != null:
-			seed_id = CompoundOps.compound_primary(_doc, seed_id)
-		lit[_shape_key(layer_id, seed_id)] = {"layer_id": layer_id, "seed_id": seed_id}
-	for child in _items():
-		var row := child as ShapeItem
-		if row == null or not row.is_row_active():
-			continue
-		lit[_shape_key(row.layer_id, row.seed_id)] = {"layer_id": row.layer_id, "seed_id": row.seed_id}
-	return lit
-
-
-## The Line twin of `_highlighted_shape_keys`: every Line row drawn selected -- this panel's own dict
-## plus rows lit only by the canvas selection -- as a "layer:line" -> {"layer_id","line_id"} dict.
-func _highlighted_line_keys() -> Dictionary:
-	var lit: Dictionary = _selected_line_keys.duplicate()
-	for child in _items():
-		var row := child as LineItem
-		if row == null or not row.is_row_active():
-			continue
-		lit[_line_key(row.layer_id, row.line_id)] = {"layer_id": row.layer_id, "line_id": row.line_id}
-	return lit
-
-
-## True when `key` is one of 2+ highlighted shape rows, first folding every highlighted row into
-## `_selected_shape_keys` -- so a multi-select made on the canvas (which the dock only mirrors as
-## row highlights) is acted on as the multi-select it looks like, instead of collapsing to `key`.
-func _adopt_highlighted_shapes(key: String) -> bool:
-	var lit := _highlighted_shape_keys()
-	if lit.size() < 2 or not lit.has(key):
-		return false
-	_selected_layer_ids.clear()
-	_selected_shape_keys = lit
-	return true
 
 
 ## A shape row was dropped on a layer/sub-layer row. A row dragged out of a 2+ multi-select takes
@@ -1609,61 +1352,17 @@ func _adopt_highlighted_shapes(key: String) -> bool:
 ## just itself.
 func _on_shape_dropped_on_layer(seed_id: int, target_layer_id: int) -> void:
 	var in_selection := false
-	for k in _selected_shape_keys:
-		if int((_selected_shape_keys[k] as Dictionary)["seed_id"]) == seed_id:
+	for k in sel.shape_keys:
+		if int((sel.shape_keys[k] as Dictionary)["seed_id"]) == seed_id:
 			in_selection = true
 			break
-	if in_selection and _selected_shape_keys.size() > 1:
+	if in_selection and sel.shape_keys.size() > 1:
 		_shape_menu.on_move_action(target_layer_id)
 	else:
 		shape_move_to_layer_requested.emit(seed_id, target_layer_id)
 
 
-func _select_single_shape(layer_id: int, seed_id: int) -> void:
-	_selected_shape_keys.clear()
-	_selected_layer_ids.clear()
-	_selected_line_keys.clear()
-	_selected_shape_keys[_shape_key(layer_id, seed_id)] = {"layer_id": layer_id, "seed_id": seed_id}
-	shape_select_requested.emit(layer_id, seed_id)
-	_range_anchor = {"kind": "shape", "layer_id": layer_id, "seed_id": seed_id}
-	_emit_panel_selection()
-	_persist_state()
-	_deferred_refresh()
 
-
-## Ctrl-click on a shape row: toggles just this shape in/out of the multi-select. Layers and
-## shapes are mutually exclusive -- selecting a shape clears `_selected_layer_ids` outright (any
-## selected layer is dropped), same rule `_on_layer_row_multi_toggle` enforces in the other
-## direction.
-func _on_shape_multi_toggle(layer_id: int, seed_id: int) -> void:
-	var key := _shape_key(layer_id, seed_id)
-	if _selected_shape_keys.has(key):
-		_selected_shape_keys.erase(key)
-	else:
-		_selected_layer_ids.clear()
-		_selected_line_keys.clear()
-		_selected_shape_keys[key] = {"layer_id": layer_id, "seed_id": seed_id}
-	_range_anchor = {"kind": "shape", "layer_id": layer_id, "seed_id": seed_id}
-	_emit_panel_selection()
-	_persist_state()
-	_deferred_refresh()
-
-
-## Alt-click on a shape row: selects every sibling shape directly under this row's own layer/
-## sub-layer (`TopologyQueries.layer_shapes` -- direct shapes only, so a shape's Outline is never
-## pulled in, matching what "same level as the clicked target" means for a plain shape). Layers and
-## shapes stay mutually exclusive, same as a plain click; also becomes the new shift-range anchor.
-func _on_shape_alt_select(layer_id: int, seed_id: int) -> void:
-	_selected_layer_ids.clear()
-	_selected_line_keys.clear()
-	_selected_shape_keys.clear()
-	for shape in TopologyQueries.layer_shapes(_doc, layer_id):
-		var sid: int = shape["seed_id"]
-		_selected_shape_keys[_shape_key(layer_id, sid)] = {"layer_id": layer_id, "seed_id": sid}
-	_range_anchor = {"kind": "shape", "layer_id": layer_id, "seed_id": seed_id}
-	_emit_panel_selection()
-	_persist_state()
-	_deferred_refresh()
 
 
 ## Right-click on a shape row: if it isn't already part of the multi-select, right-clicking it
@@ -1681,55 +1380,18 @@ func _on_shape_context(layer_id: int, seed_id: int, screen_pos: Vector2) -> void
 	var key := _shape_key(layer_id, seed_id)
 	# A multi-select made on the canvas is only mirrored here as row highlights, so adopt it
 	# rather than collapsing to this row -- the highlight is what the user sees and acts on.
-	if not _selected_shape_keys.has(key) and not _adopt_highlighted_shapes(key):
-		_selected_shape_keys.clear()
-		_selected_layer_ids.clear()
-		_selected_line_keys.clear()
-		_selected_shape_keys[key] = {"layer_id": layer_id, "seed_id": seed_id}
-		_emit_panel_selection()
+	if not sel.shape_keys.has(key) and not sel.adopt_highlighted(key):
+		sel.shape_keys.clear()
+		sel.layer_ids.clear()
+		sel.line_keys.clear()
+		sel.shape_keys[key] = {"layer_id": layer_id, "seed_id": seed_id}
+		sel.emit_selection()
 		_persist_state()
 		_refresh_local()
 	_shape_menu.open(layer_id, seed_id, screen_pos)
 
 
-## Replaces this panel's whole multi-select with just one shape row, exactly as a plain click on it
-## would -- minus the click's `shape_select_requested` side effects (marking the row's layer active,
-## settling the Edit mode). editor_shell calls this when a freshly-created shape should
-## come up already selected (see _on_shape_created), which is also what scopes CanvasView's edit
-## focus onto it via `panel_selection_changed`. The row may not exist yet in the current row list
-## (its layer collapsed, or the refresh for the new shape still pending) -- harmless, the key is
-## what `_shape_selected` reads, and it auto-expands the owning layer on the next refresh().
-func select_shape(layer_id: int, seed_id: int) -> void:
-	_selected_shape_keys.clear()
-	_selected_layer_ids.clear()
-	_selected_line_keys.clear()
-	_selected_shape_keys[_shape_key(layer_id, seed_id)] = {"layer_id": layer_id, "seed_id": seed_id}
-	_emit_panel_selection()
-	_persist_state()
-	_deferred_refresh()
 
-
-## Programmatic twin of a plain click on a Line row -- select_shape's own Line counterpart.
-func select_line(layer_id: int, line_id: int) -> void:
-	_selected_shape_keys.clear()
-	_selected_layer_ids.clear()
-	_selected_line_keys.clear()
-	_selected_line_keys[_line_key(layer_id, line_id)] = {"layer_id": layer_id, "line_id": line_id}
-	_emit_panel_selection()
-	_persist_state()
-	_deferred_refresh()
-
-
-## Clears this panel's multi-select entirely -- used after a one-shot context-menu action fires
-## (Duplicate, Group, "Select ...") and by editor_shell when a canvas click lands on empty space.
-func clear_selection() -> void:
-	_selected_shape_keys.clear()
-	_selected_layer_ids.clear()
-	_selected_line_keys.clear()
-	_range_anchor = {}
-	_emit_panel_selection()
-	_persist_state()
-	_refresh_local()
 
 
 func _on_shape_row_drop(dragged_layer_id: int, dragged_seed_id: int, target_layer_id: int, target_seed_id: int, before: bool) -> void:

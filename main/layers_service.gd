@@ -75,9 +75,9 @@ func move_target(target_layer_id: int) -> int:
 ## selected (faces and edges stay; the Paint panel still targets the shape).
 func pick_row_whole(layer_id: int, row: Dictionary, with_vertices: bool) -> void:
 	if row.has("line_id"):
-		layers.select_line(layer_id, int(row["line_id"]))
+		layers.sel.select_line(layer_id, int(row["line_id"]))
 	else:
-		layers.select_shape(layer_id, int(row["seed_id"]))
+		layers.sel.select_shape(layer_id, int(row["seed_id"]))
 	var r := PanelSelection.resolve(ctx.doc, [row], EditTool.Mode.SHAPE)
 	ctx.selection.select_sets(r["vertices"] if with_vertices else PackedInt32Array(), r["edges"], r["faces"],
 		r["lines"])

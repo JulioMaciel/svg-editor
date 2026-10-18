@@ -139,11 +139,11 @@ func _bench_asset(key: String) -> void:
 	var m := mini(REPS, layer_seeds.size())
 	var ctrl := await _time(func(i: int) -> void:
 		var pair: Vector2i = layer_seeds[i]
-		_shell._layers._on_shape_multi_toggle(pair.x, pair.y), 2, m)
+		_shell._layers.sel.on_shape_toggle(pair.x, pair.y), 2, m)
 	_row("panel ctrl+click (%d)" % m, ctrl, base)
 
 	# Box-select every shape at once (with no Layers-panel focus narrowing what the box reaches).
-	_shell._layers.clear_selection()
+	_shell._layers.sel.clear_selection()
 	_shell._canvas.clear_edit_focus()
 	_shell._selection.clear()
 	await _frames(3)

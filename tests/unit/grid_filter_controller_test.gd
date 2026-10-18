@@ -24,11 +24,11 @@ func test_grid_filter_criteria_tick_immediately_updates_layers_panel_highlight()
 	assert_eq(shell._selection.of_kind(SelectionModel.Kind.FACE), [fid_red])
 	assert_eq(shell._layers._last_sel_faces, [fid_red])
 	assert_false(shell._layers._last_sel_faces.has(fid_blue))
-	assert_true(shell._layers._selected_shape_keys.has("%d:%d" % [layer_id, fid_red]))
-	assert_false(shell._layers._selected_shape_keys.has("%d:%d" % [layer_id, fid_blue]))
+	assert_true(shell._layers.sel.shape_keys.has("%d:%d" % [layer_id, fid_red]))
+	assert_false(shell._layers.sel.shape_keys.has("%d:%d" % [layer_id, fid_blue]))
 
 
-## The corollary bug: since the Layers panel's own `_selected_shape_keys` never reflected a
+## The corollary bug: since the Layers panel's own `sel.shape_keys` never reflected a
 ## Filter-driven (or any canvas-only) selection, right-clicking a filtered row saw an "unselected"
 ## row, collapsed the whole match down to that ONE row, and every batch action (Group, Move to
 ## Layer, Duplicate, Delete...) silently acted on a single shape instead of the filtered set.
@@ -44,8 +44,8 @@ func test_grid_filter_match_right_click_offers_the_multi_row_menu() -> void:
 	shell._grid_filter.apply_criteria(c)
 	shell._layers._on_shape_context(layer_id, fid_a, Vector2(10, 10))
 	assert_eq(shell._layers._shape_menu.mode, LayersShapeMenu.Mode.MULTI)
-	assert_eq(shell._layers._selected_shape_keys.size(), 2)
-	assert_true(shell._layers._selected_shape_keys.has("%d:%d" % [layer_id, fid_a]))
-	assert_true(shell._layers._selected_shape_keys.has("%d:%d" % [layer_id, fid_b]))
+	assert_eq(shell._layers.sel.shape_keys.size(), 2)
+	assert_true(shell._layers.sel.shape_keys.has("%d:%d" % [layer_id, fid_a]))
+	assert_true(shell._layers.sel.shape_keys.has("%d:%d" % [layer_id, fid_b]))
 
 

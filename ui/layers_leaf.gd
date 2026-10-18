@@ -16,7 +16,7 @@ signal multi_toggle_requested
 ## Shift-click -- see LayerRow.range_select_requested, the same gesture on a layer row.
 signal range_select_requested
 ## Alt-click -- select every sibling of the same kind directly under this row's own layer, see
-## LayersPanel._on_shape_alt_select / _on_line_alt_select.
+## LayersSelection.on_shape_alt / on_line_alt.
 signal alt_select_requested
 ## The mouse entered / left this row -- canvas hover preview, the hover card.
 signal hover_entered

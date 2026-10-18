@@ -730,7 +730,7 @@ func _setup_tools() -> void:
 	_ctx.model_changed.connect(_after_model_change)
 	_ctx.ui_state_applier = _apply_ui_state
 	_ctx.ui_state_provider = _capture_ui_state  # rides along in every undo entry -- see _apply_ui_state
-	_ctx.deselected_empty_click.connect(_layers.clear_selection)
+	_ctx.deselected_empty_click.connect(_layers.sel.clear_selection)
 	_tools = ToolController.new(_ctx)
 	_op_scope.tools = _tools
 	_layers_svc.tools = _tools
@@ -1387,7 +1387,7 @@ func _capture_ui_state() -> Dictionary:
 		"vertices": _selection.of_kind(SelectionModel.Kind.VERTEX),
 		"focus": _canvas.edit_focus_ids(),
 		"active_layer": _active_layer,
-		"panel": _layers.selection_state(),
+		"panel": _layers.sel.selection_state(),
 	}
 
 
@@ -1406,7 +1406,7 @@ func _apply_ui_state(ui: Dictionary) -> void:
 	_canvas.set_edit_focus(focus)
 	var active: int = int(ui.get("active_layer", _active_layer))
 	_set_active_layer(active if _doc.layers.has(active) else _layers_svc.top_layer())
-	_layers.set_selection_state(UiStateFilter.surviving_panel_selection(_doc, ui.get("panel", {})))
+	_layers.sel.set_selection_state(UiStateFilter.surviving_panel_selection(_doc, ui.get("panel", {})))
 
 
 # --- Signal handlers --------------------------------------------------------
@@ -1606,7 +1606,7 @@ func _on_toolbar(btn: int) -> void:
 			# Vertex / Edge / Curve edit fine-grained elements: a leftover whole-shape selection would draw its golden outline
 			# over the handles. Face / Shape / Layer keep the selection (shape granularity).
 			if mode == EditTool.Mode.VERTEX or mode == EditTool.Mode.EDGE or mode == EditTool.Mode.CURVE:
-				# One whole shape selected goes through `LayersPanel.select_shape` (the `_on_shape_created` path), so its row stays
+				# One whole shape selected goes through `LayersSelection.select_shape` (the `_on_shape_created` path), so its row stays
 				# highlighted and the edit focus scopes to that shape. Ambiguous selections just clear.
 				var shape := _single_selected_shape()
 				if shape[0] != -1:
@@ -1648,7 +1648,7 @@ func _on_canvas_pointer_pressed_no_tool(_cell: Vector2i, additive: bool) -> void
 		return
 	if _canvas.pick_at_cursor()["kind"] == Picker.NONE:
 		_selection.clear()
-		_layers.clear_selection()
+		_layers.sel.clear_selection()
 
 
 ## Middle-click on the canvas (a drag still pans): Alt = select + eyedrop; Outline mode = the layer climb (hiding is not

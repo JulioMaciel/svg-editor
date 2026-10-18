@@ -39,7 +39,7 @@ var look := TileLook.new()
 
 ## `selected` drives the base PanelRow "active" highlight -- true if this shape mirrors the canvas
 ## SelectionModel (owns a currently-selected element) OR is part of the Layers panel's own persistent
-## multi-select (LayersPanel._selected_shape_keys) -- see LAYERS_PANEL.md "Edit focus ≠ selection".
+## multi-select (LayersSelection.shape_keys) -- see LAYERS_PANEL.md "Edit focus ≠ selection".
 func setup(p_layer_id: int, p_seed_id: int, p_name: String, hidden: bool, selected: bool = false, p_tint_target: bool = false,
 		p_side_h: String = "", p_side_v: String = "", p_side_r: String = "", p_uses_parent_name_pattern: bool = false,
 		p_is_shape_component: bool = false, p_is_shape_instance: bool = false, p_shape_instance_unlocked: bool = false) -> void:

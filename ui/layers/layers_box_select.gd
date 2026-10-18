@@ -34,8 +34,8 @@ func begin(global_pos: Vector2, extend: bool) -> void:
 	additive = extend
 	start = _panel._to_list(global_pos)
 	end_pos = start
-	base_shapes = _panel._selected_shape_keys.duplicate(true) if extend else {}
-	base_lines = _panel._selected_line_keys.duplicate(true) if extend else {}
+	base_shapes = _panel.sel.shape_keys.duplicate(true) if extend else {}
+	base_lines = _panel.sel.line_keys.duplicate(true) if extend else {}
 
 
 func drag(global_pos: Vector2) -> void:
@@ -73,22 +73,22 @@ func finish() -> void:
 	overlay.hide_rect()
 	if not active:
 		if not additive:
-			_panel.clear_selection()  # a plain click on empty space
+			_panel.sel.clear_selection()  # a plain click on empty space
 		return
 	active = false
 	var hits := touched()
-	_panel._selected_shape_keys = base_shapes
-	_panel._selected_line_keys = base_lines
-	_panel._selected_layer_ids.clear()
+	_panel.sel.shape_keys = base_shapes
+	_panel.sel.line_keys = base_lines
+	_panel.sel.layer_ids.clear()
 	for item in hits:
 		var id := LayersIdentity.of(item)
 		if id["kind"] == "shape":
-			_panel._selected_shape_keys[_panel._shape_key(int(id["layer_id"]), int(id["seed_id"]))] = {"layer_id": id["layer_id"], "seed_id": id["seed_id"]}
+			_panel.sel.shape_keys[_panel._shape_key(int(id["layer_id"]), int(id["seed_id"]))] = {"layer_id": id["layer_id"], "seed_id": id["seed_id"]}
 		elif id["kind"] == "line":
-			_panel._selected_line_keys[_panel._line_key(int(id["layer_id"]), int(id["line_id"]))] = {"layer_id": id["layer_id"], "line_id": id["line_id"]}
+			_panel.sel.line_keys[_panel._line_key(int(id["layer_id"]), int(id["line_id"]))] = {"layer_id": id["layer_id"], "line_id": id["line_id"]}
 	base_shapes = {}
 	base_lines = {}
-	_panel._emit_panel_selection()
+	_panel.sel.emit_selection()
 	_panel._persist_state()
 	_panel._deferred_refresh()
 	DebugLog.line("[layers] box n=%d%s" % [hits.size(), " add" if additive else ""])

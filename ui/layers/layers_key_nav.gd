@@ -5,7 +5,7 @@ extends RefCounted
 ## .claude/docs/LAYERS_PANEL.md
 
 ## The item the last arrow key landed on -- where the next one starts (a shift-range keeps its anchor
-## at the panel's `_range_anchor` while this moves).
+## at the panel's `sel.range_anchor` while this moves).
 var cursor: Dictionary = {}
 
 var _panel: LayersPanel
@@ -40,7 +40,7 @@ func try_navigate(k: InputEventKey) -> bool:
 		return false
 	var cur := find_item(items, cursor)
 	if cur == null:
-		cur = find_item(items, _panel._range_anchor)
+		cur = find_item(items, _panel.sel.range_anchor)
 	if cur == null:
 		for it in items:
 			if (it as PanelRow).is_row_active():
@@ -58,11 +58,11 @@ func try_navigate(k: InputEventKey) -> bool:
 		return true  # at an edge: consumed, nothing moves
 	var id := LayersIdentity.of(target)
 	if k.shift_pressed:
-		if _panel._range_anchor.is_empty() and cur != null:
-			_panel._range_anchor = LayersIdentity.of(cur)
-		_panel._range_select(id)
+		if _panel.sel.range_anchor.is_empty() and cur != null:
+			_panel.sel.range_anchor = LayersIdentity.of(cur)
+		_panel.sel.range_select(id)
 	else:
-		_panel._select_single(id)
+		_panel.sel.select_single(id)
 	cursor = id
 	_panel._scroll_row_into_view(target)
 	return true

@@ -115,7 +115,7 @@ comment in `ui/layers_panel.gd`). This is deliberately a SEPARATE, explicit call
 `_on_selection_changed`'s generic cascade does for every `_selection.changed` emission: a Layers-panel
 row click is a multi-step operation under the hood (`ShapeRowsController.on_select`'s own `_selection.clear()`
 fires and settles BEFORE the click's own `panel_selection_changed` round-trip repopulates it), so a
-naive "reconcile `_selected_shape_keys` from whatever `_selection` holds on every `changed` signal"
+naive "reconcile `sel.shape_keys` from whatever `_selection` holds on every `changed` signal"
 transiently sees that intermediate empty state and wipes the row's own direct multi-select write
 before it ever lands — a real bug, caught by
 `test_selecting_layer_deselects_shape_and_vice_versa` regressing during development. A Filter tick's
@@ -129,12 +129,12 @@ ids — or a match landing in a currently-collapsed layer, whose row doesn't exi
 applies to the common Filter case, so a chip/slider tick reaches the Layers panel the same frame,
 regardless of `Input.is_mouse_button_pressed`.
 
-`update_selection` also reconciles `LayersPanel._selected_shape_keys`/`_selected_line_keys` — the
+`update_selection` also reconciles `LayersSelection.shape_keys`/`sel.line_keys` — the
 dock's own persistent multi-select, previously written ONLY by a row click and never touched by a
 canvas-only selection change (Filter, marquee-select). That was a second, related bug: right-clicking
 a Filter-matched row saw itself as "not selected" (the dict was stale), collapsed the whole match down
 to that one row, and every batch action (Group, Move to Layer, Duplicate, Delete...) silently acted on
-a single shape instead of the filtered set. `_selected_layer_ids` is NOT reconciled by
+a single shape instead of the filtered set. `sel.layer_ids` is NOT reconciled by
 `update_selection` — a layer pick has no `SelectionModel` twin to rebuild it from (the selection
 holds only the Edit mode's handles of it, `LAYERS_PANEL.md` "Edit focus ≠ selection"), so it stays
 exclusively click-driven; `update_selection` only clears it when the

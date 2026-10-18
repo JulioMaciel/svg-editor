@@ -240,7 +240,7 @@ still separates a hole.
 ## Layers panel
 
 - `_shape_selected` checks every member's face and loop vertices, so selecting any outline on the
-  canvas lights the ONE row; `_reconcile_dicts_from_selection` keys a selected part as its primary's
+  canvas lights the ONE row; `sel.reconcile` keys a selected part as its primary's
   row (`compound_primary`).
 
 ## Reorder — `ZOrderOps.reorder_shape` is an explicit splice now

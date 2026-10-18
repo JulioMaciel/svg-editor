@@ -5,8 +5,8 @@ extends "res://tests/framework/shell_test_case.gd"
 
 
 ## Switching into Vertex mode with a single whole shape selected (a Face/Shape-mode click, e.g.)
-## must NOT lose that shape -- it goes through LayersPanel.select_shape (same as _on_shape_created),
-## which keeps the row highlighted (_selected_shape_keys) and scopes CanvasView's edit focus down to
+## must NOT lose that shape -- it goes through LayersSelection.select_shape (same as _on_shape_created),
+## which keeps the row highlighted (sel.shape_keys) and scopes CanvasView's edit focus down to
 ## just that shape's own vertices, rather than discarding it and showing every shape's handles. Real
 ## bug: the plain _selection.clear() this replaced dropped the Layers panel highlight entirely.
 func test_toolbar_switch_to_vertex_mode_scopes_focus_to_selected_shape() -> void:
@@ -16,7 +16,7 @@ func test_toolbar_switch_to_vertex_mode_scopes_focus_to_selected_shape() -> void
 	shell._selection.add(SelectionModel.Kind.FACE, fid)
 	shell._on_toolbar(ToolBar.Btn.VERTEX)
 	assert_eq(shell._tools.edit_mode(), EditTool.Mode.VERTEX)
-	assert_true(shell._layers._selected_shape_keys.has("%d:%d" % [layer_id, fid]))
+	assert_true(shell._layers.sel.shape_keys.has("%d:%d" % [layer_id, fid]))
 	var loop := shell._doc.faces.get_face(fid).loop
 	for v in loop:
 		assert_true(shell._canvas._edit_focus_vertices.has(int(v)))
@@ -48,7 +48,7 @@ func test_new_shape_lands_in_vertex_mode_with_no_vertex_selected() -> void:
 	shell._tools.add_tool().on_pressed(Vector2i(8, 8), false)
 	var fid: int = shell._doc.faces.ids()[0]
 	assert_eq(shell._tools.edit_mode(), EditTool.Mode.VERTEX)
-	assert_true(shell._layers._selected_shape_keys.has("%d:%d" % [layer_id, fid]))
+	assert_true(shell._layers.sel.shape_keys.has("%d:%d" % [layer_id, fid]))
 	assert_empty(shell._selection.of_kind(SelectionModel.Kind.VERTEX))
 	assert_true(shell._selection.has(SelectionModel.Kind.FACE, fid))
 
@@ -78,7 +78,7 @@ func test_shape_row_click_falls_back_to_shape_mode_with_editing_off() -> void:
 	var fid := TopologyOps.add_default_shape(shell._doc, Vector2i(4, 4), 2, layer_id, Color.RED)
 	shell._tools.set_edit_mode(EditTool.Mode.VERTEX)
 	shell._tools.deactivate_all()
-	shell._layers._on_shape_row_selected(layer_id, fid)
+	shell._layers.sel.on_shape_selected(layer_id, fid)
 	assert_eq(shell._tools.active_id(), ToolController.Id.EDIT)
 	assert_eq(shell._tools.edit_mode(), EditTool.Mode.SHAPE)
 	assert_true(shell._selection.has(SelectionModel.Kind.FACE, fid))  # the whole row, Shape's pick
@@ -91,7 +91,7 @@ func test_shape_row_click_in_vertex_mode_selects_only_its_vertices() -> void:
 	var layer_id: int = shell._doc.layers.order()[0]
 	var fid := TopologyOps.add_default_shape(shell._doc, Vector2i(4, 4), 2, layer_id, Color.RED)
 	shell._tools.set_edit_mode(EditTool.Mode.VERTEX)
-	shell._layers._on_shape_row_selected(layer_id, fid)
+	shell._layers.sel.on_shape_selected(layer_id, fid)
 	assert_eq(shell._tools.edit_mode(), EditTool.Mode.VERTEX)
 	for v in shell._doc.faces.get_face(fid).loop:
 		assert_true(shell._selection.has(SelectionModel.Kind.VERTEX, int(v)))
@@ -109,7 +109,7 @@ func test_shape_row_click_in_layer_mode_selects_its_whole_layer() -> void:
 	var fid2 := TopologyOps.add_default_shape(shell._doc, Vector2i(20, 4), 2, layer_id, Color.RED)
 	var other_fid := TopologyOps.add_default_shape(shell._doc, Vector2i(40, 40), 2, other, Color.GREEN)
 	shell._tools.set_edit_mode(EditTool.Mode.LAYER)
-	shell._layers._on_shape_row_selected(layer_id, fid)
+	shell._layers.sel.on_shape_selected(layer_id, fid)
 	assert_eq(shell._tools.edit_mode(), EditTool.Mode.LAYER)
 	assert_true(shell._selection.has(SelectionModel.Kind.FACE, fid))
 	assert_true(shell._selection.has(SelectionModel.Kind.FACE, fid2))
@@ -128,13 +128,13 @@ func test_selecting_layer_deselects_shape_and_vice_versa() -> void:
 	var other := shell._doc.layers.add("Other")
 	var fid := TopologyOps.add_default_shape(shell._doc, Vector2i(4, 4), 2, layer_id, Color.RED)
 	shell._tools.set_edit_mode(EditTool.Mode.SHAPE)
-	shell._layers._on_shape_row_selected(layer_id, fid)
+	shell._layers.sel.on_shape_selected(layer_id, fid)
 	assert_eq(shell._tools.edit_mode(), EditTool.Mode.SHAPE)
 	assert_true(shell._selection.has(SelectionModel.Kind.FACE, fid))
-	shell._layers._on_layer_row_selected(other)
+	shell._layers.sel.on_layer_selected(other)
 	assert_eq(shell._tools.edit_mode(), EditTool.Mode.SHAPE)
 	assert_false(shell._selection.has(SelectionModel.Kind.FACE, fid))
-	assert_true(shell._layers._selected_shape_keys.is_empty())
+	assert_true(shell._layers.sel.shape_keys.is_empty())
 
 
 ## Two squares on `layer` meeting at ONE shared vertex (the corner at (4,4)): `[left_face, right_face]`.
@@ -174,11 +174,11 @@ func test_row_click_highlights_only_that_row_not_a_shape_sharing_a_corner() -> v
 	shell._layers_svc.refresh()
 	for mode: int in [EditTool.Mode.SHAPE, EditTool.Mode.VERTEX]:
 		shell._tools.set_edit_mode(mode)
-		shell._layers._on_shape_row_selected(layer_id, pair[0])
+		shell._layers.sel.on_shape_selected(layer_id, pair[0])
 		await _await_frames(3)
 		assert_eq(_lit_seeds(shell), [pair[0]], "mode %d" % mode)
 	shell._tools.set_edit_mode(EditTool.Mode.SHAPE)
-	shell._layers._on_shape_row_selected(layer_id, pair[0])
+	shell._layers.sel.on_shape_selected(layer_id, pair[0])
 	await _await_frames(3)
 	assert_eq(shell._selection.of_kind(SelectionModel.Kind.FACE), [pair[0]], "the selection held only that shape")
 
@@ -202,7 +202,7 @@ func test_row_click_in_vertex_mode_scopes_handles_to_that_shape_not_a_shape_shar
 	var pair := _corner_pair(shell._doc, layer_id)
 	shell._layers_svc.refresh()
 	shell._tools.set_edit_mode(EditTool.Mode.VERTEX)
-	shell._layers._on_shape_row_selected(layer_id, pair[0])
+	shell._layers.sel.on_shape_selected(layer_id, pair[0])
 	for v in shell._doc.faces.get_face(pair[0]).loop:
 		assert_true(shell._canvas.is_in_edit_scope(SelectionModel.Kind.VERTEX, int(v)))
 	for v in _private_vertices(shell._doc, pair[1], pair[0]):
@@ -222,10 +222,10 @@ func test_row_click_in_edge_and_curve_mode_wireframes_only_that_shape() -> void:
 		shell._tools.set_edit_mode(mode)
 		await _await_frames(3)
 		assert_eq(shell._canvas.view_wire_path_count(), 3, "nothing picked: every shape, mode %d" % mode)
-		shell._layers._on_shape_row_selected(layer_id, pair[0])
+		shell._layers.sel.on_shape_selected(layer_id, pair[0])
 		await _await_frames(3)
 		assert_eq(shell._canvas.view_wire_path_count(), 1, "only the picked shape, mode %d" % mode)
-		shell._layers.clear_selection()
+		shell._layers.sel.clear_selection()
 		await _await_frames(3)
 		assert_eq(shell._canvas.view_wire_path_count(), 3, "pick released, mode %d" % mode)
 
@@ -242,7 +242,7 @@ func test_toolbar_switch_to_vertex_mode_focuses_the_clicked_shape_of_a_linked_cl
 	shell._selection.select_sets(PackedInt32Array(comp["vertices"]), PackedInt32Array(comp["edges"]),
 		PackedInt32Array(comp["faces"]), PackedInt32Array(), pair[1])
 	shell._on_toolbar(ToolBar.Btn.VERTEX)
-	assert_true(shell._layers._selected_shape_keys.has("%d:%d" % [layer_id, pair[1]]), "the clicked shape's row")
+	assert_true(shell._layers.sel.shape_keys.has("%d:%d" % [layer_id, pair[1]]), "the clicked shape's row")
 	for v in shell._doc.faces.get_face(pair[1]).loop:
 		assert_true(shell._canvas.is_in_edit_scope(SelectionModel.Kind.VERTEX, int(v)))
 	for v in _private_vertices(shell._doc, pair[0], pair[1]):
@@ -262,7 +262,7 @@ func test_layer_row_click_in_vertex_mode_scopes_focus_and_selects_its_vertices()
 	var sub_fid := TopologyOps.add_default_shape(shell._doc, Vector2i(20, 20), 2, sub, Color.BLUE)
 	var other_fid := TopologyOps.add_default_shape(shell._doc, Vector2i(40, 40), 2, other, Color.GREEN)
 	shell._tools.set_edit_mode(EditTool.Mode.VERTEX)
-	shell._layers._on_layer_row_selected(layer_id)
+	shell._layers.sel.on_layer_selected(layer_id)
 
 	assert_eq(shell._tools.edit_mode(), EditTool.Mode.VERTEX)
 	assert_true(shell._canvas.has_edit_focus())
@@ -289,7 +289,7 @@ func test_added_shape_is_selected_and_focused() -> void:
 	await _await_frames(2)  # LayersPanel._deferred_refresh / LayersService.refresh_deferred
 	var fid: int = shell._doc.faces.ids()[0]
 	assert_true(shell._selection.has(SelectionModel.Kind.FACE, fid))
-	assert_true(shell._layers._selected_shape_keys.has("%d:%d" % [layer_id, fid]))
+	assert_true(shell._layers.sel.shape_keys.has("%d:%d" % [layer_id, fid]))
 	assert_eq(shell._tools.edit_mode(), EditTool.Mode.VERTEX)  # unchanged hand-off to Vertex mode
 	for v in shell._doc.faces.get_face(fid).loop:
 		assert_true(shell._canvas._edit_focus_vertices.has(int(v)))
@@ -305,7 +305,7 @@ func test_added_shape_replaces_previous_selection() -> void:
 	await _await_frames(2)
 	var ids: Array[int] = shell._doc.faces.ids()
 	assert_eq(ids.size(), 2)
-	assert_eq(shell._layers._selected_shape_keys.size(), 1)
+	assert_eq(shell._layers.sel.shape_keys.size(), 1)
 	assert_true(shell._selection.has(SelectionModel.Kind.FACE, ids[1]))
 	assert_false(shell._selection.has(SelectionModel.Kind.FACE, ids[0]))
 
@@ -1000,10 +1000,10 @@ func test_panel_ctrl_click_rebuilds_the_layers_panel_once() -> void:
 	var a := TopologyOps.add_default_shape(shell._doc, Vector2i(4, 4), 2, layer_id, Color.RED)
 	var b := TopologyOps.add_default_shape(shell._doc, Vector2i(20, 4), 2, layer_id, Color.BLUE)
 	shell._layers_svc.refresh()
-	shell._layers._on_shape_multi_toggle(layer_id, a)
+	shell._layers.sel.on_shape_toggle(layer_id, a)
 	await _await_frames(2)
 	var gen := shell._layers.refresh_gen()
-	shell._layers._on_shape_multi_toggle(layer_id, b)
+	shell._layers.sel.on_shape_toggle(layer_id, b)
 	await _await_frames(2)
 	assert_eq(shell._layers.refresh_gen(), gen + 1)
 	assert_true(shell._selection.has(SelectionModel.Kind.FACE, a))

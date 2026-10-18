@@ -95,7 +95,7 @@ func test_layer_row_eye_click_with_multi_select_emits_visibility_batch_set() -> 
 	row_bottom.size = Vector2(200.0, LayerRow.ROW_H)
 	row_bottom._gui_input(_ctrl_click(Vector2(LayerRow.NAME_X + 10.0, 13.0)))
 	await _await_frames(1)
-	assert_eq(panel._selected_layer_ids.size(), 2)
+	assert_eq(panel.sel.layer_ids.size(), 2)
 	var batch_got: Array = []
 	panel.visibility_batch_set.connect(func(ids: Array, on: bool) -> void: batch_got.append([ids, on]))
 	var single_got: Array = []
@@ -167,7 +167,7 @@ func test_layer_row_eye_ctrl_click_keeps_every_selected_layer() -> void:
 	row_bottom.size = Vector2(200.0, LayerRow.ROW_H)
 	row_bottom._gui_input(_ctrl_click(Vector2(LayerRow.NAME_X + 10.0, 13.0)))
 	await _await_frames(1)
-	assert_eq(panel._selected_layer_ids.size(), 2)
+	assert_eq(panel.sel.layer_ids.size(), 2)
 	var solo_got: Array = []
 	panel.visibility_solo_requested.connect(func(layers: Array[int], _shapes: Array[int], _lines: Array[int]) -> void:
 		solo_got.append(layers))
@@ -1404,7 +1404,7 @@ func test_refresh_leaves_shape_row_inactive_when_nothing_selected() -> void:
 
 ## update_selection is the cheap counterpart to refresh() used by the grid Filter (see
 ## .claude/docs/FILTER.md) -- flips existing rows' highlight in place, without freeing/rebuilding a
-## single Control, and reconciles _selected_shape_keys so a right-click batch action sees the real
+## single Control, and reconciles sel.shape_keys so a right-click batch action sees the real
 ## canvas selection too (the corollary bug: it used to stay stale after a Filter/marquee selection).
 func test_update_selection_flips_existing_rows_without_rebuilding() -> void:
 	var panel := LayersPanel.new()
@@ -1428,8 +1428,8 @@ func test_update_selection_flips_existing_rows_without_rebuilding() -> void:
 	assert_eq(panel._list.get_child(2), row_b)
 	assert_false(row_a.is_row_active())
 	assert_true(row_b.is_row_active())
-	assert_true(panel._selected_shape_keys.has("%d:%d" % [id, fid_b]))
-	assert_false(panel._selected_shape_keys.has("%d:%d" % [id, fid_a]))
+	assert_true(panel.sel.shape_keys.has("%d:%d" % [id, fid_b]))
+	assert_false(panel.sel.shape_keys.has("%d:%d" % [id, fid_a]))
 
 
 func test_update_selection_bails_when_the_match_is_in_a_collapsed_layer() -> void:
@@ -1461,9 +1461,9 @@ func test_update_selection_clears_a_stale_layer_selection() -> void:
 	var id := doc.layers.order()[0]
 	var fid := TopologyOps.add_default_shape(doc, Vector2i(0, 0), 2, id, Color.RED)
 	panel.refresh(doc, id, [fid])  # expand the layer so update_selection's fast path applies
-	panel._selected_layer_ids[id] = true  # simulate a prior layer-row click
+	panel.sel.layer_ids[id] = true  # simulate a prior layer-row click
 	assert_true(panel.update_selection([fid], [], [], []))
-	assert_true(panel._selected_layer_ids.is_empty())
+	assert_true(panel.sel.layer_ids.is_empty())
 
 
 func test_shape_row_click_emits_shape_select_requested() -> void:
@@ -1523,7 +1523,7 @@ func test_shape_row_eye_click_with_multi_select_emits_shape_visibility_batch_set
 	var row1: LayerShapeRow = panel._list.get_child(1)
 	row1.size = Vector2(200.0, LayerShapeRow.ROW_H)
 	row1._gui_input(_alt_click(Vector2(row1._name_x() + 5.0, 13.0)))  # selects both sibling shapes
-	assert_eq(panel._selected_shape_keys.size(), 2)
+	assert_eq(panel.sel.shape_keys.size(), 2)
 	await _await_frames(1)
 	var batch_got: Array = []
 	panel.shape_visibility_batch_set.connect(func(ids: Array, on: bool) -> void: batch_got.append([ids, on]))
@@ -1685,7 +1685,7 @@ func test_shape_eye_right_click_with_multi_select_targets_every_selected_shape()
 		assert_true(ids.has(seed_id))
 
 
-## A Vertex-mode canvas selection only LIGHTS the rows (it never lands in _selected_shape_keys); the
+## A Vertex-mode canvas selection only LIGHTS the rows (it never lands in sel.shape_keys); the
 ## eye still acts on everything lit, like the Move-to-Layer menu does.
 func test_shape_eye_right_click_targets_canvas_highlighted_shapes() -> void:
 	var panel := LayersPanel.new()
@@ -1697,8 +1697,8 @@ func test_shape_eye_right_click_targets_canvas_highlighted_shapes() -> void:
 	verts.assign(doc.vertices.ids())
 	panel.refresh(doc, int(built["id"]), [], [], verts)
 	await _await_frames(1)
-	assert_empty(panel._selected_shape_keys)
-	assert_eq(panel._highlighted_shape_keys().size(), 2)
+	assert_empty(panel.sel.shape_keys)
+	assert_eq(panel.sel.highlighted_shapes().size(), 2)
 	var got: Array = []
 	panel.shape_preview_alpha_requested.connect(func(ids: Array[int], at: Vector2) -> void: got.append(ids))
 	var row1: LayerShapeRow = panel._list.get_child(1)
@@ -1962,7 +1962,7 @@ func test_shape_row_plain_click_does_not_synchronously_rebuild_rows() -> void:
 	row1._gui_input(_click(Vector2(row1._name_x() + 5.0, 13.0)))
 	assert_eq(panel._list.get_child(1).get_instance_id(), before_id)
 	await _await_frames(1)
-	assert_true(panel._selected_shape_keys.size() > 0)  # the click's selection did still take effect
+	assert_true(panel.sel.shape_keys.size() > 0)  # the click's selection did still take effect
 
 
 func test_layer_row_plain_click_does_not_synchronously_rebuild_rows() -> void:
@@ -1989,12 +1989,12 @@ func test_ctrl_click_shape_row_toggles_multi_select_without_selecting() -> void:
 	row1.size = Vector2(200.0, LayerShapeRow.ROW_H)
 	row1._gui_input(_ctrl_click(Vector2(row1._name_x() + 5.0, 13.0)))
 	assert_eq(got, [])  # ctrl-click toggles multi-select, never selects on canvas
-	assert_eq(panel._selected_shape_keys.size(), 1)
+	assert_eq(panel.sel.shape_keys.size(), 1)
 	await _await_frames(1)
 	row1 = panel._list.get_child(1)  # refreshed by the toggle
 	row1.size = Vector2(200.0, LayerShapeRow.ROW_H)
 	row1._gui_input(_ctrl_click(Vector2(row1._name_x() + 5.0, 13.0)))
-	assert_eq(panel._selected_shape_keys.size(), 0)  # toggling again clears it
+	assert_eq(panel.sel.shape_keys.size(), 0)  # toggling again clears it
 
 
 ## Alt-click on a shape row selects every sibling shape directly under that same layer (see
@@ -2009,9 +2009,9 @@ func test_alt_click_shape_row_selects_all_sibling_shapes() -> void:
 	var row1: LayerShapeRow = panel._list.get_child(1)
 	row1.size = Vector2(200.0, LayerShapeRow.ROW_H)
 	row1._gui_input(_alt_click(Vector2(row1._name_x() + 5.0, 13.0)))
-	assert_eq(panel._selected_shape_keys.size(), 2)
+	assert_eq(panel.sel.shape_keys.size(), 2)
 	for seed_id in doc.faces.ids():
-		assert_true(panel._selected_shape_keys.has("%d:%d" % [built["id"], seed_id]))
+		assert_true(panel.sel.shape_keys.has("%d:%d" % [built["id"], seed_id]))
 
 
 ## Shift-click range-selects every row between the last plain-clicked row (the anchor) and the
@@ -2037,9 +2037,9 @@ func test_shift_click_shape_row_selects_range_from_anchor() -> void:
 	var row3: LayerShapeRow = panel._list.get_child(3)
 	row3.size = Vector2(200.0, LayerShapeRow.ROW_H)
 	row3._gui_input(_shift_click(Vector2(row3._name_x() + 5.0, 13.0)))
-	assert_eq(panel._selected_shape_keys.size(), 3)
+	assert_eq(panel.sel.shape_keys.size(), 3)
 	for seed_id in doc.faces.ids():
-		assert_true(panel._selected_shape_keys.has("%d:%d" % [id, seed_id]))
+		assert_true(panel.sel.shape_keys.has("%d:%d" % [id, seed_id]))
 
 
 ## A shift-click's range can span a layer row and the shape rows nested under it -- range-select
@@ -2058,10 +2058,10 @@ func test_shift_click_range_spans_layer_row_and_its_shapes() -> void:
 	var row2: LayerShapeRow = panel._list.get_child(2)
 	row2.size = Vector2(200.0, LayerShapeRow.ROW_H)
 	row2._gui_input(_shift_click(Vector2(row2._name_x() + 5.0, 13.0)))
-	assert_true(panel._selected_layer_ids.has(layer_id))
-	assert_eq(panel._selected_shape_keys.size(), 2)
+	assert_true(panel.sel.layer_ids.has(layer_id))
+	assert_eq(panel.sel.shape_keys.size(), 2)
 	for seed_id in doc.faces.ids():
-		assert_true(panel._selected_shape_keys.has("%d:%d" % [layer_id, seed_id]))
+		assert_true(panel.sel.shape_keys.has("%d:%d" % [layer_id, seed_id]))
 
 
 ## Shift-click with no prior anchor (nothing plain/ctrl/alt-clicked yet this session) falls back to
@@ -2074,7 +2074,7 @@ func test_shift_click_without_anchor_falls_back_to_plain_select() -> void:
 	var row1: LayerShapeRow = panel._list.get_child(1)
 	row1.size = Vector2(200.0, LayerShapeRow.ROW_H)
 	row1._gui_input(_shift_click(Vector2(row1._name_x() + 5.0, 13.0)))
-	assert_eq(panel._selected_shape_keys.size(), 1)
+	assert_eq(panel.sel.shape_keys.size(), 1)
 
 
 ## --- Panel multi-select (2026-08-02): plain click selects+highlights, ctrl toggles, shift range- --
@@ -2113,7 +2113,7 @@ func test_shape_row_plain_click_replaces_previous_multi_select() -> void:
 	row2.size = Vector2(200.0, LayerShapeRow.ROW_H)
 	row2._gui_input(_click(Vector2(row2._name_x() + 5.0, 13.0)))  # plain click -- replaces, doesn't add
 	await _await_frames(1)
-	assert_eq(panel._selected_shape_keys.size(), 1)
+	assert_eq(panel.sel.shape_keys.size(), 1)
 	assert_true((panel._list.get_child(2) as LayerShapeRow)._is_active)
 	assert_false((panel._list.get_child(1) as LayerShapeRow)._is_active)
 
@@ -2131,12 +2131,12 @@ func test_clear_selection_drops_multi_select_and_emits_empty() -> void:
 	row1.size = Vector2(200.0, LayerShapeRow.ROW_H)
 	row1._gui_input(_click(Vector2(row1._name_x() + 5.0, 13.0)))
 	await _await_frames(1)
-	assert_eq(panel._selected_shape_keys.size(), 1)
+	assert_eq(panel.sel.shape_keys.size(), 1)
 	var got: Array = []
 	panel.panel_selection_changed.connect(func(shapes: Array) -> void: got.append(shapes))
-	panel.clear_selection()
-	assert_eq(panel._selected_shape_keys.size(), 0)
-	assert_empty(panel._selected_layer_ids)
+	panel.sel.clear_selection()
+	assert_eq(panel.sel.shape_keys.size(), 0)
+	assert_empty(panel.sel.layer_ids)
 	assert_empty(got[-1])
 
 
@@ -2150,15 +2150,15 @@ func test_select_shape_replaces_multi_select_and_emits() -> void:
 	await _await_frames(1)
 	var doc: AssetDocument = built["doc"]
 	var layer_id: int = built["id"]
-	panel._selected_layer_ids[layer_id] = true  # a layer selection must be dropped, not merged
+	panel.sel.layer_ids[layer_id] = true  # a layer selection must be dropped, not merged
 	var got: Array = []
 	panel.panel_selection_changed.connect(func(shapes: Array) -> void: got.append(shapes))
 	var seed_id: int = doc.faces.ids()[1]
-	panel.select_shape(layer_id, seed_id)
+	panel.sel.select_shape(layer_id, seed_id)
 	await _await_frames(1)
-	assert_empty(panel._selected_layer_ids)
-	assert_eq(panel._selected_shape_keys.size(), 1)
-	assert_true(panel._selected_shape_keys.has("%d:%d" % [layer_id, seed_id]))
+	assert_empty(panel.sel.layer_ids)
+	assert_eq(panel.sel.shape_keys.size(), 1)
+	assert_true(panel.sel.shape_keys.has("%d:%d" % [layer_id, seed_id]))
 	assert_eq(got[-1].size(), 1)
 	assert_eq(int(got[-1][0]["seed_id"]), seed_id)
 
@@ -2174,7 +2174,7 @@ func test_layer_row_plain_click_highlights_layer_and_clears_shape_selection() ->
 	panel.panel_selection_changed.connect(func(shapes: Array) -> void: got.append(shapes))
 	row._gui_input(_click(Vector2(LayerRow.NAME_X + 10.0, 13.0)))
 	await _await_frames(1)
-	assert_empty(panel._selected_shape_keys)  # layers and shapes are mutually exclusive
+	assert_empty(panel.sel.shape_keys)  # layers and shapes are mutually exclusive
 	assert_eq(got[-1].size(), 1)  # the layer itself is emitted, so edit focus can scope to it
 	assert_eq(int(got[-1][0]["layer_id"]), int(built["id"]))  # `row` is freed by the refresh above
 	assert_true((panel._list.get_child(0) as LayerRow)._is_active)
@@ -2239,7 +2239,7 @@ func test_shape_row_ctrl_click_clears_layer_highlight() -> void:
 	row1._gui_input(_ctrl_click(Vector2(row1._name_x() + 5.0, 13.0)))  # select a shape
 	await _await_frames(1)
 	assert_false((panel._list.get_child(0) as LayerRow)._is_active)  # layer highlight dropped
-	assert_eq(panel._selected_shape_keys.size(), 1)
+	assert_eq(panel.sel.shape_keys.size(), 1)
 
 
 func test_layer_row_ctrl_click_clears_existing_shape_selection() -> void:
@@ -2260,12 +2260,12 @@ func test_layer_row_ctrl_click_clears_existing_shape_selection() -> void:
 	shape_a.size = Vector2(200.0, LayerShapeRow.ROW_H)
 	shape_a._gui_input(_click(Vector2(shape_a._name_x() + 5.0, 13.0)))  # select layer_a's one shape
 	await _await_frames(1)
-	assert_eq(panel._selected_shape_keys.size(), 1)
+	assert_eq(panel.sel.shape_keys.size(), 1)
 	var row_b: LayerRow = panel._list.get_child(0)
 	row_b.size = Vector2(200.0, LayerRow.ROW_H)
 	row_b._gui_input(_ctrl_click(Vector2(LayerRow.NAME_X + 10.0, 13.0)))  # layers and shapes are mutually exclusive
 	await _await_frames(1)
-	assert_empty(panel._selected_shape_keys)  # shape_a's selection dropped, not combined
+	assert_empty(panel.sel.shape_keys)  # shape_a's selection dropped, not combined
 	assert_true((panel._list.get_child(0) as LayerRow)._is_active)  # layer_b now highlighted
 
 
@@ -2279,7 +2279,7 @@ func test_empty_layer_row_click_marks_selected_layer_and_highlights() -> void:
 	row.size = Vector2(200.0, LayerRow.ROW_H)
 	row._gui_input(_click(Vector2(LayerRow.NAME_X + 10.0, 13.0)))
 	await _await_frames(1)
-	assert_true(panel._selected_layer_ids.has(id))
+	assert_true(panel.sel.layer_ids.has(id))
 	assert_true((panel._list.get_child(0) as LayerRow)._is_active)
 
 
@@ -2397,7 +2397,7 @@ func test_shape_row_duplicate_action_emits_shape_duplicate_requested() -> void:
 	panel.shape_duplicate_requested.connect(func(seed_id: int) -> void: got.append(seed_id))
 	panel._shape_menu.on_action(LayersShapeMenu.Id.DUPLICATE)
 	assert_eq(got, [fid])
-	assert_eq(panel._selected_shape_keys.size(), 0)  # cleared after duplicating
+	assert_eq(panel.sel.shape_keys.size(), 0)  # cleared after duplicating
 
 
 func test_shape_row_delete_action_emits_shape_delete_requested() -> void:
@@ -2418,7 +2418,7 @@ func test_shape_row_delete_action_emits_shape_delete_requested() -> void:
 	panel.shape_delete_requested.connect(func(seed_id: int) -> void: got.append(seed_id))
 	panel._shape_menu.on_action(LayersShapeMenu.Id.DELETE)
 	assert_eq(got, [fid])
-	assert_eq(panel._selected_shape_keys.size(), 0)  # cleared after deleting
+	assert_eq(panel.sel.shape_keys.size(), 0)  # cleared after deleting
 
 
 func test_shape_rows_track_is_last_sibling_for_tree_guide() -> void:
@@ -2856,7 +2856,7 @@ func test_shape_multi_targets_for_outline_actions() -> void:
 	panel.refresh(doc, s["id"])
 	await _await_frames(1)
 	for fid in ids:
-		panel._selected_shape_keys[panel._shape_key(s["id"], fid)] = {"layer_id": s["id"], "seed_id": fid}
+		panel.sel.shape_keys[panel._shape_key(s["id"], fid)] = {"layer_id": s["id"], "seed_id": fid}
 	assert_eq(panel._shape_menu.multi_targets(LayersShapeMenu.Id.ADD_OUTLINE), [ids[1]] as Array[int])
 	assert_eq(panel._shape_menu.multi_targets(LayersShapeMenu.Id.REMOVE_OUTLINE), [ids[0]] as Array[int])
 
@@ -2871,12 +2871,12 @@ func test_shape_row_right_click_two_same_layer_shapes_emits_group_requested() ->
 	row1.size = Vector2(200.0, LayerShapeRow.ROW_H)
 	row1._gui_input(_ctrl_click(Vector2(row1._name_x() + 5.0, 13.0)))
 	await _await_frames(1)
-	assert_eq(panel._selected_shape_keys.size(), 1)
+	assert_eq(panel.sel.shape_keys.size(), 1)
 	var row2: LayerShapeRow = panel._list.get_child(2)
 	row2.size = Vector2(200.0, LayerShapeRow.ROW_H)
 	row2._gui_input(_ctrl_click(Vector2(row2._name_x() + 5.0, 13.0)))
 	await _await_frames(1)
-	assert_eq(panel._selected_shape_keys.size(), 2)
+	assert_eq(panel.sel.shape_keys.size(), 2)
 	row2 = panel._list.get_child(2)
 	row2.size = Vector2(200.0, LayerShapeRow.ROW_H)
 	row2._gui_input(_right_click(Vector2(row2._name_x() + 5.0, 13.0)))
@@ -2887,7 +2887,7 @@ func test_shape_row_right_click_two_same_layer_shapes_emits_group_requested() ->
 	assert_eq(got.size(), 1)
 	assert_eq(got[0][0], id)
 	assert_size(got[0][1], 2)
-	assert_eq(panel._selected_shape_keys.size(), 0)  # cleared after grouping
+	assert_eq(panel.sel.shape_keys.size(), 0)  # cleared after grouping
 
 
 ## --- "Move to Layer" submenu (see LayerMenu, shapes_move_to_layer_requested) -------------------
@@ -2968,14 +2968,14 @@ func test_move_menu_pick_emits_every_selected_shape_in_one_batch() -> void:
 		r.size = Vector2(200.0, LayerShapeRow.ROW_H)
 		r._gui_input(_ctrl_click(Vector2(r._name_x() + 5.0, 13.0)))
 		await _await_frames(1)
-	assert_eq(panel._selected_shape_keys.size(), 2)
+	assert_eq(panel.sel.shape_keys.size(), 2)
 	var got: Array = []
 	panel.shapes_move_to_layer_requested.connect(func(seed_ids: Array[int], lid: int) -> void: got.append([seed_ids, lid]))
 	panel._shape_menu.on_move_action(target)
 	assert_eq(got.size(), 1)
 	assert_size(got[0][0], 2)
 	assert_eq(got[0][1], target)
-	assert_eq(panel._selected_shape_keys.size(), 0)  # one-shot, same as every other row action
+	assert_eq(panel.sel.shape_keys.size(), 0)  # one-shot, same as every other row action
 
 
 ## The "New Layer" pick names no existing layer, so no selected shape counts as already there: every
@@ -2990,14 +2990,14 @@ func test_move_menu_new_layer_pick_emits_every_selected_shape_with_the_sentinel(
 		r.size = Vector2(200.0, LayerShapeRow.ROW_H)
 		r._gui_input(_ctrl_click(Vector2(r._name_x() + 5.0, 13.0)))
 		await _await_frames(1)
-	assert_eq(panel._selected_shape_keys.size(), 2)
+	assert_eq(panel.sel.shape_keys.size(), 2)
 	var got: Array = []
 	panel.shapes_move_to_layer_requested.connect(func(seed_ids: Array[int], lid: int) -> void: got.append([seed_ids, lid]))
 	panel._shape_menu.on_move_action(LayerTargets.NEW_LAYER)
 	assert_eq(got.size(), 1)
 	assert_size(got[0][0], 2)
 	assert_eq(got[0][1], LayerTargets.NEW_LAYER)
-	assert_eq(panel._selected_shape_keys.size(), 0)  # one-shot, same as every other row action
+	assert_eq(panel.sel.shape_keys.size(), 0)  # one-shot, same as every other row action
 
 
 ## Regression: dragging one row of a 2+ multi-select onto a layer/sub-layer row moved only that one
@@ -3044,7 +3044,7 @@ func test_dropping_an_unselected_row_on_a_layer_moves_just_that_shape() -> void:
 
 
 ## Regression: a multi-select made on the CANVAS only highlights its rows (never enters
-## `_selected_shape_keys`), so a right-click on one of them collapsed the selection to that row and the
+## `sel.shape_keys`), so a right-click on one of them collapsed the selection to that row and the
 ## "Move to Layer" menu then moved a single shape.
 func test_right_click_on_a_canvas_multi_selected_row_keeps_the_whole_selection() -> void:
 	var panel := LayersPanel.new()
@@ -3057,11 +3057,11 @@ func test_right_click_on_a_canvas_multi_selected_row_keeps_the_whole_selection()
 	for f in TopologyQueries.layer_shapes(doc, s["id"]):
 		fids.append(int(f["seed_id"]))
 	panel.refresh(doc, s["id"], fids)
-	assert_eq(panel._selected_shape_keys.size(), 0)  # highlighted only -- the dict never saw them
+	assert_eq(panel.sel.shape_keys.size(), 0)  # highlighted only -- the dict never saw them
 	var r: LayerShapeRow = _shape_rows_of(panel)[0]
 	r.size = Vector2(200.0, LayerShapeRow.ROW_H)
 	r._gui_input(_right_click(Vector2(r._name_x() + 5.0, 13.0)))
-	assert_eq(panel._selected_shape_keys.size(), 2)
+	assert_eq(panel.sel.shape_keys.size(), 2)
 	assert_eq(panel._shape_menu.popup.get_item_text(0), "Group")  # the MULTI menu, not the single-shape one
 	var got: Array = []
 	panel.shapes_move_to_layer_requested.connect(func(seed_ids: Array[int], lid: int) -> void: got.append([seed_ids, lid]))
@@ -3081,11 +3081,11 @@ func test_plain_click_on_a_multi_selected_row_still_collapses_to_it() -> void:
 		r.size = Vector2(200.0, LayerShapeRow.ROW_H)
 		r._gui_input(_ctrl_click(Vector2(r._name_x() + 5.0, 13.0)))
 		await _await_frames(1)
-	assert_eq(panel._selected_shape_keys.size(), 2)
+	assert_eq(panel.sel.shape_keys.size(), 2)
 	var pick: LayerShapeRow = _shape_rows_of(panel)[0]
 	pick._gui_input(_click(Vector2(pick._name_x() + 5.0, 13.0)))
 	await _await_frames(2)
-	assert_eq(panel._selected_shape_keys.size(), 1)
+	assert_eq(panel.sel.shape_keys.size(), 1)
 
 
 func test_move_menu_pick_skips_shapes_already_on_the_target() -> void:
@@ -3102,7 +3102,7 @@ func test_move_menu_pick_skips_shapes_already_on_the_target() -> void:
 	panel.shapes_move_to_layer_requested.connect(func(seed_ids: Array[int], lid: int) -> void: got.append([seed_ids, lid]))
 	panel._shape_menu.on_move_action(src)  # the layer it's already on -- nothing to move
 	assert_empty(got)                # so the shell never pushes a dead undo step
-	assert_eq(panel._selected_shape_keys.size(), 0)
+	assert_eq(panel.sel.shape_keys.size(), 0)
 
 
 func test_cross_layer_multi_select_right_click_offers_move_but_not_group() -> void:
@@ -3127,7 +3127,7 @@ func test_cross_layer_multi_select_right_click_offers_move_but_not_group() -> vo
 	a_shape.size = Vector2(200.0, LayerShapeRow.ROW_H)
 	a_shape._gui_input(_ctrl_click(Vector2(a_shape._name_x() + 5.0, 13.0)))
 	await _await_frames(1)
-	assert_eq(panel._selected_shape_keys.size(), 2)
+	assert_eq(panel.sel.shape_keys.size(), 2)
 	a_shape = panel._list.get_child(3)
 	a_shape.size = Vector2(200.0, LayerShapeRow.ROW_H)
 	a_shape._gui_input(_right_click(Vector2(a_shape._name_x() + 5.0, 13.0)))
@@ -3149,7 +3149,7 @@ func test_set_asset_key_defaults_to_empty_state_for_unknown_key() -> void:
 	_mount(panel)
 	panel.set_asset_key("never/seen")
 	assert_empty(panel._expanded)
-	assert_empty(panel._selected_shape_keys)
+	assert_empty(panel.sel.shape_keys)
 
 
 func test_chevron_expand_persists_across_panel_instances() -> void:
@@ -3312,7 +3312,7 @@ func test_line_row_eye_click_with_multi_select_emits_line_visibility_batch_set()
 	row2.size = Vector2(200.0, LayerLineRow.ROW_H)
 	row2._gui_input(_ctrl_click(Vector2(row2._name_x() + 5.0, 13.0)))
 	await _await_frames(1)
-	assert_eq(panel._selected_line_keys.size(), 2)
+	assert_eq(panel.sel.line_keys.size(), 2)
 	var batch_got: Array = []
 	panel.line_visibility_batch_set.connect(func(ids: Array, on: bool) -> void: batch_got.append([ids, on]))
 	var single_got: Array = []
@@ -3404,7 +3404,7 @@ func test_ctrl_click_line_row_toggles_multi_select_without_selecting() -> void:
 	row.size = Vector2(200.0, LayerLineRow.ROW_H)
 	row._gui_input(_ctrl_click(Vector2(row._name_x() + 5.0, 13.0)))
 	assert_eq(select_got, [])  # ctrl-click toggles multi-select, never selects
-	assert_eq(panel._selected_line_keys.size(), 1)
+	assert_eq(panel.sel.line_keys.size(), 1)
 
 
 func test_selecting_a_line_clears_a_previously_selected_shape() -> void:
@@ -3425,13 +3425,13 @@ func test_selecting_a_line_clears_a_previously_selected_shape() -> void:
 	var shape_row: LayerShapeRow = panel._list.get_child(1)
 	shape_row.size = Vector2(200.0, LayerShapeRow.ROW_H)
 	shape_row._gui_input(_click(Vector2(shape_row._name_x() + 5.0, 13.0)))
-	assert_eq(panel._selected_shape_keys.size(), 1)
+	assert_eq(panel.sel.shape_keys.size(), 1)
 	await _await_frames(1)
 	var line_row: LayerLineRow = panel._list.get_child(2)
 	line_row.size = Vector2(200.0, LayerLineRow.ROW_H)
 	line_row._gui_input(_click(Vector2(line_row._name_x() + 5.0, 13.0)))
-	assert_eq(panel._selected_shape_keys.size(), 0)
-	assert_eq(panel._selected_line_keys.size(), 1)
+	assert_eq(panel.sel.shape_keys.size(), 0)
+	assert_eq(panel.sel.line_keys.size(), 1)
 
 
 func test_line_row_right_click_opens_move_to_layer_menu() -> void:
@@ -3463,8 +3463,8 @@ func test_line_move_menu_action_emits_line_move_to_layer_requested() -> void:
 	var doc: AssetDocument = s["doc"]
 	var other := doc.layers.add("Other")
 	panel.refresh(doc, s["layer_id"])
-	panel._selected_line_keys.clear()
-	panel._selected_line_keys[panel._line_key(s["layer_id"], s["line_id"])] = {"layer_id": s["layer_id"], "line_id": s["line_id"]}
+	panel.sel.line_keys.clear()
+	panel.sel.line_keys[panel._line_key(s["layer_id"], s["line_id"])] = {"layer_id": s["layer_id"], "line_id": s["line_id"]}
 	var got: Array = []
 	panel.line_move_to_layer_requested.connect(func(line_id: int, target_layer_id: int) -> void: got.append([line_id, target_layer_id]))
 	panel._line_menu.on_move_action(other)
@@ -3477,8 +3477,8 @@ func test_line_move_menu_new_layer_pick_emits_the_sentinel() -> void:
 	var s := _one_line_expanded(panel)
 	var doc: AssetDocument = s["doc"]
 	panel.refresh(doc, s["layer_id"])
-	panel._selected_line_keys.clear()
-	panel._selected_line_keys[panel._line_key(s["layer_id"], s["line_id"])] = {"layer_id": s["layer_id"], "line_id": s["line_id"]}
+	panel.sel.line_keys.clear()
+	panel.sel.line_keys[panel._line_key(s["layer_id"], s["line_id"])] = {"layer_id": s["layer_id"], "line_id": s["line_id"]}
 	var got: Array = []
 	panel.line_move_to_layer_requested.connect(func(line_id: int, target_layer_id: int) -> void: got.append([line_id, target_layer_id]))
 	panel._line_menu.on_move_action(LayerTargets.NEW_LAYER)
@@ -3828,10 +3828,10 @@ func test_a_tile_click_selects_it_and_ctrl_click_adds_another() -> void:
 	await _expand_first_layer(panel)
 	_press_tile(_tile_for(panel, s["a"]), _click(Vector2(20.0, 40.0)))
 	await _await_frames(1)
-	assert_eq(panel._selected_shape_keys.size(), 1)
+	assert_eq(panel.sel.shape_keys.size(), 1)
 	_press_tile(_tile_for(panel, s["b"]), _ctrl_click(Vector2(20.0, 40.0)))
 	await _await_frames(1)
-	assert_eq(panel._selected_shape_keys.size(), 2)
+	assert_eq(panel.sel.shape_keys.size(), 2)
 	assert_true(_tile_for(panel, s["a"]).is_row_active())
 	assert_true(_tile_for(panel, s["b"]).is_row_active())
 
@@ -3884,7 +3884,7 @@ func test_shift_click_selects_the_tile_range() -> void:
 	await _await_frames(1)
 	_press_tile(_tile_for(panel, s["c"]), _shift_click(Vector2(20.0, 40.0)))
 	await _await_frames(1)
-	assert_eq(panel._selected_shape_keys.size(), 3)
+	assert_eq(panel.sel.shape_keys.size(), 3)
 
 
 func test_update_selection_flips_tile_highlight_in_place() -> void:
@@ -4311,15 +4311,15 @@ func test_arrow_keys_navigate_the_list() -> void:
 	panel._mouse_over = true
 	assert_true(panel.nav.try_navigate(_key(KEY_DOWN)))  # nothing selected: the first item (the layer row)
 	await _await_frames(1)
-	assert_true(panel._selected_layer_ids.has(s["id"]))
+	assert_true(panel.sel.layer_ids.has(s["id"]))
 	panel.nav.try_navigate(_key(KEY_DOWN))
 	await _await_frames(1)
 	var rows := _shape_rows(panel)
-	assert_eq(panel._selected_shape_keys.size(), 1)
-	assert_true(panel._selected_shape_keys.has(panel._shape_key(s["id"], rows[0].seed_id)))
+	assert_eq(panel.sel.shape_keys.size(), 1)
+	assert_true(panel.sel.shape_keys.has(panel._shape_key(s["id"], rows[0].seed_id)))
 	panel.nav.try_navigate(_key(KEY_DOWN, true))
 	await _await_frames(1)
-	assert_eq(panel._selected_shape_keys.size(), 2)
+	assert_eq(panel.sel.shape_keys.size(), 2)
 
 
 ## In the grid, Left / Right step through the tiles in reading order.
@@ -4335,11 +4335,11 @@ func test_arrow_keys_step_through_tiles() -> void:
 	await _await_frames(1)
 	panel.nav.try_navigate(_key(KEY_RIGHT))
 	await _await_frames(1)
-	assert_true(panel._selected_shape_keys.has(panel._shape_key(s["id"], s["b"])))
-	assert_eq(panel._selected_shape_keys.size(), 1)
+	assert_true(panel.sel.shape_keys.has(panel._shape_key(s["id"], s["b"])))
+	assert_eq(panel.sel.shape_keys.size(), 1)
 	panel.nav.try_navigate(_key(KEY_LEFT))
 	await _await_frames(1)
-	assert_true(panel._selected_shape_keys.has(panel._shape_key(s["id"], s["a"])))
+	assert_true(panel.sel.shape_keys.has(panel._shape_key(s["id"], s["a"])))
 
 
 ## A rubber band from empty space selects every tile it touches; Ctrl adds; a plain click on empty
@@ -4359,17 +4359,17 @@ func test_box_select_over_tiles() -> void:
 	assert_true(_tile_for(panel, s["a"]).is_row_active())  # live highlight
 	panel._box.finish()
 	assert_false(panel._box.overlay.visible)
-	assert_true(panel._selected_shape_keys.has(panel._shape_key(s["id"], s["a"])))
-	assert_true(panel._selected_shape_keys.has(panel._shape_key(s["id"], s["b"])))
-	assert_false(panel._selected_shape_keys.has(panel._shape_key(s["id"], s["c"])))
+	assert_true(panel.sel.shape_keys.has(panel._shape_key(s["id"], s["a"])))
+	assert_true(panel.sel.shape_keys.has(panel._shape_key(s["id"], s["b"])))
+	assert_false(panel.sel.shape_keys.has(panel._shape_key(s["id"], s["c"])))
 	var rc := _tile_for(panel, s["c"]).get_global_rect()
 	panel._box.begin(rc.end + Vector2(2, 2), true)  # Ctrl: add
 	panel._box.drag(rc.get_center())
 	panel._box.finish()
-	assert_eq(panel._selected_shape_keys.size(), 3)
+	assert_eq(panel.sel.shape_keys.size(), 3)
 	panel._box.begin(Vector2(ra.position.x, 590.0), false)
 	panel._box.finish()  # a click on empty space
-	assert_true(panel._selected_shape_keys.is_empty())
+	assert_true(panel.sel.shape_keys.is_empty())
 
 
 # --- Canvas hover -> item ------------------------------------------------------------------------
@@ -4457,7 +4457,7 @@ func test_shape_multi_menu_delete_emits_every_selected_shape() -> void:
 	assert_eq(ids.size(), 2)
 	for fid in doc.faces.ids():
 		assert_true(ids.has(fid))
-	assert_empty(panel._selected_shape_keys)
+	assert_empty(panel.sel.shape_keys)
 
 
 ## Tint Target touches only the shapes that qualify, like the single-row menu's own rules.
@@ -4471,7 +4471,7 @@ func test_shape_multi_targets_follow_the_single_row_offer_rules() -> void:
 	panel.refresh(doc, s["id"])
 	await _await_frames(1)
 	for fid in ids:
-		panel._selected_shape_keys[panel._shape_key(s["id"], fid)] = {"layer_id": s["id"], "seed_id": fid}
+		panel.sel.shape_keys[panel._shape_key(s["id"], fid)] = {"layer_id": s["id"], "seed_id": fid}
 	assert_eq(panel._shape_menu.multi_targets(LayersShapeMenu.Id.MARK_TINT_TARGET), [ids[0]] as Array[int])
 	assert_eq(panel._shape_menu.multi_targets(LayersShapeMenu.Id.UNMARK_TINT_TARGET), [ids[1]] as Array[int])
 
@@ -4532,7 +4532,7 @@ func test_layer_multi_move_targets_layers_outside_the_selection() -> void:
 	var target := doc.layers.add("Target")
 	panel.refresh(doc, target)
 	for lid in [a, b]:
-		panel._selected_layer_ids[lid] = true
+		panel.sel.layer_ids[lid] = true
 	panel._layer_menu.open(_layer_row_for(panel, a), Vector2.ZERO)
 	# To Root (nothing selected is nested, so grayed), a separator, then the one layer outside the selection.
 	assert_eq(panel._layer_menu.move_menu.item_count, 3)
@@ -4557,7 +4557,7 @@ func test_layer_multi_move_to_root_moves_only_the_nested_layers() -> void:
 	var c := doc.layers.add("C")
 	panel.refresh(doc, c)
 	for lid in [sub, b]:
-		panel._selected_layer_ids[lid] = true
+		panel.sel.layer_ids[lid] = true
 	panel._layer_menu.open(_layer_row_for(panel, b), Vector2.ZERO)
 	assert_eq(panel._layer_menu.ctx_layer_ids.size(), 2)
 	assert_false(panel._layer_menu.move_menu.is_item_disabled(0))  # To Root: the sub-layer qualifies
@@ -4582,7 +4582,7 @@ func test_layer_right_click_outside_the_multi_select_is_single() -> void:
 	var c := doc.layers.add("C")
 	panel.refresh(doc, c)
 	for lid in [a, b]:
-		panel._selected_layer_ids[lid] = true
+		panel.sel.layer_ids[lid] = true
 	panel._layer_menu.open(_layer_row_for(panel, c), Vector2.ZERO)
 	assert_eq(panel._layer_menu.ctx_layer_ids, [c] as Array[int])
 	assert_true(_popup_texts(panel._layer_menu.popup).has("Merge Down"))
@@ -5032,7 +5032,7 @@ func test_z_index_item_absent_from_the_multi_layer_menu() -> void:
 	var f := _z_family(panel, 2)
 	var subs: Array[int] = f["subs"]
 	for lid in subs:
-		panel._selected_layer_ids[lid] = true
+		panel.sel.layer_ids[lid] = true
 	panel._layer_menu.open(_layer_row_for(panel, subs[0]), Vector2.ZERO)
 	assert_false(_popup_texts(panel._layer_menu.popup).has("Z-index"))
 

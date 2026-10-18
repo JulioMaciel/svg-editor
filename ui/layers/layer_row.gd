@@ -19,7 +19,7 @@ signal preview_alpha_requested(screen_pos: Vector2)
 signal chevron_toggled
 signal multi_toggle_requested
 ## Shift-click -- range-select every row between the panel's current anchor and this one, see
-## LayersPanel._range_select.
+## LayersSelection.range_select.
 signal range_select_requested
 signal hover_entered
 signal hover_exited

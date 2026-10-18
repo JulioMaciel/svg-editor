@@ -271,7 +271,7 @@ func _on_multi_action(id: int) -> void:
 		Id.CLEAR_TAG:
 			_panel.layers_color_tag_cleared.emit(ids)
 		Id.DELETE:
-			_panel.clear_selection()  # every selected id is about to go stale
+			_panel.sel.clear_selection()  # every selected id is about to go stale
 			_panel.layers_delete_requested.emit(ids)
 
 

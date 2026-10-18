@@ -105,7 +105,7 @@ hovered edge comes from the focus-scoped pick and the pinned ones are the row's 
 
 Dropping a shape from the toolbar goes through this same path rather than touching focus/selection
 directly: `AddShapeTool.shape_added` carries the new face + its layer, `editor_shell
-._on_shape_created` calls `LayersService.pick_row_whole` — `LayersPanel.select_shape`/`select_line` (the
+._on_shape_created` calls `LayersService.pick_row_whole` — `LayersSelection.select_shape`/`select_line` (the
 programmatic twins of a plain row click, minus the click's active-layer/mode side effects; highlight
 the row and set focus) followed by a WHOLE-row selection, whatever the mode (minus vertices for a
 fresh shape) — so a fresh shape comes up selected, focused, and with its layer auto-expanded in the
@@ -134,7 +134,7 @@ tile show a badge, its tooltip reading "Outline: N u" (`f.outline_width`, grid u
 as the Outline page's buttons; every compound member takes it, an instance is refused) act on the whole
 multi-select where meaningful (`_MULTI_SHAPE_LABELS`), each one undo step (`[outline] add|remove shapes=N`).
 
-The highlight is not cosmetic: `_highlighted_shape_keys` / `_adopt_highlighted_shapes` read it, so a wrongly lit
+The highlight is not cosmetic: `sel.highlighted_shapes` / `sel.adopt_highlighted` read it, so a wrongly lit
 row joined the multi-select that a right-click, an eye toggle or a preview alpha acts on. The rule lives in the
 one class so the panel never re-derives it: `refresh()` builds one `ShapeHighlight` per pass (`_highlight`, like
 `_sel_lines`), which answers "held whole" once per face. The panel's own multi-select dicts stay the panel's: they
@@ -202,8 +202,8 @@ step, and every refusal (nothing movable, e.g. only Shape Instances; an empty ca
 BEFORE it, so no empty layer is ever left behind. A new caller of `LayerMenu.populate` must resolve the
 sentinel the same way -- left raw it would write layer `1 << 30` onto the shapes.
 
-**A multi-select is what the dock HIGHLIGHTS, not just `_selected_shape_keys`**: a canvas-made
-selection only lights rows (`_shape_selected`), so `LayersPanel._adopt_highlighted_shapes` folds every
+**A multi-select is what the dock HIGHLIGHTS, not just `sel.shape_keys`**: a canvas-made
+selection only lights rows (`_shape_selected`), so `LayersSelection.adopt_highlighted` folds every
 lit row into the dict before a right-click or a press acts on it — otherwise both collapsed to the one
 clicked shape. A press on a row already in a 2+ multi-select does NOT collapse it at once (it may start
 a drag of the whole selection); `_collapse_shape_select_on_release` defers that until the button is up
@@ -309,7 +309,7 @@ resolving for a viewing aid).
 left-click toggle and the right-click preview alpha (and the Ctrl+click solo, below) act on the clicked
 row's whole multi-select when it sits in one of 2+ (`LayersPanel._vis.layer_batch` / `_shape_batch`, clicked
 id first; the popup seeds from it). For shapes the multi-select is what the dock HIGHLIGHTS
-(`_highlighted_shape_keys`), so a Vertex/Edge-mode canvas selection that only lights rows counts too.
+(`sel.highlighted_shapes`), so a Vertex/Edge-mode canvas selection that only lights rows counts too.
 
 ## Multi-select context menus
 
