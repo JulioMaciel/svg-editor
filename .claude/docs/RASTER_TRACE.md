@@ -150,7 +150,7 @@ coverage), `tests/unit/trace_image_controller_test.gd` (job, `content` rect, ima
 persistence, accept / cancel, keys), `tests/unit/trace_view_test.gd` (zoom about the cursor, shared pan, the four layouts,
 the divider), `tests/unit/trace_workspace_test.gd` (presets, knobs, readout, empty state), `editor_shell_test.gd` (the New
 entry, the canvas-panel cover, dock pages closing, key swallowing, surviving a document switch, the `traced` pair, Esc).
-Tests build synthetic `Image`s — nothing reads the OS clipboard (the headless runner has none; `_land_svg_as_grid` and
+Tests build synthetic `Image`s — nothing reads the OS clipboard (the headless runner has none; `ShellSvgImport.land_as_grid` and
 `TraceImageController.open_image` are the seams).
 
 ## Standing decision

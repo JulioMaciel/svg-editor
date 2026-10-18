@@ -18,7 +18,7 @@ const FILE_EXPORT := &"file_export"
 ## clipboards (geometry, painting, curve) before it ever reaches the OS one.
 const SVG_PASTE := &"svg_paste"
 ## Ctrl+Alt+V: SVG_PASTE straight to a grid asset -- the SVG source is stored but never opened, and
-## the SvgGridPipeline conversion is what lands on the canvas (see EditorShell._paste_svg_as_grid).
+## the SvgGridPipeline conversion is what lands on the canvas (see ShellSvgImport.paste_as_grid).
 const SVG_PASTE_AS_GRID := &"svg_paste_as_grid"
 ## The "Open SVG" file-bar button: reads a real .svg file off disk into a brand-new SVG-kind asset.
 const SVG_OPEN_FILE := &"svg_open_file"

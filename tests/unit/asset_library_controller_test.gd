@@ -398,7 +398,7 @@ func test_update_grid_never_targets_an_svg_asset_sitting_at_the_twin_key() -> vo
 
 func test_renaming_the_open_svg_asset_keeps_its_hidden_suffix_and_shows_the_new_name() -> void:
 	var shell := await _mount_shell()
-	shell._on_open_svg_path(_write_fixture_svg("vic.svg", _DRAWABLE_SVG))
+	shell._svg_import.open_path(_write_fixture_svg("vic.svg", _DRAWABLE_SVG))
 	shell._assets.on_rename("vic_svg", "head")
 	assert_eq(shell._current_key, "head_svg")
 	assert_eq(shell._doc.name, "head")

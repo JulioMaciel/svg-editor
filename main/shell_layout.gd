@@ -97,7 +97,7 @@ func build_canvas_column(view: HBoxContainer) -> void:
 	_shell._canvas_cell_px = saved_cell_px if saved_cell_px > 0 else SettingsKeys.DEFAULT_CANVAS_CELL_PX
 	_shell._canvas.set_base_cell_px(float(_shell._canvas_cell_px))
 	_shell._canvas.set_texture_resolver(_shell._tex_ws.library, _shell._tex_ws.baker)
-	_shell._apply_view_prefs()
+	_shell._view_prefs.apply()
 
 
 ## Hands every operation page and options strip to the Context dock (CONTEXT_DOCK.md).
@@ -239,7 +239,7 @@ func build_file_bar() -> PanelContainer:
 	hb.add_child(file_button("New", _shell._new))
 	hb.add_child(file_button("Import", _shell._open))
 	hb.add_child(file_button("Open SVG", _shell._open_svg))
-	hb.add_child(file_button("Paste as Grid", _shell._paste_svg_as_grid))
+	hb.add_child(file_button("Paste as Grid", _shell._svg_import.paste_as_grid))
 	hb.add_child(file_button("Save Copy", _shell._save_as))
 
 	# Splitter separates the file actions above from Settings -- opens the single Settings popup
@@ -314,7 +314,7 @@ func build_dialogs() -> void:
 	_shell._open_dialog.file_selected.connect(_shell._on_open_path)
 	var svg_filter := PackedStringArray(["*.svg ; Scalable Vector Graphics"])
 	_shell._svg_open_dialog = make_file_dialog(FileDialog.FILE_MODE_OPEN_FILE, "Open SVG file", svg_filter)
-	_shell._svg_open_dialog.file_selected.connect(_shell._on_open_svg_path)
+	_shell._svg_open_dialog.file_selected.connect(_shell._svg_import.open_path)
 
 
 func make_file_dialog(mode: FileDialog.FileMode, title: String, filters: PackedStringArray) -> FileDialog:

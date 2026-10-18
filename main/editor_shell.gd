@@ -47,8 +47,6 @@ const _BTN_TO_SHAPE: Dictionary[int, int] = {
 }
 ## "New" (ribbon, Assets footer, Ctrl+N) opens the kind chooser instead of creating directly: one decision, one place.
 enum NewKind { GRID = 0, SVG = 1, TRACE = 2 }
-const PASTED_BASE := "pasted"  # the asset-pair base a pasted SVG lands under (`pasted_svg` + `pasted`)
-const TRACED_BASE := "traced"  # ... and a Trace Image result (`traced_svg` + `traced`; RASTER_TRACE.md)
 const _NEW_KIND_LABELS: Array[String] = ["New Grid Asset", "New SVG Asset", "Trace Image..."]
 
 var _doc: AssetDocument
@@ -71,6 +69,8 @@ var _orphans: Dictionary = {"edges": [], "vertices": []}  # latest OrphanScan of
 var _shortcuts := ShortcutMap.new()
 var _dispatch: Dictionary[StringName, Callable] = {}
 var _layout := ShellLayout.new(self)  # builds the widget tree (file bar, columns, dialogs)
+var _view_prefs := ShellViewPrefs.new(self)  # persisted View settings, tile grid, Center View, tiling preview
+var _svg_import := ShellSvgImport.new(self)  # Paste SVG / Paste as Grid / Open SVG / Trace result / new SVG asset
 
 var _canvas: CanvasView
 var _canvas_panel: MarginContainer  # stacks the canvas column and the Trace workspace (which covers it) -- see ShellLayout.build_canvas_column
@@ -140,7 +140,7 @@ var _name_label := Label.new()
 var _size_label := Label.new()
 var _save_dialog: FileDialog
 var _open_dialog: FileDialog
-var _svg_open_dialog: FileDialog  # "Open SVG" file-bar button -- picks an .svg file off disk (see _on_open_svg_path)
+var _svg_open_dialog: FileDialog  # "Open SVG" file-bar button -- picks an .svg file off disk (see _svg_import.open_path)
 
 # Debounced dirty-tracking writer (see Autosaver) for the document — the game-wide libraries'
 # equivalent lives inside TextureWorkspace.
@@ -254,7 +254,7 @@ func _build_ui() -> void:
 func _build_popups() -> void:
 	_tile_grid_popup = TileGridScalePopup.new()
 	add_child(_tile_grid_popup)
-	_tile_grid_popup.scale_chosen.connect(_on_tile_grid_scale_chosen)
+	_tile_grid_popup.scale_chosen.connect(_view_prefs.on_tile_grid_scale_chosen)
 
 	_shape_picker_popup = ShapePickerPopup.new()
 	add_child(_shape_picker_popup)
@@ -291,7 +291,7 @@ func _wire_canvas() -> void:
 ## Toolbar, op-page and feature-controller signals: cross-controller wiring lives only in the shell.
 func _wire_controllers() -> void:
 	_toolbar.action_selected.connect(_on_toolbar)
-	_toolbar.center_view_pressed.connect(_on_center_view_pressed)
+	_toolbar.center_view_pressed.connect(_view_prefs.center_view)
 	_shape_ops.attach_ui(_toolbar, _ctx, _op_scope)
 	_holes.attach_ui(_toolbar, _ctx, _op_scope)
 	_toolbar.add_shape_menu_requested.connect(_open_shape_picker_popup)
@@ -319,7 +319,7 @@ func _wire_controllers() -> void:
 	_settings.fit_zoom_requested.connect(_window_state.fit_zoom)
 	_settings.canvas_cell_px_changed.connect(_on_canvas_cell_px_changed)
 	_settings.shortcuts_changed.connect(_refresh_keycaps)
-	_trace.apply_requested.connect(_on_trace_applied)
+	_trace.apply_requested.connect(_svg_import.on_trace_applied)
 	_trace.opening.connect(_on_trace_opening)
 	_trace.status_message.connect(_status.set_action_result)
 	_focus.opening.connect(_on_focus_opening)
@@ -361,7 +361,7 @@ func _wire_panels() -> void:
 	_components.connect_layers(_layers)
 	_layers.copy_requested.connect(_commands.on_layer_copy)
 	_filesystem.open_requested.connect(_do_open)
-	_svg_actions.paste_requested.connect(_paste_svg)
+	_svg_actions.paste_requested.connect(_svg_import.paste)
 	_svg_actions.copy_requested.connect(_commands.copy_as_svg)
 
 
@@ -381,30 +381,6 @@ func _wire_assets() -> void:
 
 
 
-
-## Seeds the canvas and the View Options panel from the persisted tile-grid and view settings.
-func _apply_view_prefs() -> void:
-	var tile_grid_on := Settings.get_bool(SettingsKeys.SECTION_UI, SettingsKeys.UI_TILE_GRID_ENABLED, SettingsKeys.DEFAULT_TILE_GRID_ENABLED)
-	var tile_grid_scale := Settings.get_int(SettingsKeys.SECTION_UI, SettingsKeys.UI_TILE_GRID_SCALE, SettingsKeys.DEFAULT_TILE_GRID_SCALE)
-	_canvas.guides.set_tile_grid(tile_grid_on, tile_grid_scale)
-
-	var view_show_grid := Settings.get_bool(SettingsKeys.SECTION_UI, SettingsKeys.UI_VIEW_SHOW_GRID, SettingsKeys.DEFAULT_VIEW_SHOW_GRID)
-	var view_show_edges := Settings.get_bool(SettingsKeys.SECTION_UI, SettingsKeys.UI_VIEW_SHOW_EDGES, SettingsKeys.DEFAULT_VIEW_SHOW_EDGES)
-	var view_show_vertices := Settings.get_bool(SettingsKeys.SECTION_UI, SettingsKeys.UI_VIEW_SHOW_VERTICES, SettingsKeys.DEFAULT_VIEW_SHOW_VERTICES)
-	var view_show_curve_handles := Settings.get_bool(SettingsKeys.SECTION_UI, SettingsKeys.UI_VIEW_SHOW_CURVE_HANDLES, SettingsKeys.DEFAULT_VIEW_SHOW_CURVE_HANDLES)
-	var view_show_decimal_grid := Settings.get_bool(SettingsKeys.SECTION_UI, SettingsKeys.UI_VIEW_SHOW_DECIMAL_GRID, SettingsKeys.DEFAULT_VIEW_SHOW_DECIMAL_GRID)
-	var view_show_seams := Settings.get_bool(SettingsKeys.SECTION_UI, SettingsKeys.UI_VIEW_SHOW_SEAMS, SettingsKeys.DEFAULT_VIEW_SHOW_SEAMS)
-	_canvas.set_pref_grid(view_show_grid)
-	_canvas.set_pref_edges(view_show_edges)
-	_canvas.set_pref_vertices(view_show_vertices)
-	_canvas.set_pref_curve_handles(view_show_curve_handles)
-	_canvas.set_pref_decimal_grid(view_show_decimal_grid)
-	_canvas.set_pref_seams(view_show_seams)
-
-	_view_options = _toolbar.view_options()
-	_view_options.set_state(view_show_grid, view_show_edges, view_show_vertices, view_show_curve_handles, tile_grid_on, view_show_decimal_grid, view_show_seams)
-	_view_options.option_toggled.connect(_on_view_option_toggled)
-	_view_options.tile_grid_scale_requested.connect(_open_tile_grid_popup)
 
 
 
@@ -674,9 +650,9 @@ func _new() -> void:
 
 func _on_new_kind_chosen(id: int) -> void:
 	if id == NewKind.SVG:
-		_new_svg_document()
+		_svg_import.new_document()
 	elif id == NewKind.TRACE:
-		_trace.open_with_clipboard(_trace_px_per_cell())
+		_trace.open_with_clipboard(_svg_import.trace_px_per_cell())
 	else:
 		_new_document()
 		_window_state.ensure_fits_ui()
@@ -688,7 +664,7 @@ func _open() -> void:
 	_open_dialog.popup_centered()
 
 
-## The "Open SVG" file-bar button: always mints the file as a new SVG asset (`_on_open_svg_path`), never grafts into the
+## The "Open SVG" file-bar button: always mints the file as a new SVG asset (`_svg_import.open_path`), never grafts into the
 ## open document.
 func _open_svg() -> void:
 	_svg_open_dialog.current_dir = Settings.get_string(SettingsKeys.SECTION_EDITOR, SettingsKeys.EDITOR_LAST_SVG_DIR, _projects_dir())
@@ -830,8 +806,8 @@ func _build_dispatch() -> Dictionary[StringName, Callable]:
 	d[ShortcutActions.FILE_SAVE] = _save
 	d[ShortcutActions.FILE_SAVE_AS] = _save_as
 	d[ShortcutActions.FILE_EXPORT] = _export_now
-	d[ShortcutActions.SVG_PASTE] = _paste_svg
-	d[ShortcutActions.SVG_PASTE_AS_GRID] = _paste_svg_as_grid
+	d[ShortcutActions.SVG_PASTE] = _svg_import.paste
+	d[ShortcutActions.SVG_PASTE_AS_GRID] = _svg_import.paste_as_grid
 	d[ShortcutActions.SVG_OPEN_FILE] = _open_svg
 	d[ShortcutActions.EDIT_UNDO] = _undo
 	d[ShortcutActions.EDIT_REDO] = _redo
@@ -887,14 +863,14 @@ func _build_dispatch() -> Dictionary[StringName, Callable]:
 	# ColorBar's picker is permanently embedded/visible in the Paint column now (2026-08-10) -- there's
 	# nothing left to "open", so this action (still real/rebindable, see ShortcutActions) is inert.
 	d[ShortcutActions.TOOL_CHANGE_COLOR] = func() -> void: pass
-	d[ShortcutActions.VIEW_TILING] = _toggle_tiling
-	d[ShortcutActions.VIEW_SHOW_VERTICES] = func() -> void: _toggle_view_pref(ViewOptionsPanel.Option.VERTICES)
-	d[ShortcutActions.VIEW_SHOW_EDGES] = func() -> void: _toggle_view_pref(ViewOptionsPanel.Option.EDGES)
-	d[ShortcutActions.VIEW_SHOW_CURVE_HANDLES] = func() -> void: _toggle_view_pref(ViewOptionsPanel.Option.CURVE_HANDLES)
-	d[ShortcutActions.VIEW_SHOW_TILE_GRID] = func() -> void: _toggle_view_pref(ViewOptionsPanel.Option.TILE_GRID)
+	d[ShortcutActions.VIEW_TILING] = _view_prefs.toggle_tiling
+	d[ShortcutActions.VIEW_SHOW_VERTICES] = func() -> void: _view_prefs.toggle_option(ViewOptionsPanel.Option.VERTICES)
+	d[ShortcutActions.VIEW_SHOW_EDGES] = func() -> void: _view_prefs.toggle_option(ViewOptionsPanel.Option.EDGES)
+	d[ShortcutActions.VIEW_SHOW_CURVE_HANDLES] = func() -> void: _view_prefs.toggle_option(ViewOptionsPanel.Option.CURVE_HANDLES)
+	d[ShortcutActions.VIEW_SHOW_TILE_GRID] = func() -> void: _view_prefs.toggle_option(ViewOptionsPanel.Option.TILE_GRID)
 	d[ShortcutActions.VIEW_GRADIENT_ANGLE_SNAP] = _curve.toggle_gradient_angle_snap
-	d[ShortcutActions.VIEW_SHOW_DECIMAL_GRID] = func() -> void: _toggle_view_pref(ViewOptionsPanel.Option.DECIMAL_GRID)
-	d[ShortcutActions.VIEW_CENTER] = _on_center_view_pressed
+	d[ShortcutActions.VIEW_SHOW_DECIMAL_GRID] = func() -> void: _view_prefs.toggle_option(ViewOptionsPanel.Option.DECIMAL_GRID)
+	d[ShortcutActions.VIEW_CENTER] = _view_prefs.center_view
 	d[ShortcutActions.GESTURE_CANCEL] = _on_escape
 	d[ShortcutActions.GESTURE_CONFIRM] = func() -> void:
 		_tools.confirm_active()
@@ -1026,12 +1002,6 @@ func _on_canvas_face_pick_cancelled() -> void:
 
 
 
-
-## T toggles the seamless-tiling preview (8 faint wrapped copies of the art around the tile).
-func _toggle_tiling() -> void:
-	var on := _canvas.toggle_tiling_preview()
-	_status.set_tiling(on)
-	DebugLog.line("[view] tiling preview %s" % ("on" if on else "off"))
 
 
 func _undo() -> void:
@@ -1165,10 +1135,6 @@ func _flush_layers_refresh() -> void:
 	_layers_svc.refresh()
 
 
-## Right-click on the View Options panel's Tile Grid button: pop the fixed-scale picker next to it.
-func _open_tile_grid_popup(global_rect: Rect2) -> void:
-	_tile_grid_popup.open_near(global_rect)
-
 
 ## Right-click on Add Square: pops the Diamond / Hexagon / Octagon picker; a pick arrives on `_on_shape_picked`.
 func _open_shape_picker_popup(global_rect: Rect2) -> void:
@@ -1188,67 +1154,9 @@ func _on_add_capsule_vertical_requested() -> void:
 	_tools.add_tool().set_capsule_vertical(true)
 
 
-## A pick from the tile-grid scale picker sets the highlighted size and turns the overlay on.
-func _on_tile_grid_scale_chosen(cells: int) -> void:
-	Settings.set_int(SettingsKeys.SECTION_UI, SettingsKeys.UI_TILE_GRID_SCALE, cells)
-	Settings.set_bool(SettingsKeys.SECTION_UI, SettingsKeys.UI_TILE_GRID_ENABLED, true)
-	_view_options.set_tile_grid_active(true)
-	_canvas.guides.set_tile_grid(true, cells)
 
 
-## Recenter the camera on the artwork's content bounding box, keeping the current zoom.
-func _on_center_view_pressed() -> void:
-	_canvas.center_on_content(_canvas_host.size)
-	DebugLog.line("[view] center zoom=%s" % DebugLog.num(_canvas.get_zoom()))
 
-
-## View Options panel toggle — persists the pref and applies it to the canvas immediately.
-func _on_view_option_toggled(option: int, on: bool) -> void:
-	match option:
-		ViewOptionsPanel.Option.GRID:
-			Settings.set_bool(SettingsKeys.SECTION_UI, SettingsKeys.UI_VIEW_SHOW_GRID, on)
-			_canvas.set_pref_grid(on)
-		ViewOptionsPanel.Option.EDGES:
-			Settings.set_bool(SettingsKeys.SECTION_UI, SettingsKeys.UI_VIEW_SHOW_EDGES, on)
-			_canvas.set_pref_edges(on)
-		ViewOptionsPanel.Option.VERTICES:
-			Settings.set_bool(SettingsKeys.SECTION_UI, SettingsKeys.UI_VIEW_SHOW_VERTICES, on)
-			_canvas.set_pref_vertices(on)
-		ViewOptionsPanel.Option.CURVE_HANDLES:
-			Settings.set_bool(SettingsKeys.SECTION_UI, SettingsKeys.UI_VIEW_SHOW_CURVE_HANDLES, on)
-			_canvas.set_pref_curve_handles(on)
-		ViewOptionsPanel.Option.TILE_GRID:
-			Settings.set_bool(SettingsKeys.SECTION_UI, SettingsKeys.UI_TILE_GRID_ENABLED, on)
-			_canvas.guides.set_tile_grid(on, _canvas.guides.tile_grid_scale())
-			DebugLog.line("[view] tile grid %s" % ("on" if on else "off"))
-		ViewOptionsPanel.Option.DECIMAL_GRID:
-			Settings.set_bool(SettingsKeys.SECTION_UI, SettingsKeys.UI_VIEW_SHOW_DECIMAL_GRID, on)
-			_canvas.set_pref_decimal_grid(on)
-		ViewOptionsPanel.Option.SEAMS:
-			Settings.set_bool(SettingsKeys.SECTION_UI, SettingsKeys.UI_VIEW_SHOW_SEAMS, on)
-			_canvas.set_pref_seams(on)
-			DebugLog.line("[view] seams %s" % ("on" if on else "dim"))
-
-
-## Keyboard counterpart (Alt+1/2/3/5, VIEW_SHOW_*) of a View Options click: same persist + apply path, then resyncs the
-## panel silently (`set_state` does not re-emit).
-func _toggle_view_pref(option: int) -> void:
-	_on_view_option_toggled(option, not _current_view_pref(option))
-	_view_options.set_state(_canvas.is_pref_grid(), _canvas.is_pref_edges(),
-		_canvas.is_pref_vertices(), _canvas.is_pref_curve_handles(), _canvas.guides.is_tile_grid(),
-		_canvas.is_pref_decimal_grid(), _canvas.is_pref_seams())
-
-
-func _current_view_pref(option: int) -> bool:
-	match option:
-		ViewOptionsPanel.Option.GRID: return _canvas.is_pref_grid()
-		ViewOptionsPanel.Option.EDGES: return _canvas.is_pref_edges()
-		ViewOptionsPanel.Option.VERTICES: return _canvas.is_pref_vertices()
-		ViewOptionsPanel.Option.CURVE_HANDLES: return _canvas.is_pref_curve_handles()
-		ViewOptionsPanel.Option.TILE_GRID: return _canvas.guides.is_tile_grid()
-		ViewOptionsPanel.Option.DECIMAL_GRID: return _canvas.is_pref_decimal_grid()
-		ViewOptionsPanel.Option.SEAMS: return _canvas.is_pref_seams()
-	return false
 
 
 ## AddShapeTool changed shape (one of the 5 dedicated buttons was picked) — persist it, so the next
@@ -1374,80 +1282,8 @@ func _run_action(action: StringName) -> void:
 		_dispatch[action].call()
 
 
-## Ctrl+Shift+V / "Paste SVG": SVG markup off the OS clipboard (SVG_ASSETS.md). An open SVG document takes it as new nodes
-## (one undo step); an open GRID asset takes its converted shapes on the active layer (`_land_svg_in_grid`, one undo
-## step); with nothing open it gets a brand-new asset via the mint-key / adopt sequence. Not folded into
-## `EditCommandsController.paste`, which arbitrates the in-process clipboards.
-func _paste_svg() -> void:
-	var px_per_cell := _doc.px_per_cell if _doc != null else SettingsKeys.DEFAULT_PX_PER_CELL
-	var parsed := SvgSource.from_clipboard(px_per_cell)
-	if parsed.is_empty():
-		return
-	var tree: SvgTree = parsed["tree"]
-	var warnings: PackedStringArray = parsed["warnings"]
-
-	if _doc != null and _doc.is_svg():
-		_ctx.begin_change()
-		_svg_selection.select_many(_doc.svg.graft(tree))
-		_ctx.end_change()
-		_svg_tree.after_change()
-	elif _doc != null:
-		_land_svg_in_grid(tree)
-		return
-	else:
-		var doc := AssetDocument.new()
-		doc.make_svg()
-		doc.px_per_cell = px_per_cell
-		doc.svg = tree
-		var key := _mint_key(doc, "pasted")
-		_adopt_new_asset(doc, key)
-	DebugLog.line("[svg] pasted %d node(s)%s" % [
-		tree.size(), "" if warnings.is_empty() else " -- " + ", ".join(warnings)])
 
 
-## `_paste_svg` into the open GRID asset: `SvgGridPaste` converts `tree` at the asset's own cell size (holes stay rings,
-## nothing runs before the conversion) and lands it on the active layer as ONE undo step, the new shapes and Lines
-## selected. Refused (status line + log, no undo step) when the grid can hold nothing of it. Split out so the headless
-## runner, which has no OS clipboard, can drive it.
-func _land_svg_in_grid(tree: SvgTree) -> void:
-	var plan := SvgGridPaste.plan(tree, _doc)
-	var refusal: String = plan["refusal"]
-	if not refusal.is_empty():
-		DebugLog.line("[svg] paste into grid refused: %s" % refusal)
-		_status.set_action_result("Paste SVG: %s" % refusal)
-		return
-	var layer := _ctx.active_layer
-	_ctx.begin_change()
-	var ids := SvgGridPaste.land(_doc, plan["grid"], layer)
-	_ctx.end_change()
-	_ctx.select_result(ids)
-	var report: Dictionary = plan["report"]
-	var warnings: Array[String] = plan["warnings"]
-	var text := "%d shape(s), %d hole(s), %d Line(s)" % [
-		(ids["faces"] as Array).size(), int(report["holes"]), (ids["lines"] as Array).size()]
-	DebugLog.line("[svg] pasted into L%d: %s%s" % [
-		layer, text, "" if warnings.is_empty() else " -- " + ", ".join(warnings)])
-	_status.set_action_result("Pasted SVG: %s" % text)
-
-
-## Ctrl+Alt+V / "Paste as Grid": the pasted SVG is stored as its own asset (the lossless source) but never ADOPTED -- its
-## `SvgGridPipeline` conversion beside it (`AssetStore.unique_pair_base`) is what opens. Always mints, never grafts into
-## an open SVG doc.
-func _paste_svg_as_grid() -> void:
-	var px_per_cell := _trace_px_per_cell()
-	# A raster on the clipboard (no text) is traced instead: the Trace Image workspace (RASTER_TRACE.md).
-	if DisplayServer.clipboard_get().strip_edges().is_empty() and DisplayServer.clipboard_has_image():
-		_trace.open_with_clipboard(px_per_cell)
-		return
-	var parsed := SvgSource.from_clipboard(px_per_cell)
-	if parsed.is_empty():
-		return
-	_land_svg_as_grid(parsed["tree"], px_per_cell)
-
-
-## The cell size a traced image lands at: the open asset's own, so a trace matches what is already drawn.
-func _trace_px_per_cell() -> int:
-	return _doc.px_per_cell if _doc != null else SettingsKeys.DEFAULT_PX_PER_CELL
 
 
 ## The Trace workspace is about to cover the canvas panel: no dock page or armed pick may stay behind it.
@@ -1471,68 +1307,8 @@ func _on_focus_closed() -> void:
 	_refresh_op_gates()
 
 
-## The workspace's Accept: the traced tree lands as the `traced_svg` source and its grid conversion `traced` opens.
-func _on_trace_applied(tree: SvgTree, px_per_cell: int) -> void:
-	_land_svg_as_grid(tree, px_per_cell, TRACED_BASE)
 
 
-## `_paste_svg_as_grid` past the clipboard read: stores `tree` as a new SVG asset, converts it beside itself and opens the
-## conversion (split out: the headless runner has no OS clipboard). `base` names the pair ("pasted" for SVG markup,
-## "traced" for a Trace Image result).
-func _land_svg_as_grid(tree: SvgTree, px_per_cell: int, base: String = PASTED_BASE) -> void:
-	_save()  # flush first -- the outgoing doc may be an unwritten untitled that unique_pair_base must see
-	var src := AssetDocument.new()
-	src.make_svg()
-	src.px_per_cell = px_per_cell
-	src.svg = tree
-	# The pair shares one name: the source's key is "<base>_svg", its conversion lands on "<base>".
-	var key := SvgAssetKey.stored(_store.unique_pair_base(base))
-	src.name = SvgAssetKey.doc_name(key, true)
-	_store.serialize(key, src)
-	_mark_dirty()
-	DebugLog.line("[svg] pasted %d node(s) as grid source %s" % [tree.size(), key])
-	var grid_key := _assets.convert_svg_asset(src, key)
-	if grid_key.is_empty():
-		_assets.refresh_filesystem()  # the SVG source still landed
-		return
-	_adopt_document(_store.materialize(grid_key), grid_key)
-
-
-## The "Open SVG" file handler: reads an .svg from disk and mints it as a new asset named after the file (new artwork,
-## never grafted into the open document).
-func _on_open_svg_path(path: String) -> void:
-	var px_per_cell := Settings.get_int(SettingsKeys.SECTION_GRID, SettingsKeys.GRID_PX_PER_CELL, SettingsKeys.DEFAULT_PX_PER_CELL)
-	var parsed := SvgSource.from_file(path, px_per_cell)
-	if parsed.is_empty():
-		return
-	var tree: SvgTree = parsed["tree"]
-	var warnings: PackedStringArray = parsed["warnings"]
-
-	_save()  # flush first -- the outgoing doc may be an unwritten untitled that _mint_key must see
-	var doc := AssetDocument.new()
-	doc.make_svg()
-	doc.px_per_cell = px_per_cell
-	doc.svg = tree
-	var key := _mint_key(doc, SvgSource.key_base(path))
-	_adopt_new_asset(doc, key)
-	Settings.set_string(SettingsKeys.SECTION_EDITOR, SettingsKeys.EDITOR_LAST_DOCUMENT, key)
-	Settings.set_string(SettingsKeys.SECTION_EDITOR, SettingsKeys.EDITOR_LAST_SVG_DIR, path.get_base_dir())
-	_window_state.ensure_fits_ui()
-	DebugLog.line("[svg] opened %s -> %s (%d node(s))%s" % [
-		path, key, tree.size(), "" if warnings.is_empty() else " -- " + ", ".join(warnings)])
-
-
-## Creates an empty SVG-kind asset -- the "author one from scratch" path, alongside _paste_svg's
-## "bring one in". Mirrors _new_document exactly other than the kind.
-func _new_svg_document() -> void:
-	_save()  # flush first -- the outgoing doc may be an unwritten untitled that _mint_key must see
-	var doc := AssetDocument.new()
-	doc.make_svg()
-	doc.px_per_cell = Settings.get_int(SettingsKeys.SECTION_GRID, SettingsKeys.GRID_PX_PER_CELL, SettingsKeys.DEFAULT_PX_PER_CELL)
-	var key := _mint_key(doc, "untitled")
-	_adopt_new_asset(doc, key)
-	_window_state.ensure_fits_ui()
-	DebugLog.line("[svg] new SVG asset %s" % key)
 
 
 func _refresh_tool_ui() -> void:

@@ -581,7 +581,7 @@ func test_boot_opens_a_neighbour_when_the_last_asset_is_gone() -> void:
 
 
 ## --- Open SVG (file bar, opens a real .svg file off disk) -----------------------------------------
-## _on_open_svg_path is the file_selected handler behind the "Open SVG" button; these call it
+## ShellSvgImport.open_path is the file_selected handler behind the "Open SVG" button; these call it
 ## directly the same way the arrange-menu tests call CanvasMenusController._on_arrange_menu_action for an unclickable
 ## PopupMenu -- a FileDialog can't be driven headlessly either.
 
@@ -591,7 +591,7 @@ const _EMPTY_SVG := '<svg xmlns="http://www.w3.org/2000/svg"></svg>'
 func test_opening_an_svg_file_mints_an_asset_named_after_the_file() -> void:
 	var shell := await _mount_shell()
 	var path := _write_fixture_svg("vic.svg", _DRAWABLE_SVG)
-	shell._on_open_svg_path(path)
+	shell._svg_import.open_path(path)
 	assert_true(shell._doc.is_svg())
 	assert_eq(shell._doc.name, "vic")
 	assert_true(shell._store.has("vic_svg"), "the key carries the hidden suffix, the name does not")
@@ -601,8 +601,8 @@ func test_opening_an_svg_file_mints_an_asset_named_after_the_file() -> void:
 func test_opening_the_same_svg_twice_mints_a_second_key() -> void:
 	var shell := await _mount_shell()
 	var path := _write_fixture_svg("vic.svg", _DRAWABLE_SVG)
-	shell._on_open_svg_path(path)
-	shell._on_open_svg_path(path)
+	shell._svg_import.open_path(path)
+	shell._svg_import.open_path(path)
 	assert_true(shell._store.has("vic_svg"))
 	assert_true(shell._store.has("vic-2_svg"), "the number goes before the hidden suffix")
 	assert_eq(shell._current_key, "vic-2_svg")
@@ -617,7 +617,7 @@ func test_opening_an_svg_from_a_grid_document_leaves_it_in_the_store() -> void:
 	shell._mark_dirty()
 	shell._save()  # flush the grid doc to the store now, so opening the SVG can't be seen to erase it
 	var path := _write_fixture_svg("vic.svg", _DRAWABLE_SVG)
-	shell._on_open_svg_path(path)
+	shell._svg_import.open_path(path)
 	assert_true(shell._doc.is_svg())
 	assert_eq(shell._current_key, "vic_svg")
 	assert_true(shell._store.has(grid_key))
@@ -627,7 +627,7 @@ func test_opening_a_file_with_nothing_drawable_changes_nothing() -> void:
 	var shell := await _mount_shell()
 	var before_key := shell._current_key
 	var path := _write_fixture_svg("empty.svg", _EMPTY_SVG)
-	shell._on_open_svg_path(path)
+	shell._svg_import.open_path(path)
 	assert_eq(shell._current_key, before_key)
 	assert_false(shell._doc.is_svg())
 	assert_false(shell._store.has("empty_svg"))
@@ -636,7 +636,7 @@ func test_opening_a_file_with_nothing_drawable_changes_nothing() -> void:
 func test_opening_a_missing_path_changes_nothing() -> void:
 	var shell := await _mount_shell()
 	var before_key := shell._current_key
-	shell._on_open_svg_path("user://svgedit_tmp_test/does_not_exist.svg")
+	shell._svg_import.open_path("user://svgedit_tmp_test/does_not_exist.svg")
 	assert_eq(shell._current_key, before_key)
 	assert_false(shell._doc.is_svg())
 
@@ -728,7 +728,7 @@ func test_an_svg_document_arms_its_own_select_tool() -> void:
 ## A saved copy of an SVG asset defaults to its stored name, so it never collides with its grid twin's.
 func test_save_a_copy_defaults_an_svg_asset_to_its_stored_name() -> void:
 	var shell := await _mount_shell()
-	shell._on_open_svg_path(_write_fixture_svg("vic.svg", _DRAWABLE_SVG))
+	shell._svg_import.open_path(_write_fixture_svg("vic.svg", _DRAWABLE_SVG))
 	shell._save_as()
 	assert_eq(shell._save_dialog.current_file, "vic_svg." + DocumentIO.EXTENSION)
 	shell._save_dialog.hide()
@@ -791,7 +791,7 @@ func _pasted_tree() -> SvgTree:
 
 func test_paste_as_grid_stores_the_svg_source_and_opens_its_grid_conversion() -> void:
 	var shell := await _mount_shell()
-	shell._land_svg_as_grid(_pasted_tree(), 16)
+	shell._svg_import.land_as_grid(_pasted_tree(), 16)
 	assert_eq(shell._current_key, "pasted")
 	assert_eq(shell._doc.name, "pasted")
 	var source_key := SvgAssetKey.stored(shell._current_key)
@@ -807,7 +807,7 @@ func test_paste_as_grid_stores_the_svg_source_and_opens_its_grid_conversion() ->
 func test_paste_as_grid_mints_a_matching_pair_past_a_taken_name() -> void:
 	var shell := await _mount_shell()
 	shell._store.serialize("pasted", AssetDocument.new())
-	shell._land_svg_as_grid(_pasted_tree(), 16)
+	shell._svg_import.land_as_grid(_pasted_tree(), 16)
 	assert_eq(shell._current_key, "pasted-2")
 	assert_true(shell._store.has("pasted-2_svg"))
 	assert_eq(shell._store.name_of("pasted-2_svg"), "pasted-2")
@@ -817,7 +817,7 @@ func test_paste_as_grid_never_grafts_into_an_open_svg_document() -> void:
 	var shell := await _svg_shell()
 	var open_key := shell._current_key
 	var nodes_before := shell._doc.svg.size()
-	shell._land_svg_as_grid(_pasted_tree(), 16)
+	shell._svg_import.land_as_grid(_pasted_tree(), 16)
 	assert_ne(shell._current_key, open_key)
 	assert_eq(shell._store.materialize(open_key).svg.size(), nodes_before)
 
@@ -840,7 +840,7 @@ func _trace_image() -> Image:
 
 func test_a_traced_tree_lands_as_a_traced_pair() -> void:
 	var shell := await _mount_shell()
-	shell._land_svg_as_grid(_pasted_tree(), 16, "traced")
+	shell._svg_import.land_as_grid(_pasted_tree(), 16, "traced")
 	assert_eq(shell._current_key, "traced")
 	assert_true(shell._store.has("traced_svg"))
 	assert_true(shell._store.materialize("traced_svg").is_svg())
@@ -1033,7 +1033,7 @@ func test_flip_logs_its_axis_and_counts() -> void:
 
 func test_center_view_logs() -> void:
 	var s: Dictionary = await _toolbar_shell(false)
-	(s["shell"] as EditorShell)._on_center_view_pressed()
+	(s["shell"] as EditorShell)._view_prefs.center_view()
 	assert_size(LogCapture.lines("[view] center"), 1)
 
 
@@ -1247,7 +1247,7 @@ func test_paste_svg_into_an_open_grid_asset_is_one_undo_step_and_selects_the_new
 	var faces := shell._doc.faces.ids().size()
 	var key := shell._current_key
 	var v := shell._history.version()
-	shell._land_svg_in_grid(_pasted_tree())
+	shell._svg_import.land_in_grid(_pasted_tree())
 	assert_eq(shell._doc.faces.ids().size(), faces + 1)
 	assert_eq(shell._history.version(), v + 1)
 	assert_size(shell._ctx.selection.of_kind(SelectionModel.Kind.FACE), 1)
@@ -1260,6 +1260,6 @@ func test_paste_svg_the_grid_cannot_hold_changes_nothing() -> void:
 	tree.get_node(tree.add(SvgNode.Kind.PATH)).fill_none = true
 	var faces := shell._doc.faces.ids().size()
 	var v := shell._history.version()
-	shell._land_svg_in_grid(tree)
+	shell._svg_import.land_in_grid(tree)
 	assert_eq(shell._doc.faces.ids().size(), faces)
 	assert_eq(shell._history.version(), v, "a refusal never pushes a dead undo step")

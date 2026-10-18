@@ -314,11 +314,11 @@ Gradients reuse the exact two paths a grid face uses, so they look identical acr
   only route to a clipboard paste is Ctrl+Shift+V — which, on a grid document, lands the SVG in that asset
   ("Paste SVG into an open grid asset" below); to get a new SVG asset the path is *New → SVG asset → Paste SVG*,
   grafting into the fresh empty tree.
-- **`Open SVG` (file bar, next to `Import`)** — `EditorShell._open_svg`/`_on_open_svg_path`, a real
+- **`Open SVG` (file bar, next to `Import`)** — `EditorShell._open_svg`/`ShellSvgImport.open_path`, a real
   `.svg`-file counterpart to `Paste SVG` that reads straight off disk (`FileAccess`, not the OS
   clipboard) through the same `SvgImport.parse` entry point. Lives on the ribbon rather than in
   `SvgActionsPanel` on purpose — it has to be reachable from a grid document too — and deliberately
-  does NOT share `_paste_svg`'s graft-into-the-open-doc branch: opening a file always mints a
+  does NOT share `ShellSvgImport.paste`'s graft-into-the-open-doc branch: opening a file always mints a
   brand-new asset (`_on_open_path`'s mint-key/serialize/adopt sequence), named off the filename
   (`_svg_key_base`, sanitized; `EditorShell._mint_key` disambiguates a repeat open with `-2`, `-3`…
   before the key's hidden `_svg` — "The hidden `_svg` suffix" below), so the document already
@@ -328,7 +328,7 @@ Gradients reuse the exact two paths a grid face uses, so they look identical acr
   (`ShortcutActions.FILE_NEW`) all route through `EditorShell._new()`, which now opens a 2-item
   `PopupMenu` (`_new_kind_menu`, `EditorShell.NewKind`) at the cursor instead of creating a document
   directly — `New Grid Asset` / `New SVG Asset`. `New SVG` retired as its own ribbon button once the
-  chooser existed; `_new_svg_document()` itself is unchanged and still reachable (the chooser's SVG
+  chooser existed; `ShellSvgImport.new_document()` itself is unchanged and still reachable (the chooser's SVG
   branch, and anything else that used to call it directly).
 
 `DisplayServer.clipboard_get`/`clipboard_set` had no other caller in the repo, so nothing competes
@@ -382,7 +382,7 @@ different `AssetDocument` than the open one, so a snapshot on the open document'
 next Ctrl+Z stamp a foreign asset over what is on screen (the same rule `AssetLibraryController.apply_render_category`'s
 non-current branch states).
 
-**Paste as Grid** (file bar button, Ctrl+Alt+V, `EditorShell._paste_svg_as_grid`) is the one-step
+**Paste as Grid** (file bar button, Ctrl+Alt+V, `ShellSvgImport.paste_as_grid`) is the one-step
 form: the clipboard SVG is stored as its own asset (the lossless source, for a later re-conversion)
 but **never adopted**, and its conversion, written beside it as its twin, is what opens. The pair is
 minted together (`AssetStore.unique_pair_base`: the first `pasted`, `pasted-2`… for which both
@@ -393,9 +393,9 @@ bridging per zoom step. It always mints new assets, never grafts into an open SV
 **A raster on the clipboard** (an image and no SVG text) takes the same Ctrl+Alt+V / Paste as Grid route into the Trace workspace (also "+ New" → Trace Image…,
 `RASTER_TRACE.md`): the in-app tracer is a second PRODUCER of SVG sources. Its `SvgTree` (one EVENODD PATH per colour,
 pixel-exact stacked layers) is stored as `traced_svg` and its `SvgGridPipeline` conversion opens as `traced`
-(`EditorShell._land_svg_as_grid`'s `base`). The tracer runs BEFORE the pipeline, never inside it: the pipeline stays faithful.
+(`ShellSvgImport.land_as_grid`'s `base`). The tracer runs BEFORE the pipeline, never inside it: the pipeline stays faithful.
 
-**Paste SVG into an open grid asset** (Ctrl+Shift+V, `EditorShell._paste_svg` → `_land_svg_in_grid`, 2026-10-11): with a
+**Paste SVG into an open grid asset** (Ctrl+Shift+V, `ShellSvgImport.paste` → `land_in_grid`, 2026-10-11): with a
 GRID asset open the clipboard SVG is converted by the same pipeline (`SvgGridPaste.plan` → `SvgGridPipeline.run(src, 1.0)`,
 nothing running before it) at the asset's own cell size — **no frame fit** (`SvgToGrid.convert`'s `scale_override`), the art
 lands as authored, SVG origin = asset origin — and `SvgGridPaste.land` copies it onto the ACTIVE layer through

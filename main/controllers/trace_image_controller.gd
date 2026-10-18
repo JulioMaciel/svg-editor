@@ -15,7 +15,7 @@ extends Node
 signal opening
 signal status_message(text: String)
 ## Accept: the traced tree and the px/cell it was built at; the shell stores it as the `<base>_svg` source and opens
-## its grid conversion (`editor_shell._land_svg_as_grid`).
+## its grid conversion (`ShellSvgImport.land_as_grid`).
 signal apply_requested(tree: SvgTree, px_per_cell: int)
 
 const IMAGE_EXTENSIONS: PackedStringArray = ["png", "jpg", "jpeg", "webp", "bmp", "tga"]
