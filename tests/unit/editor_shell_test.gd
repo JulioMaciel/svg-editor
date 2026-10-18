@@ -946,7 +946,7 @@ func _orphan_doc() -> AssetDocument:
 	var doc := AssetDocument.new()
 	var layer := doc.layers.order()[0]
 	var fid := TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, layer, Color.RED)
-	TopologyOps.delete_face(doc, TopologyOps.add_default_shape(doc, Vector2i(24, 8), 4, layer, Color.RED))
+	TopologyDelete.delete_face(doc, TopologyOps.add_default_shape(doc, Vector2i(24, 8), 4, layer, Color.RED))
 	return doc
 
 

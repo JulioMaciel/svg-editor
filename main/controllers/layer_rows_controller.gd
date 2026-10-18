@@ -157,7 +157,7 @@ func on_delete(ids: Array[int]) -> void:
 func delete_layers(ids: Array[int]) -> void:
 	for id in ids:
 		if _ctx.doc.layers.has(id):
-			TopologyOps.delete_layer(_ctx.doc, id)
+			TopologyDelete.delete_layer(_ctx.doc, id)
 
 
 func after_layers_deleted(ids: Array[int]) -> void:
@@ -178,7 +178,7 @@ func on_component_delete_cascade() -> void:
 	_ctx.begin_change()
 	for m in masters:
 		for inst in ComponentOps.find_instances(_ctx.doc, m):
-			TopologyOps.delete_layer(_ctx.doc, inst)
+			TopologyDelete.delete_layer(_ctx.doc, inst)
 	delete_layers(ids)
 	_ctx.end_change()
 	after_layers_deleted(ids)

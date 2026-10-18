@@ -14,7 +14,7 @@ func _doc_with_stranded_ring() -> Dictionary:
 	for v in doc.faces.get_face(ring).loop:
 		ring_verts.append(int(v))
 	var ring_edges := TopologyOps.boundary_edge_ids(doc, ring)
-	TopologyOps.delete_face(doc, ring)
+	TopologyDelete.delete_face(doc, ring)
 	return {"doc": doc, "shape": fid, "layer": layer, "verts": ring_verts, "edges": ring_edges}
 
 
@@ -135,7 +135,7 @@ func test_delete_faces_strands_no_stray_geometry() -> void:
 	var keep := TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, layer, Color.RED)
 	var gone := TopologyOps.add_default_shape(doc, Vector2i(24, 8), 4, layer, Color.RED)
 	var kept_edges := TopologyOps.boundary_edge_ids(doc, keep)
-	TopologyOps.delete_faces(doc, [gone] as Array[int])
+	TopologyDelete.delete_faces(doc, [gone] as Array[int])
 	assert_null(doc.faces.get_face(gone))
 	assert_true(OrphanScan.is_clean(OrphanScan.scan(doc)))
 	assert_eq(doc.edges.ids().size(), kept_edges.size())
@@ -149,6 +149,6 @@ func test_delete_faces_walks_hole_rings() -> void:
 	var holes: Array[PackedInt32Array] = [doc.faces.get_face(hole).loop.duplicate()]
 	doc.faces.remove(hole)
 	doc.faces.set_holes(fid, holes)
-	TopologyOps.delete_faces(doc, [fid] as Array[int])
+	TopologyDelete.delete_faces(doc, [fid] as Array[int])
 	assert_true(doc.edges.ids().is_empty())
 	assert_true(doc.vertices.ids().is_empty())

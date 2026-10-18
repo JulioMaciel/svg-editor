@@ -416,7 +416,7 @@ static func _strip_layer_outlines(doc: AssetDocument) -> Dictionary:
 			if f.hidden:
 				hidden_rings[f.layer_outline_ring] = true
 			stripped[lid] = hidden_rings
-			TopologyOps.delete_shape(doc, fid)
+			TopologyDelete.delete_shape(doc, fid)
 	return stripped
 
 

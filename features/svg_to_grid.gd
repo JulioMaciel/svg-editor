@@ -770,7 +770,7 @@ static func _upgrade_open_strokes(doc: AssetDocument, state: Dictionary) -> void
 		if not upgraded.has(fid):
 			continue
 		_emit_line(doc, e, doc.faces.get_face(fid).layer)
-		TopologyOps.delete_shape(doc, fid)
+		TopologyDelete.delete_shape(doc, fid)
 		state["lines"] = int(state["lines"]) + 1
 	for g: Dictionary in state["ribbon_groups"]:
 		for fid: int in g["fids"]:

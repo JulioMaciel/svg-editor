@@ -567,7 +567,7 @@ static func _delete_outline(doc: AssetDocument, layer_id: int) -> Dictionary[int
 			continue
 		if old.hidden:
 			hidden_rings[old.layer_outline_ring] = true
-		TopologyOps.delete_shape(doc, fid)
+		TopologyDelete.delete_shape(doc, fid)
 	return hidden_rings
 
 

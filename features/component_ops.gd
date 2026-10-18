@@ -248,7 +248,7 @@ static func detach_instance(doc: AssetDocument, instance_root_id: int) -> void:
 	l.instance_vertex_color_overrides.clear()
 
 
-## `layer_id` plus every one of its direct sub-layers (the set TopologyOps.delete_layer would
+## `layer_id` plus every one of its direct sub-layers (the set TopologyDelete.delete_layer would
 ## cascade-remove) that currently has at least one instance -- the "which masters would this delete
 ## destroy" question editor_shell asks before deleting a layer, so it can offer the cascade/detach
 ## choice instead of silently orphaning instances.
@@ -508,7 +508,7 @@ static func _sync_layers(doc: AssetDocument, root: LayerData, instance_root_id: 
 			continue
 		var inst_lid := int(root.instance_layer_map[mid])
 		if doc.layers.has(inst_lid):
-			TopologyOps.delete_layer(doc, inst_lid)
+			TopologyDelete.delete_layer(doc, inst_lid)
 		root.instance_layer_map.erase(mid)
 
 

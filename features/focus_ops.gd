@@ -252,7 +252,7 @@ static func _apply_select(doc: AssetDocument, ops: Array[int], p: Dictionary, ou
 		return ops
 	for id in ops:
 		if doc.faces.has(id):  # an earlier delete may have taken a part of it
-			TopologyOps.delete_shape(doc, id)
+			TopologyDelete.delete_shape(doc, id)
 	return [] as Array[int]
 
 

@@ -754,7 +754,7 @@ func test_apply_rejects_a_stale_plan() -> void:
 	var p := ShapeSubtract.plan(doc, _front(doc), _all_faces(doc), 0.1)
 	assert_true(p["changed"])
 	var target_fid: int = p["faces"][0]["fid"]
-	TopologyOps.delete_shape(doc, target_fid)  # invalidate the plan
+	TopologyDelete.delete_shape(doc, target_fid)  # invalidate the plan
 	var before := doc.to_json()
 	var res := ShapeSubtract.apply(doc, p)
 	assert_true((res["faces"] as Array).is_empty())

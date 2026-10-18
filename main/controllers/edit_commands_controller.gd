@@ -47,9 +47,9 @@ func delete_selected() -> void:
 	if selection.is_empty():
 		return
 	_ctx.begin_change()
-	TopologyOps.delete_faces(doc, selection.of_kind(SelectionModel.Kind.FACE))
+	TopologyDelete.delete_faces(doc, selection.of_kind(SelectionModel.Kind.FACE))
 	for eid in selection.of_kind(SelectionModel.Kind.EDGE):
-		TopologyOps.delete_edge_or_straighten(doc, eid)
+		TopologyDelete.delete_edge_or_straighten(doc, eid)
 	for vid in selection.of_kind(SelectionModel.Kind.VERTEX):
 		VertexEdgeOps.dissolve_vertex(doc, vid)
 	selection.clear()

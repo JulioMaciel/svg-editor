@@ -292,7 +292,7 @@ func on_duplicate(seed_ids: Array[int]) -> void:
 	_svc.refresh()
 
 
-## Deletes each row's own shape unit (`TopologyOps.delete_shape`, its Outline included) -- NOT the connected component,
+## Deletes each row's own shape unit (`TopologyDelete.delete_shape`, its Outline included) -- NOT the connected component,
 ## so a touching-but-separate shape is never swept in. A Shape Component with live instances is refused (row flash);
 ## the rest go as ONE undo step.
 func on_delete(seed_ids: Array[int]) -> void:
@@ -310,7 +310,7 @@ func on_delete(seed_ids: Array[int]) -> void:
 	var gone: Array[Dictionary] = []
 	for seed_id in doomed:
 		if _ctx.doc.faces.has(seed_id):  # not already taken by an earlier unit's cascade
-			gone.append(TopologyOps.delete_shape(_ctx.doc, seed_id))
+			gone.append(TopologyDelete.delete_shape(_ctx.doc, seed_id))
 	_ctx.end_change()
 	for result in gone:
 		for fid in (result["faces"] as Array):
@@ -335,7 +335,7 @@ func on_lines_delete(line_ids: Array[int]) -> void:
 		return
 	_ctx.begin_change()
 	for d in doomed:
-		TopologyOps.delete_line(_ctx.doc, int(d["id"]))
+		TopologyDelete.delete_line(_ctx.doc, int(d["id"]))
 	_ctx.end_change()
 	for d in doomed:
 		_ctx.selection.remove(SelectionModel.Kind.LINE, int(d["id"]))

@@ -170,13 +170,13 @@ self-healing design, not extra code.
 
 ## Delete cascade — `masters_removed_by_layer_delete` / `instances_of_any` + `ComponentDeleteDialog`
 
-Deleting a layer cascades into its own sub-layers (`TopologyOps.delete_layer`); if that would remove a
+Deleting a layer cascades into its own sub-layers (`TopologyDelete.delete_layer`); if that would remove a
 Component master with live instances, silently proceeding would orphan them. `main/editor_shell.gd`'s
 `LayerRowsController.on_delete` calls `ComponentOps.masters_removed_by_layer_delete(doc, id)` first — `id` plus every
 direct sub-layer that currently `find_instances`-has at least one instance — and, if non-empty, opens
 `ui/component_delete_dialog.gd` (`ComponentDeleteDialog`, code-built `PopupPanel`, same click-outside-
 cancels convention as `RenderCategoryPopup`) instead of deleting immediately. The dialog offers:
-- **Delete Instances Too** — cascades `TopologyOps.delete_layer` over every affected instance root
+- **Delete Instances Too** — cascades `TopologyDelete.delete_layer` over every affected instance root
   first, then the original delete, as one undo step.
 - **Detach Instances** — `ComponentOps.detach_instance` over every affected instance root first (each
   freezes its current synced shape/colors permanently, per Detach above), then the original delete, as

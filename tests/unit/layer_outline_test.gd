@@ -314,7 +314,7 @@ func test_update_and_delete_leave_no_orphans_from_the_outline_holes() -> void:
 	assert_eq(doc.vertices.ids().size(), with_outline)
 	for fid in LayerOutline.outline_faces(doc, layer):
 		if doc.faces.get_face(fid) != null and doc.faces.get_face(fid).layer_outline:
-			TopologyOps.delete_shape(doc, fid)
+			TopologyDelete.delete_shape(doc, fid)
 	assert_eq(doc.vertices.ids().size(), art_vertices)
 	assert_eq(doc.edges.ids().size(), art_edges)
 

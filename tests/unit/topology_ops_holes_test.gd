@@ -41,7 +41,7 @@ func test_shape_component_and_flood_carry_the_hole_vertices() -> void:
 func test_delete_shape_removes_hole_edges_and_vertices() -> void:
 	var doc := _doc()
 	var d := Fx.donut(doc, _layer(doc), Vector2i(0, 0), 10, 3)
-	TopologyOps.delete_shape(doc, int(d["face"]))
+	TopologyDelete.delete_shape(doc, int(d["face"]))
 	assert_eq(doc.faces.ids().size(), 0)
 	assert_eq(doc.edges.ids().size(), 0)
 	assert_eq(doc.vertices.size(), 0)
@@ -51,7 +51,7 @@ func test_delete_vertex_on_a_hole_drops_only_that_hole() -> void:
 	var doc := _doc()
 	var d := Fx.donut(doc, _layer(doc), Vector2i(0, 0), 10, 3)
 	var hole: PackedInt32Array = d["hole"]
-	TopologyOps.delete_vertex(doc, hole[0])
+	TopologyDelete.delete_vertex(doc, hole[0])
 	var f := doc.faces.get_face(int(d["face"]))
 	assert_not_null(f)
 	assert_false(f.has_holes())
@@ -63,7 +63,7 @@ func test_delete_vertex_on_the_outer_ring_removes_the_face() -> void:
 	var doc := _doc()
 	var d := Fx.donut(doc, _layer(doc), Vector2i(0, 0), 10, 3)
 	var outer: PackedInt32Array = d["outer"]
-	TopologyOps.delete_vertex(doc, outer[0])
+	TopologyDelete.delete_vertex(doc, outer[0])
 	assert_false(doc.faces.has(int(d["face"])))
 
 

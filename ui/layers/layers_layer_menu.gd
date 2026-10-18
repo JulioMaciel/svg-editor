@@ -47,7 +47,7 @@ func _init(panel: LayersPanel) -> void:
 ## disabled. "Delete Layer" replaced the row's old hover-only trash glyph (2026-08-07, see LayerRow
 ## ._show_trash) -- disabled if deleting would leave the document with zero layers (a sub-layer only
 ## ever removes itself; a top-level layer's delete cascades into its own sub-layers too, see
-## TopologyOps.delete_layer, so the count it must clear is 1 + however many children it has).
+## TopologyDelete.delete_layer, so the count it must clear is 1 + however many children it has).
 func open(row: LayerRow, screen_pos: Vector2) -> void:
 	ctx_row = row
 	ctx_pos = screen_pos

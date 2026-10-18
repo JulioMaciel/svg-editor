@@ -139,7 +139,7 @@ static func _dup_vertex(doc: AssetDocument, map: Dictionary, vid: int, offset: V
 
 
 ## Reassigns every edge/face in `layer_id` to the layer immediately below it, then removes the
-## now-empty source layer (plain remove, not TopologyOps.delete_layer — the entities already moved out).
+## now-empty source layer (plain remove, not TopologyDelete.delete_layer — the entities already moved out).
 ## Returns false (no-op) if `layer_id` is already bottom-most or unknown.
 static func merge_layer_down(doc: AssetDocument, layer_id: int) -> bool:
 	var order := doc.layers.order()

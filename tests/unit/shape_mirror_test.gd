@@ -466,7 +466,7 @@ func test_prune_keeps_a_vertex_a_line_still_uses() -> void:
 	var b := doc.vertices.add(Vector2(4, 0))
 	var e := doc.edges.add(a, b, layer)
 	doc.lines.add(PackedInt32Array([a, b]), layer)
-	TopologyOps.delete_edge(doc, e)
+	TopologyDelete.delete_edge(doc, e)
 	assert_true(doc.vertices.has(a))
 	assert_true(doc.vertices.has(b))
 

@@ -11,8 +11,8 @@ Vertex/Edge mode (advisory only: no prompt, no clean-up command).** `OrphanScan.
 `features/orphan_scan.gd`, ~2ms on the biggest real asset) is the one definition: an edge is stray when
 no face loop and no Line chain has its endpoint PAIR adjacent (by pair, never edge id — a same-pair
 duplicate is kept), a vertex when no face/Line touches it and every edge on it is stray. Origin: the
-pre-2026-09-20 `TopologyOps.delete_shape` deleted a (since-retired) Border's/(since-removed) Hole's FACES but not their fresh edges/
-vertices (fixed — it now collects every cascaded face's boundary edges). Second source (fixed 2026-10-13): Delete on a FACE-only selection (Grid Filter, Face-mode box) — `EditCommandsController.delete_selected` now goes through `TopologyOps.delete_faces`, which also removes the boundary edges (holes included) no surviving face/Line uses and prunes the vertices. `_refresh_orphans` re-scans on adopt and in `_after_model_change`, which undo/redo also reach. The on-open "Clear Up" prompt
+pre-2026-09-20 `TopologyDelete.delete_shape` deleted a (since-retired) Border's/(since-removed) Hole's FACES but not their fresh edges/
+vertices (fixed — it now collects every cascaded face's boundary edges). Second source (fixed 2026-10-13): Delete on a FACE-only selection (Grid Filter, Face-mode box) — `EditCommandsController.delete_selected` now goes through `TopologyDelete.delete_faces`, which also removes the boundary edges (holes included) no surviving face/Line uses and prunes the vertices. `_refresh_orphans` re-scans on adopt and in `_after_model_change`, which undo/redo also reach. The on-open "Clear Up" prompt
 (`OrphanCleanupDialog`) was removed 2026-10-17 after a one-time scan of the library found no strays; `OrphanScan.clear` stays as
 SvgToGrid's safety net.
 `CanvasView._draw_orphans` paints them (`COLOR_ORPHAN`) only while `set_orphan_highlight_capable`
@@ -212,7 +212,7 @@ then runs on those ids unchanged, with four additions:
   free side. The ring is sampled through the source edge until it exists
   (`FaceBoundarySampler.loop_polygon`'s `via`). An edge already joining the two vertices refuses the plan.
 - **The keeper's own sides that drop out are cleaned up** (`_drop_strays`): after `set_loop`, each of its
-  old sides no face or Line runs along goes (`TopologyOps.delete_edge`, which prunes vertices it
+  old sides no face or Line runs along goes (`TopologyDelete.delete_edge`, which prunes vertices it
   orphans). With shared ids a neighbour still owns the seam edge, so nothing is dropped and this is a no-op;
   with twins only the keeper owned its copy of the seam.
 - **A shape may not touch itself**: two of one shape's own vertices at one position can't be told apart

@@ -307,7 +307,7 @@ func test_resync_silently_skips_instance_whose_master_is_gone() -> void:
 	var fid := _square(doc, l, Vector2i(8, 8), 2, Color.RED)
 	ShapeComponentOps.set_shape_component_master(doc, fid, true)
 	var inst := ShapeComponentOps.add_shape_instance(doc, fid)
-	TopologyOps.delete_shape(doc, fid)
+	TopologyDelete.delete_shape(doc, fid)
 	ShapeComponentOps.resync_shape_instances(doc)  # must not error
 	assert_true(doc.faces.has(inst))
 	assert_eq(doc.faces.get_face(inst).fill, Color.RED)

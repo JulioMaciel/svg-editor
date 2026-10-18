@@ -49,7 +49,7 @@ func test_delete_vertex_cascades() -> void:
 	TopologyOps.connect_vertices(doc, v1, v2, 0)
 	TopologyOps.connect_vertices(doc, v2, v3, 0)
 	doc.faces.add(PackedInt32Array([v1, v2, v3]), 0, Color.GREEN)
-	TopologyOps.delete_vertex(doc, v2)
+	TopologyDelete.delete_vertex(doc, v2)
 	assert_false(doc.vertices.has(v2))
 	assert_eq(doc.edges.size(), 0)   # both edges used v2
 	assert_eq(doc.faces.size(), 0)   # face used v2
@@ -65,7 +65,7 @@ func test_delete_vertex_prunes_orphaned_neighbors() -> void:
 	var t2 := doc.vertices.add(Vector2i(-1, 0))
 	TopologyOps.connect_vertices(doc, j, t1, 0)
 	TopologyOps.connect_vertices(doc, j, t2, 0)
-	TopologyOps.delete_vertex(doc, j)
+	TopologyDelete.delete_vertex(doc, j)
 	assert_false(doc.vertices.has(j))
 	assert_false(doc.vertices.has(t1))  # left with zero owners -- must not linger as an orphan
 	assert_false(doc.vertices.has(t2))
@@ -78,7 +78,7 @@ func test_delete_vertex_keeps_neighbor_still_used_elsewhere() -> void:
 	var other := doc.vertices.add(Vector2i(2, 0))
 	TopologyOps.connect_vertices(doc, j, t1, 0)
 	TopologyOps.connect_vertices(doc, t1, other, 0)
-	TopologyOps.delete_vertex(doc, j)
+	TopologyDelete.delete_vertex(doc, j)
 	assert_false(doc.vertices.has(j))
 	assert_true(doc.vertices.has(t1))  # still used by the t1-other edge
 	assert_true(doc.vertices.has(other))
@@ -89,7 +89,7 @@ func test_delete_edge_prunes_orphaned_endpoints() -> void:
 	var v1 := doc.vertices.add(Vector2i(0, 0))
 	var v2 := doc.vertices.add(Vector2i(1, 0))
 	var eid := TopologyOps.connect_vertices(doc, v1, v2, 0)
-	TopologyOps.delete_edge(doc, eid)
+	TopologyDelete.delete_edge(doc, eid)
 	assert_false(doc.vertices.has(v1))
 	assert_false(doc.vertices.has(v2))
 
@@ -101,7 +101,7 @@ func test_delete_edge_keeps_endpoint_still_in_use() -> void:
 	var v3 := doc.vertices.add(Vector2i(2, 0))
 	var eid := TopologyOps.connect_vertices(doc, v1, v2, 0)
 	TopologyOps.connect_vertices(doc, v2, v3, 0)
-	TopologyOps.delete_edge(doc, eid)
+	TopologyDelete.delete_edge(doc, eid)
 	assert_true(doc.vertices.has(v1) == false)   # v1 only used by the deleted edge
 	assert_true(doc.vertices.has(v2))            # still used by v2-v3
 	assert_true(doc.vertices.has(v3))
@@ -114,7 +114,7 @@ func test_delete_edge_keeps_endpoint_still_in_face() -> void:
 	var v3 := doc.vertices.add(Vector2i(1, 1))
 	var eid := TopologyOps.connect_vertices(doc, v1, v2, 0)
 	doc.faces.add(PackedInt32Array([v1, v2, v3]), 0, Color.GREEN)
-	TopologyOps.delete_edge(doc, eid)
+	TopologyDelete.delete_edge(doc, eid)
 	assert_true(doc.vertices.has(v1))
 	assert_true(doc.vertices.has(v2))
 
@@ -124,7 +124,7 @@ func test_delete_edge_or_straighten_keeps_straight_edge() -> void:
 	var v1 := doc.vertices.add(Vector2i(0, 0))
 	var v2 := doc.vertices.add(Vector2i(1, 0))
 	var eid := TopologyOps.connect_vertices(doc, v1, v2, 0)
-	TopologyOps.delete_edge_or_straighten(doc, eid)
+	TopologyDelete.delete_edge_or_straighten(doc, eid)
 	assert_true(doc.edges.has(eid))
 	assert_true(doc.vertices.has(v1))
 	assert_true(doc.vertices.has(v2))
@@ -138,7 +138,7 @@ func test_delete_edge_or_straighten_reverts_curved_edge_to_straight() -> void:
 	var e := doc.edges.get_edge(eid)
 	e.curve = EdgeData.CurveKind.QUAD
 	e.cp1 = Vector2(0.5, 0.5)
-	TopologyOps.delete_edge_or_straighten(doc, eid)
+	TopologyDelete.delete_edge_or_straighten(doc, eid)
 	assert_true(doc.edges.has(eid))
 	assert_eq(doc.edges.get_edge(eid).curve, EdgeData.CurveKind.STRAIGHT)
 	assert_eq(doc.edges.get_edge(eid).cp1, Vector2.ZERO)  # handle offset cleared, unlike right-click straighten
@@ -526,7 +526,7 @@ func test_delete_shape_removes_face_and_its_own_boundary_edges() -> void:
 	var layer := doc.layers.order()[0]
 	var f1 := TopologyOps.add_default_shape(doc, Vector2i(6, 6), 3, layer, Color.RED)
 	var edge_ids: Array = TopologyOps.boundary_edge_ids(doc, f1)
-	var result := TopologyOps.delete_shape(doc, f1)
+	var result := TopologyDelete.delete_shape(doc, f1)
 	assert_false(doc.faces.has(f1))
 	for eid in edge_ids:
 		assert_false(doc.edges.has(int(eid)))
@@ -561,7 +561,7 @@ func test_delete_shape_keeps_edge_still_used_by_neighboring_face() -> void:
 	assert_has(TopologyOps.boundary_edge_ids(doc, face_in) as Array, shared_eid)
 	assert_has(TopologyOps.boundary_edge_ids(doc, face_shape2) as Array, shared_eid)
 
-	var result := TopologyOps.delete_shape(doc, face_shape2)
+	var result := TopologyDelete.delete_shape(doc, face_shape2)
 
 	assert_false(doc.faces.has(face_shape2))
 	assert_true(doc.faces.has(face_in))
@@ -655,7 +655,7 @@ func test_delete_layer_removes_its_entities() -> void:
 	var v2 := doc.vertices.add(Vector2i(1, 0))
 	doc.edges.add(v1, v2, extra)
 	doc.edges.add(v1, v2, base)
-	TopologyOps.delete_layer(doc, extra)
+	TopologyDelete.delete_layer(doc, extra)
 	assert_false(doc.layers.has(extra))
 	assert_eq(doc.edges.ids_in_layer(extra).size(), 0)
 	assert_eq(doc.edges.ids_in_layer(base).size(), 1)
@@ -672,7 +672,7 @@ func test_delete_layer_cascades_into_sub_layers() -> void:
 	var v2 := doc.vertices.add(Vector2i(1, 0))
 	doc.edges.add(v1, v2, sub)
 	doc.edges.add(v1, v2, base)
-	TopologyOps.delete_layer(doc, parent)
+	TopologyDelete.delete_layer(doc, parent)
 	assert_false(doc.layers.has(parent))
 	assert_false(doc.layers.has(sub))
 	assert_eq(doc.edges.ids_in_layer(sub).size(), 0)
@@ -684,7 +684,7 @@ func test_delete_layer_on_a_sub_layer_only_removes_itself() -> void:
 	var doc := AssetDocument.new()
 	var parent := doc.layers.add()
 	var sub := doc.layers.add_sub_layer(parent)
-	TopologyOps.delete_layer(doc, sub)
+	TopologyDelete.delete_layer(doc, sub)
 	assert_true(doc.layers.has(parent))
 	assert_false(doc.layers.has(sub))
 
@@ -706,7 +706,7 @@ func test_delete_layer_prunes_orphaned_vertices() -> void:
 	# v1 also belongs to a shape kept on `base` -- must survive the delete.
 	var shared := doc.vertices.add(Vector2i(5, 0))
 	doc.edges.add(v0, shared, base)
-	TopologyOps.delete_layer(doc, extra)
+	TopologyDelete.delete_layer(doc, extra)
 	assert_false(doc.vertices.has(v1))
 	assert_false(doc.vertices.has(v2))
 	assert_true(doc.vertices.has(v0))
@@ -1038,7 +1038,7 @@ func test_delete_line_removes_the_line_and_its_exclusive_chain_vertices() -> voi
 	var v2 := doc.vertices.add(Vector2(4, 0))
 	doc.edges.add(v1, v2, layer)
 	var lid := doc.lines.add(PackedInt32Array([v1, v2]), layer)
-	TopologyOps.delete_line(doc, lid)
+	TopologyDelete.delete_line(doc, lid)
 	assert_null(doc.lines.get_line(lid))
 	assert_false(doc.vertices.has(v1))
 	assert_false(doc.vertices.has(v2))
@@ -1052,7 +1052,7 @@ func test_delete_line_keeps_a_chain_vertex_still_used_by_a_face() -> void:
 	var v2 := doc.vertices.add(Vector2(40, 40))
 	doc.edges.add(shared_vid, v2, layer)
 	var lid := doc.lines.add(PackedInt32Array([shared_vid, v2]), layer)
-	TopologyOps.delete_line(doc, lid)
+	TopologyDelete.delete_line(doc, lid)
 	assert_null(doc.lines.get_line(lid))
 	assert_true(doc.vertices.has(shared_vid))  # still owned by the face
 	assert_false(doc.vertices.has(v2))  # exclusively the line's own
@@ -1061,7 +1061,7 @@ func test_delete_line_keeps_a_chain_vertex_still_used_by_a_face() -> void:
 func test_delete_line_on_unknown_id_is_a_noop() -> void:
 	var doc := AssetDocument.new()
 	var before := doc.vertices.size()
-	TopologyOps.delete_line(doc, 999)  # must not crash
+	TopologyDelete.delete_line(doc, 999)  # must not crash
 	assert_eq(doc.vertices.size(), before)
 
 
@@ -1280,7 +1280,7 @@ func test_shape_component_of_a_primary_carries_its_parts_but_a_part_is_just_itse
 func test_delete_shape_on_the_primary_deletes_every_part() -> void:
 	var s := _compound()
 	var doc: AssetDocument = s["doc"]
-	TopologyOps.delete_shape(doc, s["primary"])
+	TopologyDelete.delete_shape(doc, s["primary"])
 	assert_null(doc.faces.get_face(s["part"]))
 	assert_not_null(doc.faces.get_face(s["other"]))
 

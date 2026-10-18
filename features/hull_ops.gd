@@ -120,7 +120,7 @@ static func hull_refusal(doc: AssetDocument, target: int, others: Array[int]) ->
 ## own boundary edge (both endpoints survive as adjacent hull corners) copies that edge's curve across via
 ## `TopologyOps.copy_edge_curve` -- but ONLY when it bows OUTWARD (`_hull_edge_bows_outward`), so two circles hull into a
 ## true round-ended capsule while an inward bow between two hull corners is deliberately clipped to a
-## straight chord. Every candidate is then removed via `TopologyOps.delete_parts` (`TopologyOps.delete_shape` per outline: its own
+## straight chord. Every candidate is then removed via `TopologyOps.delete_parts` (`TopologyDelete.delete_shape` per outline: its own
 ## now-orphaned edges/vertices ride along for free, and a compound member takes only itself --
 ## its unselected siblings stay one compound) -- run AFTER the new face and edges are minted, so nothing
 ## here ever reads a half-deleted candidate.

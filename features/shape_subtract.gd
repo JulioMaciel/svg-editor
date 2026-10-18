@@ -33,7 +33,7 @@ extends RefCounted
 ## id, the rule hull_faces/split_face all share); the source donates
 ## fill/gradient(cloned)/outline/pattern/tint_target/hidden/layer/z-slot but NOT name/side
 ## tags/use_parent_name (the parent-name-pattern collision, see CLAUDE.md), and is deleted via
-## TopologyOps.delete_shape LAST.
+## TopologyDelete.delete_shape LAST.
 ##
 ## Holes are rings (.claude/docs/HOLES.md): a result region with a hole -- a cutter fully enclosed in a
 ## target -- is ONE face whose hole rings are `FaceData.holes`. Every ring of every source face (a holed

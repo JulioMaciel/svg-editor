@@ -152,7 +152,7 @@ static func _insert_into_loop(doc: AssetDocument, fid: int, a: int, b: int, v: i
 static func dissolve_vertex(doc: AssetDocument, vid: int) -> void:
 	var inc := doc.edges.using_vertex(vid)
 	if inc.size() != 2:
-		TopologyOps.delete_vertex(doc, vid)
+		TopologyDelete.delete_vertex(doc, vid)
 		return
 	var e0 := doc.edges.get_edge(inc[0])
 	var e1 := doc.edges.get_edge(inc[1])

@@ -60,7 +60,7 @@ func test_sync_drops_vanished_shapes_and_an_undo_brings_them_back() -> void:
 	var doc: AssetDocument = f["doc"]
 	var s := _session(doc, [f["r1"]] as Array[int])
 	var snap := doc.snapshot()
-	TopologyOps.delete_shape(doc, f["r2"])
+	TopologyDelete.delete_shape(doc, f["r2"])
 	s.sync(doc)
 	assert_eq(s.focus, [f["r1"]] as Array[int])
 	doc.restore(snap)
@@ -92,7 +92,7 @@ func test_the_clone_is_restored_without_touching_the_live_document() -> void:
 	var s := _session(doc)
 	s.reclone(doc)
 	var before := doc.faces.size()
-	TopologyOps.delete_shape(s.fresh_clone(), f["r1"])
+	TopologyDelete.delete_shape(s.fresh_clone(), f["r1"])
 	s.clone_dirty = true
 	assert_eq(doc.faces.size(), before)
 	assert_eq(s.fresh_clone().faces.size(), before, "a dirty clone is restored from the base snapshot")

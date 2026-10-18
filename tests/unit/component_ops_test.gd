@@ -307,7 +307,7 @@ func test_resync_propagates_removed_face_and_prunes_override() -> void:
 	ComponentOps.record_overrides(doc, [inst_fid], Color.GREEN)
 	var l := doc.layers.get_layer(inst)
 	assert_true(l.instance_color_overrides.has(fid))
-	TopologyOps.delete_shape(doc, fid)
+	TopologyDelete.delete_shape(doc, fid)
 	ComponentOps.resync_instances(doc)
 	assert_true(doc.faces.ids_in_layer(inst).is_empty())
 	assert_false(l.instance_color_overrides.has(fid))
@@ -335,7 +335,7 @@ func test_resync_removes_deleted_master_sub_layer() -> void:
 	ComponentOps.set_component_master(doc, master, true)
 	var inst := ComponentOps.add_instance(doc, master)
 	assert_eq(doc.layers.children_of(inst).size(), 1)
-	TopologyOps.delete_layer(doc, sub)
+	TopologyDelete.delete_layer(doc, sub)
 	ComponentOps.resync_instances(doc)
 	assert_true(doc.layers.children_of(inst).is_empty())
 
