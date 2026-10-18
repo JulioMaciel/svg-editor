@@ -18,7 +18,7 @@ recipe's graph references the new `paint_color` node. Two resolution mechanisms 
   `marker_color`; resolved by a shared runtime game shader (`ShaderCodegen.library_shader`); never
   baked into the exported SVG or atlas — the game recognizes the pattern from bare rasterized pixels.
 - **Hand-painted texture (this feature)**: explicit, via `FaceData.pattern_recipe: int` (an id-link,
-  mirrors `EdgeData.style`'s shape) + `FaceData.fill` as the literal chosen tint. Baked into real
+  an id-link into the TextureLibrary) + `FaceData.fill` as the literal chosen tint. Baked into real
   pixels at both editor-draw time and export time — no runtime game shader involved, no marker-color
   matching, no collision risk with existing marker colors.
 

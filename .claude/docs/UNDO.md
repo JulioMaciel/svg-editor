@@ -180,7 +180,7 @@ redo) or the selection changes, so one coalesced step never spans two gestures.
 ## Known gaps
 
 - **A Ctrl+Z during a held `GradientHandleTool` drag is not cancelled.** There is no
-  `ToolController.cancel_active_gesture()` seam, and the keyboard still routes while the canvas holds
+  gesture-only cancel on `ToolController` (`cancel_active()` ends the whole tool), and the keyboard still routes while the canvas holds
   the mouse. Exotic enough to leave alone.
 - **Nothing automatically catches a *new* handler that forgets to push.** The regression tests in
   `tests/unit/editor_shell_test.gd` cover every handler that exists today, but a future one is on the

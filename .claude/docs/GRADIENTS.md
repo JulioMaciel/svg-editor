@@ -69,7 +69,7 @@ Linear→Radial switch just reinterprets the existing two points as center/edge-
 (deliberate, not a bug). **Whole-shape translation is a separate case, and DOES carry the axis
 along (2026-08-11, fixing a real bug)**: `EditTool._begin_move_from_selection` snapshots `p0`/`p1`
 for any face whose entire loop is in the drag set (`_orig_gradient`), and `on_dragged` re-adds the
-same delta every other dragged vertex gets — matching `mirror_shape`/`flip_shape`/`duplicate_layer`/
+same delta every other dragged vertex gets — matching `ShapeMirror`/`TransformOps.flip_shape`/`duplicate_layer`/
 `ClipboardOps.paste_selection`, which already transformed the axis in lockstep for their own
 whole-shape operations (a gradient face duplicated or mirrored already brought its axis with it;
 only a plain drag-the-whole-shape move had been left out). A *partial* drag (reshaping — e.g.

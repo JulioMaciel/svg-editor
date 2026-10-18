@@ -362,7 +362,7 @@ The semantic change the whole exercise turns on:
 | | Grid asset | SVG asset |
 |---|---|---|
 
-| **Stroke** | `FaceData.stroke_width`/`_color`/`_align`/`_join`, a property resolved at draw/bake time by `FaceOutline.resolve` (`.claude/docs/SHAPE_OUTLINES.md`) — what `SvgToGrid` now converts a filled+stroked node's own stroke TO | `stroke` + `stroke_width` + `stroke_linejoin` with `paint_order` deciding fill/stroke paint order. No derived geometry, no resync pass, arbitrary float width, correct joins, no self-intersection failure mode — Clipper resolves it at bake, the identical `Geometry2D.offset_polyline`/`offset_polygon` machinery both models' stroke now shares |
+| **Stroke** | `FaceData.outline_width`/`outline_color`/`outline_align`/`outline_join`, a property resolved at draw/bake time by `FaceOutline.resolve` (`.claude/docs/SHAPE_OUTLINES.md`) — what `SvgToGrid` now converts a filled+stroked node's own stroke TO | `stroke` + `stroke_width` + `stroke_linejoin` with `paint_order` deciding fill/stroke paint order. No derived geometry, no resync pass, arbitrary float width, correct joins, no self-intersection failure mode — Clipper resolves it at bake, the identical `Geometry2D.offset_polyline`/`offset_polygon` machinery both models' stroke now shares |
 | **unfilled/open subpath** | A closed ribbon *face*, baked-width geometry from `SvgToGrid._emit_ribbon` (its own bespoke curve-preserving construction, NOT `TopologyOps.add_line_shape`/`ribbon_loop_points` — those were the OLD Add-Line tool's own commit path and no longer exist; see below) | An open subpath with `fill_none` and a stroke |
 | **At bake** | Already a face; bakes as a plain polygon (plus, when stroked, a second `FaceOutline.resolve`d entry) | `offset_polyline` converts the stroke to outline polygons |
 
@@ -618,7 +618,7 @@ each) rather than degrading silently:
 | `paint_order = STROKE_FILL` on a filled+stroked node | A grid Stroke, which always paints OVER its face's own fill | A grid Stroke has no paint-order concept of its own (`CanvasView`/`AtlasBoundarySampler` both always draw it after the fill) — SVG's rarer "stroke behind fill" order is the one thing about a stroke this conversion still cannot represent |
 
 A stroke on a filled shape is NOT in this table any more: `_emit_stroke` (`features/svg_to_grid.gd`)
-sets `FaceData.stroke_width`/`_color`/`_align = CENTER`/`_join` directly on the ring's own face —
+sets `FaceData.outline_width`/`outline_color`/`outline_align = CENTER`/`outline_join` directly on the ring's own face —
 exact width (scaled by the same frame scale everything else is), exact colour, correct
 join, no derived geometry, no warning -- on every piece of a holed subpath too: the pieces are
 stroked together as one shape (`CompoundOutline`), so the band runs round the outer and hole rims
