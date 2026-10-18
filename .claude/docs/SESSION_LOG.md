@@ -42,12 +42,12 @@ Three line shapes, all flushed immediately per line (crash-safe):
   dup-scale mirror mirror-curve flip make-shape split hull bridge grow curve outline filter
   subtract subtract-z simplify fit svg svg-select svg-node svg-pen svg-filter svg-colors gradient
   reference sel bin err warn refused slow exit`.
-- **Engine errors**, `[err] <message> @<file>:<line> <function>` / `[warn] ...` (`DebugLogSink`, a `Logger` installed by
+- **Engine errors**, `[err] <message> @<file>:<line>` / `[warn] ...` (`DebugLogSink`, a `Logger` installed by
   `SessionLogController.install_sink` as the shell's first act): script errors, `push_error`/`push_warning`, `printerr`.
-  Max 3 per file:line, then one `further repeats suppressed`; the script backtrace follows as indented `verbose_line` rows.
+  Max 3 per file:line, then one `[err] @<file>:<line> +suppressed`; the script backtrace follows as indented `verbose_line` rows.
   The release EXE has no console, so this is the only place they surface.
 - **`[refused] <status text>`** — every `StatusBar.set_action_error` (the one refusal choke point), so a refusal whose
-  feature logs nothing of its own still shows. **`[slow] <label> ms=N`** — a `ShellBusy.run` op of `ShellBusy.slow_ms`
+  feature logs nothing of its own still shows (`DebugLog.refusal` skips it when the line just written already says `refused`/`FAILED`, so no refusal is stated twice). **`[slow] <label> ms=N`** — a `ShellBusy.run` op of `ShellBusy.slow_ms`
   (250) or more. **`[exit] clean`** — written on a normal quit: a session without it ended in a crash or kill.
 - **Diagnostic line**, `[dbg:<short-tag>] message` — temporary, added by a Claude agent during bug
   analysis (see workflow below), never a permanent call site.
@@ -130,7 +130,7 @@ suite assert its lines. Keep this table current when a toolbar feature is added 
 | SVG Filter / Colors | `[svg-filter] open\|close\|rescope\|reset\|isolate=`, `[svg-colors] open\|close\|isolate=\|refused:\|repaint paths= groups=` | criteria; per group `#c <- <ids>` |
 | Layers view / dock width (`LAYERS_PANEL.md` "Grid view") | `[layers] view=list\|grid tile=N cols=auto\|N rel=on\|off` on commit (toggle, Cols pick, Size release, end of a Ctrl+wheel burst), `[layers] filter="…" shown=N` / `filter off`, `[layers] expand-all\|collapse-all n=N`, `[layers] box n=N [add]`, `[dock] layers width=N` on grip release | selection via `[sel]` |
 | Assets delete / Recycle Bin (`RECYCLE_BIN.md`) | `[fs] deleted <key> bin=#a,#b\|- dropped=N`, `[bin] open n=N`, `[bin] restored #id <old> -> <key>[ open]` / `restored n=N renamed=R[ open]`, `[bin] purged #id <key>` / `purged n=N`, `[bin] emptied n=N`, `… FAILED` | group: `[bin] restore\|purge #id <key>` per entry |
-| Keyboard commands (Ctrl+A, F, Ctrl+0, Ctrl+= / Ctrl+-, Enter on a page, A→B→A, Ctrl+Tab previous asset) | `[select-all] unit=N n=M`, `[view] fit zoom=Z`, `[view] frame selection zoom=Z`, `[confirm] applied the open page`, `[io] previous-asset -> <key>`, `[session] restored <key> (undo=<bool>)`, `[undo] <label>` / `[redo] <label>`; every refusal also reaches the status line in the warning colour and the log as `[refused] <text>` | — |
+| Keyboard commands (Ctrl+A, F, Ctrl+0, Ctrl+= / Ctrl+-, Enter on a page, A→B→A, Ctrl+Tab previous asset) | `[select-all] unit=N n=M`, `[view] fit zoom=Z`, `[view] frame selection zoom=Z`, `[confirm] applied the open page`, `[io] previous-asset -> <key>`, `[session] restored <key> (undo=<bool>)`, `[undo] <label>` / `[redo] <label>`; every refusal also reaches the status line in the warning colour and the log (only if the feature did not already log `refused`) | — |
 The `tool=NONE`/`asset=untitled` line right after boot (before a real document is adopted and
 `ToolController.deactivate_all()` has run) is expected every session — not a bug; since the ctx line is lazy it is now usually
 folded into the first real context.

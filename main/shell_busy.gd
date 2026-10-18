@@ -33,4 +33,4 @@ static func _timed(label: String, work: Callable) -> void:
 	work.call()
 	var ms := Time.get_ticks_msec() - t0
 	if ms >= slow_ms:
-		DebugLog.line("[slow] %s ms=%d" % [label, ms])
+		DebugLog.line("[slow] %s ms=%d" % [label.replace(": working", "").trim_suffix("..."), ms])

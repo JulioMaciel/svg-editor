@@ -174,3 +174,14 @@ func test_a_refusal_reaches_the_session_log_a_result_does_not() -> void:
 	LogCapture.stop()
 	assert_eq(lines, PackedStringArray(["[refused] Simplify: nothing to simplify"]))
 	assert_false(all.contains("Simplified 3"))
+
+
+func test_a_refusal_the_feature_already_logged_is_not_restated() -> void:
+	const LogCapture := preload("res://tests/framework/log_capture.gd")
+	LogCapture.start()
+	var b := _bar()
+	DebugLog.line("[hole] make refused: nothing selected")
+	b.set_action_error("Make Hole: nothing selected")
+	var all := LogCapture.text()
+	LogCapture.stop()
+	assert_false(all.contains("[refused]"))

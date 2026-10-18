@@ -31,6 +31,7 @@ static var _w_tool := ""
 static var _w_layer := -1
 static var _w_emitted := false
 static var _last_minute := ""  # the `@ HH:MM` last written
+static var _last_line := ""  # the last line written: `refusal` skips a restatement of it
 static var _clock: Callable = _system_minute
 
 
@@ -50,6 +51,7 @@ static func line(text: String) -> void:
 	if _file != null:
 		_write_prefix()
 		_file.store_line(text)
+		_last_line = text
 		_file.flush()
 	_lock.unlock()
 
@@ -73,6 +75,14 @@ static func verbose_line(text: String) -> void:
 	if not _verbose:
 		return
 	line(text)
+
+
+## `[refused] <status text>` for a refusal the status line announced -- unless the line just written already says it
+## (`[hole] make refused: ...` precedes its status message), so the log never states one refusal twice.
+static func refusal(text: String) -> void:
+	if text.is_empty() or _last_line.contains("refused") or _last_line.contains("FAILED"):
+		return
+	line("[refused] " + text)
 
 
 # --- Line-style formatters (.claude/docs/SESSION_LOG.md "Line style") ---------------------------
@@ -152,6 +162,7 @@ static func use_log_dir_for_test(dir: String) -> void:
 	_w_layer = -1
 	_w_emitted = false
 	_last_minute = ""
+	_last_line = ""
 	_clock = _system_minute
 	_lock.unlock()
 

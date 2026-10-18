@@ -13,7 +13,7 @@ var _busy := false
 var _seen: Dictionary[String, int] = {}
 
 
-func _log_error(function: String, file: String, line: int, code: String, rationale: String, _editor_notify: bool, error_type: int, script_backtraces: Array[ScriptBacktrace]) -> void:
+func _log_error(_function: String, file: String, line: int, code: String, rationale: String, _editor_notify: bool, error_type: int, script_backtraces: Array[ScriptBacktrace]) -> void:
 	_mutex.lock()
 	if not _busy:
 		_busy = true
@@ -22,12 +22,12 @@ func _log_error(function: String, file: String, line: int, code: String, rationa
 		var n: int = _seen.get(where, 0) + 1
 		_seen[where] = n
 		if n <= MAX_REPEATS:
-			DebugLog.line("%s %s @%s %s" % [tag, rationale if not rationale.is_empty() else code, where, function])
+			DebugLog.line("%s %s @%s" % [tag, rationale if not rationale.is_empty() else code, where])
 			for bt: ScriptBacktrace in script_backtraces:
 				for row in bt.format().split("\n", false):
 					DebugLog.verbose_line("  " + row)
 		elif n == MAX_REPEATS + 1:
-			DebugLog.line("%s @%s further repeats suppressed" % [tag, where])
+			DebugLog.line("%s @%s +suppressed" % [tag, where])
 		_busy = false
 	_mutex.unlock()
 

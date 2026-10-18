@@ -53,4 +53,4 @@ func test_a_slow_op_leaves_a_slow_line_in_the_session_log() -> void:
 	var lines := LogCapture.lines("[slow]")
 	LogCapture.stop()
 	assert_eq(lines.size(), 1)
-	assert_true(lines[0].begins_with("[slow] Simplify: working... ms="))
+	assert_true(lines[0].begins_with("[slow] Simplify ms="))
