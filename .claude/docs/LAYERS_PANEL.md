@@ -98,7 +98,7 @@ re-records the art only while the wireframe is on (`set_edit_focus`), and assert
 re-records nothing. Consequences, all the same rule: a shape that only shares a corner is no longer pickable on the
 canvas while another row is picked -- exactly like an unlinked shape already was, so adding it takes a Ctrl+click on
 its row; a drag's smart-align candidates are the picked shape's own vertices; a layer row or a Line row scopes the
-wireframe the same way. The toolbar's Shape → Vertex/Edge/Curve hand-off (`EditorShell._single_selected_shape`)
+wireframe the same way. The toolbar's Shape → Vertex/Edge/Curve hand-off (`ShellToolRouter.single_selected_shape`)
 names the selection's face anchor, the shape that was CLICKED, so a linked cluster a Shape-mode click flooded in
 narrows to that shape rather than to the cluster's lowest id. Curve mode's bezier handles needed no change: the
 hovered edge comes from the focus-scoped pick and the pinned ones are the row's own selected edges.

@@ -9,7 +9,7 @@ extends "res://tests/framework/shell_test_case.gd"
 # as one silhouette that "Create Outline" mints once behind it (nothing is remembered on any layer).
 
 func _select_shapes(shell: EditorShell, fids: Array[int]) -> void:
-	shell._on_toolbar(ToolBar.Btn.FACE)
+	shell._router.on_toolbar(ToolBar.Btn.FACE)
 	shell._selection.clear()
 	for fid in fids:
 		shell._selection.add(SelectionModel.Kind.FACE, fid)

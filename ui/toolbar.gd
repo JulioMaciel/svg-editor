@@ -9,7 +9,7 @@ extends PanelContainer
 ## order refined from polygon_2d_plus's left island. The Reference tool has no toolbar button of its
 ## own anymore -- its activation button lives in ReferencePanel instead (see ReferencePanel doc
 ## comment); Btn.REFERENCE stays a real ShortcutActions-backed id (default key R) for the keyboard
-## path and editor_shell's _BTN_TO_TOOL lookup, just with no grid slot here -- same story for
+## path and ShellToolRouter.BTN_TO_TOOL lookup, just with no grid slot here -- same story for
 ## Btn.PAINT/GRADIENT/PATTERN now: the painting-tools reorg moved their buttons into PaintPanel (see
 ## ui/paint_panel.gd), but the enum values/ShortcutActions/dispatch stay real, just with no button
 ## slot in THIS panel anymore. PaintPanel's Gradient/Pattern/Paint buttons share this panel's own

@@ -133,7 +133,7 @@ func test_persistence_round_trip_full_unbind() -> void:
 
 func test_shell_dispatch_covers_every_action() -> void:
 	var shell: Object = load("res://main/editor_shell.gd").new()
-	var dispatch: Dictionary = shell._build_dispatch()
+	var dispatch: Dictionary = shell._dispatcher.build()
 	for action in ShortcutActions.order():
 		assert_true(dispatch.has(action), "no dispatch handler for %s" % action)
 	assert_eq(dispatch.size(), ShortcutActions.order().size())

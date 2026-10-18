@@ -6,45 +6,6 @@ extends Control
 
 const AUTOSAVE_DELAY_SEC := 1.0  # idle time after the last edit before the debounced write fires
 
-# Ribbon workspace-switch target.
-
-# Toolbar button -> what it activates, one table per kind (a standalone tool vs an Edit-tool mode).
-# _on_toolbar walks them forward; _current_btn inverts them via find_key.
-const _BTN_TO_TOOL: Dictionary[int, int] = {
-	ToolBar.Btn.ADD_SQUARE: ToolController.Id.ADD,
-	ToolBar.Btn.ADD_TRIANGLE: ToolController.Id.ADD,
-	ToolBar.Btn.ADD_DIAMOND: ToolController.Id.ADD,
-	ToolBar.Btn.ADD_HEXAGON: ToolController.Id.ADD,
-	ToolBar.Btn.ADD_OCTAGON: ToolController.Id.ADD,
-	ToolBar.Btn.ADD_CIRCLE: ToolController.Id.ADD,
-	ToolBar.Btn.ADD_CAPSULE: ToolController.Id.ADD,
-	ToolBar.Btn.REFERENCE: ToolController.Id.REFERENCE,
-	ToolBar.Btn.LINE: ToolController.Id.LINE,
-	ToolBar.Btn.DUP_SCALE: ToolController.Id.DUP_SCALE,
-	ToolBar.Btn.SVG_SELECT: ToolController.Id.SVG_SELECT,
-	ToolBar.Btn.SVG_NODE: ToolController.Id.SVG_NODE,
-	ToolBar.Btn.SVG_PEN: ToolController.Id.SVG_PEN,
-}
-const _BTN_TO_MODE: Dictionary[int, int] = {
-	ToolBar.Btn.VERTEX: EditTool.Mode.VERTEX,
-	ToolBar.Btn.EDGE: EditTool.Mode.EDGE,
-	ToolBar.Btn.FACE: EditTool.Mode.FACE,
-	ToolBar.Btn.SHAPE: EditTool.Mode.SHAPE,
-	ToolBar.Btn.CURVE: EditTool.Mode.CURVE,
-	ToolBar.Btn.LAYER: EditTool.Mode.LAYER,
-	ToolBar.Btn.OUTLINE: EditTool.Mode.OUTLINE,
-}
-## Which ShapeTypes.Type each Add-shape toolbar button drops -- all 7 buttons share Id.ADD
-## (_BTN_TO_TOOL above), so _on_toolbar/_current_btn disambiguate via this table.
-const _BTN_TO_SHAPE: Dictionary[int, int] = {
-	ToolBar.Btn.ADD_SQUARE: ShapeTypes.Type.SQUARE,
-	ToolBar.Btn.ADD_TRIANGLE: ShapeTypes.Type.TRIANGLE,
-	ToolBar.Btn.ADD_DIAMOND: ShapeTypes.Type.DIAMOND,
-	ToolBar.Btn.ADD_HEXAGON: ShapeTypes.Type.HEXAGON,
-	ToolBar.Btn.ADD_OCTAGON: ShapeTypes.Type.OCTAGON,
-	ToolBar.Btn.ADD_CIRCLE: ShapeTypes.Type.CIRCLE,
-	ToolBar.Btn.ADD_CAPSULE: ShapeTypes.Type.CAPSULE,
-}
 ## "New" (ribbon, Assets footer, Ctrl+N) opens the kind chooser instead of creating directly: one decision, one place.
 enum NewKind { GRID = 0, SVG = 1, TRACE = 2 }
 const _NEW_KIND_LABELS: Array[String] = ["New Grid Asset", "New SVG Asset", "Trace Image..."]
@@ -56,7 +17,7 @@ var _history := History.new()
 var _ctx := ToolContext.new()
 var _tools: ToolController
 var _active_layer: int = 0
-var _dup_scale_return_btn := -1  # toolbar button active right before Dup+Scale was picked, restored on commit
+var _router := ShellToolRouter.new(self)  # toolbar button -> tool / Edit mode, Add-shape and Dup+Scale hand-backs
 var _current_key: String:  # virtual key of the active asset in _store, e.g. "props/chair" (no extension)
 	get: return _ctx.asset_key
 	set(v): _ctx.asset_key = v
@@ -71,6 +32,7 @@ var _dispatch: Dictionary[StringName, Callable] = {}
 var _layout := ShellLayout.new(self)  # builds the widget tree (file bar, columns, dialogs)
 var _view_prefs := ShellViewPrefs.new(self)  # persisted View settings, tile grid, Center View, tiling preview
 var _svg_import := ShellSvgImport.new(self)  # Paste SVG / Paste as Grid / Open SVG / Trace result / new SVG asset
+var _dispatcher := ShellDispatch.new(self)  # the shortcut-action table
 
 var _canvas: CanvasView
 var _canvas_panel: MarginContainer  # stacks the canvas column and the Trace workspace (which covers it) -- see ShellLayout.build_canvas_column
@@ -165,7 +127,7 @@ func _ready() -> void:
 	theme = ThemeProvider.make_theme()
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	_shortcuts.load()
-	_dispatch = _build_dispatch()
+	_dispatch = _dispatcher.build()
 	_load_store()
 	_setup_autosave()
 	_setup_textures()
@@ -258,7 +220,7 @@ func _build_popups() -> void:
 
 	_shape_picker_popup = ShapePickerPopup.new()
 	add_child(_shape_picker_popup)
-	_shape_picker_popup.shape_chosen.connect(_on_shape_picked)
+	_shape_picker_popup.shape_chosen.connect(_router.on_shape_picked)
 
 	_canvas_menus.attach_ui(_ctx, _layers_svc, _shortcuts)
 
@@ -290,12 +252,12 @@ func _wire_canvas() -> void:
 
 ## Toolbar, op-page and feature-controller signals: cross-controller wiring lives only in the shell.
 func _wire_controllers() -> void:
-	_toolbar.action_selected.connect(_on_toolbar)
+	_toolbar.action_selected.connect(_router.on_toolbar)
 	_toolbar.center_view_pressed.connect(_view_prefs.center_view)
 	_shape_ops.attach_ui(_toolbar, _ctx, _op_scope)
 	_holes.attach_ui(_toolbar, _ctx, _op_scope)
-	_toolbar.add_shape_menu_requested.connect(_open_shape_picker_popup)
-	_toolbar.add_capsule_vertical_requested.connect(_on_add_capsule_vertical_requested)
+	_toolbar.add_shape_menu_requested.connect(_router.open_shape_picker)
+	_toolbar.add_capsule_vertical_requested.connect(_router.on_add_capsule_vertical)
 	_svg_filter.page_opening.connect(_svg_colors.close)
 	_svg_colors.page_opening.connect(_svg_filter.close)
 	_svg_filter.selection_narrowed.connect(_on_svg_selection_narrowed)
@@ -332,7 +294,7 @@ func _wire_controllers() -> void:
 	_outline.layers_refresh_requested.connect(_layers_svc.refresh)
 	_outline.layers_deferred_refresh_requested.connect(_layers_svc.refresh_deferred)
 	_outline.tool_ui_refresh_requested.connect(_refresh_tool_ui)
-	_outline.outline_tool_requested.connect(_on_toolbar.bind(ToolBar.Btn.OUTLINE))
+	_outline.outline_tool_requested.connect(_router.on_toolbar.bind(ToolBar.Btn.OUTLINE))
 	_outline.dirtied.connect(_mark_dirty)
 	_layer_rows.dirtied.connect(_mark_dirty)
 	_shape_rows.dirtied.connect(_mark_dirty)
@@ -348,7 +310,7 @@ func _wire_controllers() -> void:
 ## Keycaps, Mode bar, Textures workspace, Layers-panel and file-panel connections.
 func _wire_panels() -> void:
 	_toolbar.refresh_keycaps(_shortcuts)
-	_mode_bar.action_selected.connect(_on_toolbar)
+	_mode_bar.action_selected.connect(_router.on_toolbar)
 
 	_mode_bar.refresh_keycaps(_shortcuts)
 	_paint.refresh_keycaps(_shortcuts)
@@ -421,11 +383,11 @@ func _setup_tools() -> void:
 	_tools.connect_canvas(_canvas)
 	_tools.deactivate_all()  # no mode/tool active at boot -- canvas is pan/zoom-only until picked
 	_tools.changed.connect(_refresh_tool_ui)
-	_tools.add_tool().shape_type_changed.connect(_on_add_shape_type_changed)
-	_tools.add_tool().shape_added.connect(_on_shape_created)
+	_tools.add_tool().shape_type_changed.connect(_router.on_add_shape_type_changed)
+	_tools.add_tool().shape_added.connect(_router.on_shape_created)
 	_tools.add_tool().set_shape_type(Settings.get_int(SettingsKeys.SECTION_EDITOR, SettingsKeys.EDITOR_ADD_SHAPE, ShapeTypes.Type.SQUARE))
 	_tools.gradient_handle_tool().gradient_target_changed.connect(_paint.on_gradient_target_changed)
-	_tools.dup_scale_tool().duplicated.connect(_on_dup_scale_duplicated)
+	_tools.dup_scale_tool().duplicated.connect(_router.on_dup_scale_duplicated)
 	_refresh_tool_ui()
 
 
@@ -765,7 +727,7 @@ func _open_initial_document() -> void:
 
 # --- Keyboard ---------------------------------------------------------------
 ## Data-driven shortcuts: the key resolves to an action id via the rebindable ShortcutMap, then dispatches through
-## `_build_dispatch`.
+## `ShellDispatch.build`.
 func _unhandled_key_input(event: InputEvent) -> void:
 	if not (event is InputEventKey):
 		return
@@ -796,90 +758,6 @@ func _unhandled_key_input(event: InputEvent) -> void:
 		_dispatch[action].call()
 		get_viewport().set_input_as_handled()
 
-
-## Maps every ShortcutActions id to the shell method that performs it. The single source the keyboard
-## dispatch and the dispatch-coverage test rely on (every id in ShortcutActions.order() must appear).
-func _build_dispatch() -> Dictionary[StringName, Callable]:
-	var d: Dictionary[StringName, Callable] = {}
-	d[ShortcutActions.FILE_NEW] = _new
-	d[ShortcutActions.FILE_OPEN] = _open
-	d[ShortcutActions.FILE_SAVE] = _save
-	d[ShortcutActions.FILE_SAVE_AS] = _save_as
-	d[ShortcutActions.FILE_EXPORT] = _export_now
-	d[ShortcutActions.SVG_PASTE] = _svg_import.paste
-	d[ShortcutActions.SVG_PASTE_AS_GRID] = _svg_import.paste_as_grid
-	d[ShortcutActions.SVG_OPEN_FILE] = _open_svg
-	d[ShortcutActions.EDIT_UNDO] = _undo
-	d[ShortcutActions.EDIT_REDO] = _redo
-	d[ShortcutActions.REF_PASTE] = _commands.paste
-	d[ShortcutActions.SEL_COPY] = _commands.copy_selection
-	d[ShortcutActions.SEL_DUPLICATE] = _commands.duplicate_selection
-	d[ShortcutActions.SEL_MAKE_SHAPE] = _shape_ops.make_shape
-	d[ShortcutActions.SEL_SPLIT_FACE] = _shape_ops.split
-	d[ShortcutActions.SEL_MAKE_HOLE] = _make_hole
-	d[ShortcutActions.SEL_RELEASE_HOLE] = _release_holes
-	d[ShortcutActions.SEL_HULL_SHAPES] = func() -> void: _target_ops.on_shortcut(TargetOps.Op.HULL)
-	d[ShortcutActions.SEL_BRIDGE_SHAPES] = func() -> void: _target_ops.on_shortcut(TargetOps.Op.BRIDGE)
-	d[ShortcutActions.SEL_GROW_SHAPES] = func() -> void: _target_ops.on_shortcut(TargetOps.Op.GROW)
-
-	d[ShortcutActions.SEL_DELETE] = _commands.delete_selected
-	d[ShortcutActions.SEL_BRING_TO_FRONT] = func() -> void: _commands.apply_order_op(ZOrderOps.bring_selection_to_front)
-	d[ShortcutActions.SEL_BRING_FORWARD] = func() -> void: _commands.apply_order_op(ZOrderOps.bring_selection_forward)
-	d[ShortcutActions.SEL_SEND_BACKWARD] = func() -> void: _commands.apply_order_op(ZOrderOps.send_selection_backward)
-	d[ShortcutActions.SEL_SEND_TO_BACK] = func() -> void: _commands.apply_order_op(ZOrderOps.send_selection_to_back)
-	d[ShortcutActions.TOOL_ADD_SQUARE] = func() -> void: _on_toolbar(ToolBar.Btn.ADD_SQUARE)
-	d[ShortcutActions.TOOL_ADD_TRIANGLE] = func() -> void: _on_toolbar(ToolBar.Btn.ADD_TRIANGLE)
-	d[ShortcutActions.TOOL_ADD_DIAMOND] = func() -> void: _on_toolbar(ToolBar.Btn.ADD_DIAMOND)
-	d[ShortcutActions.TOOL_ADD_HEXAGON] = func() -> void: _on_toolbar(ToolBar.Btn.ADD_HEXAGON)
-	d[ShortcutActions.TOOL_ADD_OCTAGON] = func() -> void: _on_toolbar(ToolBar.Btn.ADD_OCTAGON)
-	d[ShortcutActions.TOOL_ADD_CIRCLE] = func() -> void: _on_toolbar(ToolBar.Btn.ADD_CIRCLE)
-	d[ShortcutActions.TOOL_ADD_CAPSULE] = func() -> void: _on_toolbar(ToolBar.Btn.ADD_CAPSULE)
-	d[ShortcutActions.MODE_VERTEX] = func() -> void: _on_toolbar(ToolBar.Btn.VERTEX)
-	d[ShortcutActions.MODE_EDGE] = func() -> void: _on_toolbar(ToolBar.Btn.EDGE)
-	d[ShortcutActions.MODE_FACE] = func() -> void: _on_toolbar(ToolBar.Btn.FACE)
-	d[ShortcutActions.MODE_SHAPE] = func() -> void: _on_toolbar(ToolBar.Btn.SHAPE)
-	d[ShortcutActions.MODE_CURVE] = func() -> void: _on_toolbar(ToolBar.Btn.CURVE)
-	d[ShortcutActions.MODE_LAYER] = func() -> void: _on_toolbar(ToolBar.Btn.LAYER)
-	d[ShortcutActions.CURVE_CYCLE_KIND] = func() -> void: _tools.edit_tool().curve.cycle_kind()
-	d[ShortcutActions.MODE_OUTLINE] = func() -> void:
-		if _doc != null and not _doc.is_svg():  # the SVG kind has no Edit modes
-			_on_toolbar(ToolBar.Btn.OUTLINE)
-	d[ShortcutActions.TOOL_PAINT] = func() -> void: _paint.paint_key(true)  # double-tap opens the picker
-	d[ShortcutActions.TOOL_GRADIENT] = func() -> void: _on_toolbar(ToolBar.Btn.GRADIENT)
-	d[ShortcutActions.TOOL_PATTERN] = func() -> void: _on_toolbar(ToolBar.Btn.PATTERN)
-	d[ShortcutActions.TOOL_REFERENCE] = func() -> void: _on_toolbar(ToolBar.Btn.REFERENCE)
-	d[ShortcutActions.TOOL_LINE] = func() -> void: _on_toolbar(ToolBar.Btn.LINE)
-	d[ShortcutActions.MIRROR_SHAPE_LEFT_TO_RIGHT] = func() -> void: _shape_ops.mirror(TransformOps.MirrorShapeDir.LEFT_TO_RIGHT)
-	d[ShortcutActions.MIRROR_SHAPE_RIGHT_TO_LEFT] = func() -> void: _shape_ops.mirror(TransformOps.MirrorShapeDir.RIGHT_TO_LEFT)
-	d[ShortcutActions.MIRROR_SHAPE_TOP_TO_BOTTOM] = func() -> void: _shape_ops.mirror(TransformOps.MirrorShapeDir.TOP_TO_BOTTOM)
-	d[ShortcutActions.MIRROR_SHAPE_BOTTOM_TO_TOP] = func() -> void: _shape_ops.mirror(TransformOps.MirrorShapeDir.BOTTOM_TO_TOP)
-	d[ShortcutActions.FLIP_SHAPE_HORIZONTAL] = func() -> void: _shape_ops.flip(TransformOps.FlipDir.HORIZONTAL)
-	d[ShortcutActions.FLIP_SHAPE_VERTICAL] = func() -> void: _shape_ops.flip(TransformOps.FlipDir.VERTICAL)
-	d[ShortcutActions.MIRROR_CURVE_LEFT_TO_RIGHT] = func() -> void: _shape_ops.mirror_edge_curves(TransformOps.MirrorShapeDir.LEFT_TO_RIGHT)
-	d[ShortcutActions.MIRROR_CURVE_RIGHT_TO_LEFT] = func() -> void: _shape_ops.mirror_edge_curves(TransformOps.MirrorShapeDir.RIGHT_TO_LEFT)
-	d[ShortcutActions.MIRROR_CURVE_TOP_TO_BOTTOM] = func() -> void: _shape_ops.mirror_edge_curves(TransformOps.MirrorShapeDir.TOP_TO_BOTTOM)
-	d[ShortcutActions.MIRROR_CURVE_BOTTOM_TO_TOP] = func() -> void: _shape_ops.mirror_edge_curves(TransformOps.MirrorShapeDir.BOTTOM_TO_TOP)
-	d[ShortcutActions.TOOL_DUP_SCALE] = func() -> void: _on_toolbar(ToolBar.Btn.DUP_SCALE)
-	# ColorBar's picker is permanently embedded/visible in the Paint column now (2026-08-10) -- there's
-	# nothing left to "open", so this action (still real/rebindable, see ShortcutActions) is inert.
-	d[ShortcutActions.TOOL_CHANGE_COLOR] = func() -> void: pass
-	d[ShortcutActions.VIEW_TILING] = _view_prefs.toggle_tiling
-	d[ShortcutActions.VIEW_SHOW_VERTICES] = func() -> void: _view_prefs.toggle_option(ViewOptionsPanel.Option.VERTICES)
-	d[ShortcutActions.VIEW_SHOW_EDGES] = func() -> void: _view_prefs.toggle_option(ViewOptionsPanel.Option.EDGES)
-	d[ShortcutActions.VIEW_SHOW_CURVE_HANDLES] = func() -> void: _view_prefs.toggle_option(ViewOptionsPanel.Option.CURVE_HANDLES)
-	d[ShortcutActions.VIEW_SHOW_TILE_GRID] = func() -> void: _view_prefs.toggle_option(ViewOptionsPanel.Option.TILE_GRID)
-	d[ShortcutActions.VIEW_GRADIENT_ANGLE_SNAP] = _curve.toggle_gradient_angle_snap
-	d[ShortcutActions.VIEW_SHOW_DECIMAL_GRID] = func() -> void: _view_prefs.toggle_option(ViewOptionsPanel.Option.DECIMAL_GRID)
-	d[ShortcutActions.VIEW_CENTER] = _view_prefs.center_view
-	d[ShortcutActions.GESTURE_CANCEL] = _on_escape
-	d[ShortcutActions.GESTURE_CONFIRM] = func() -> void:
-		_tools.confirm_active()
-		_ref.sync_toggles()
-	d[ShortcutActions.NUDGE_LEFT] = func() -> void: _commands.nudge(Vector2i(-1, 0))
-	d[ShortcutActions.NUDGE_RIGHT] = func() -> void: _commands.nudge(Vector2i(1, 0))
-	d[ShortcutActions.NUDGE_UP] = func() -> void: _commands.nudge(Vector2i(0, -1))
-	d[ShortcutActions.NUDGE_DOWN] = func() -> void: _commands.nudge(Vector2i(0, 1))
-	return d
 
 
 # --- Escape cascade ----------------------------------------------------------
@@ -1136,22 +1014,6 @@ func _flush_layers_refresh() -> void:
 
 
 
-## Right-click on Add Square: pops the Diamond / Hexagon / Octagon picker; a pick arrives on `_on_shape_picked`.
-func _open_shape_picker_popup(global_rect: Rect2) -> void:
-	_shape_picker_popup.open_near(global_rect)
-
-
-## A shape-picker pick reuses `_on_toolbar`'s Btn.ADD_* handling via `_BTN_TO_SHAPE`'s reverse lookup
-## (`_add_btn_for_shape`).
-func _on_shape_picked(shape_type: int) -> void:
-	_on_toolbar(_BTN_TO_SHAPE.find_key(shape_type))
-
-
-## Right-click on Add Capsule: activates it with the vertical orientation (`_on_toolbar` resets it to horizontal, so this
-## sets it back afterwards).
-func _on_add_capsule_vertical_requested() -> void:
-	_on_toolbar(ToolBar.Btn.ADD_CAPSULE)
-	_tools.add_tool().set_capsule_vertical(true)
 
 
 
@@ -1159,97 +1021,12 @@ func _on_add_capsule_vertical_requested() -> void:
 
 
 
-## AddShapeTool changed shape (one of the 5 dedicated buttons was picked) — persist it, so the next
-## boot resumes with the same shape ready to drop.
-func _on_add_shape_type_changed(t: int) -> void:
-	Settings.set_int(SettingsKeys.SECTION_EDITOR, SettingsKeys.EDITOR_ADD_SHAPE, t)
 
 
-## AddShapeTool dropped a shape: selects its Layers row so the edit focus lands on the new shape before the hand-off to
-## Vertex mode (`ToolController._on_shape_added`, connected first; `LayersService.pick_row_whole`).
-func _on_shape_created(face_id: int, layer_id: int) -> void:
-	_layers_svc.pick_row_whole(layer_id, {"seed_id": face_id}, false)
 
 
-## DuplicateScaleTool committed: selects the new geometry and returns to the tool / mode active before Dup+Scale was
-## picked.
-func _on_dup_scale_duplicated(ids: Dictionary) -> void:
-	_ctx.select_result(ids)
-	var return_btn := _dup_scale_return_btn
-	if return_btn == -1 or _is_dup_scale_btn(return_btn):
-		return_btn = ToolBar.Btn.VERTEX
-	_on_toolbar(return_btn)
 
 
-func _is_dup_scale_btn(btn: int) -> bool:
-	return btn == ToolBar.Btn.DUP_SCALE
-
-
-func _on_toolbar(btn: int) -> void:
-	if _is_dup_scale_btn(btn):
-		if _selection.is_empty():
-			DebugLog.line("[dup-scale] refused: nothing selected")
-			return  # nothing selected to duplicate -- ignore the click rather than activate an inert tool
-		var cur := _current_btn()
-		if not _is_dup_scale_btn(cur):
-			_dup_scale_return_btn = cur  # remember what was active so commit can hand back to it
-	if _BTN_TO_SHAPE.has(btn):
-		_tools.add_tool().set_shape_type(_BTN_TO_SHAPE[btn])
-		_tools.add_tool().set_capsule_vertical(false)  # a plain left click always places the default (horizontal) orientation
-	match btn:
-		ToolBar.Btn.PAINT:
-			_paint.apply_flat()
-			return
-		ToolBar.Btn.GRADIENT:
-			_paint.apply_gradient()
-			return
-		ToolBar.Btn.PATTERN:
-			_paint.apply_texture()
-			return
-	if _BTN_TO_TOOL.has(btn):
-		_tools.set_active(_BTN_TO_TOOL[btn])
-	elif _BTN_TO_MODE.has(btn):
-		var mode: int = _BTN_TO_MODE[btn]
-		if _tools.active_id() == ToolController.Id.EDIT and _tools.ui_edit_mode() == mode:
-			_tools.deactivate_all()  # re-clicking the active mode turns editing off, not a no-op
-		else:
-			# Vertex / Edge / Curve edit fine-grained elements: a leftover whole-shape selection would draw its golden outline
-			# over the handles. Face / Shape / Layer keep the selection (shape granularity).
-			if mode == EditTool.Mode.VERTEX or mode == EditTool.Mode.EDGE or mode == EditTool.Mode.CURVE:
-				# One whole shape selected goes through `LayersSelection.select_shape` (the `_on_shape_created` path), so its row stays
-				# highlighted and the edit focus scopes to that shape. Ambiguous selections just clear.
-				var shape := _single_selected_shape()
-				if shape[0] != -1:
-					_layers_svc.pick_row_whole(shape[0], {"seed_id": shape[1]}, mode != EditTool.Mode.VERTEX)
-				else:
-					_selection.clear()
-			_tools.set_edit_mode(mode)
-
-
-## [layer_id, seed_id] of the one connected shape the selected faces form, or [-1, -1] (no face, or several shapes). The
-## seed is the face the selection grew from (`SelectionModel.face_anchor`), else the first: the edit focus is that shape
-## ALONE.
-func _single_selected_shape() -> Array[int]:
-	var faces := _selection.of_kind(SelectionModel.Kind.FACE)
-	if faces.is_empty():
-		return [-1, -1]
-	var anchor := _selection.face_anchor()
-	var seed_id: int = anchor if anchor != -1 else faces[0]
-	var comp := TopologyQueries.connected_component(_doc, SelectionModel.Kind.FACE, seed_id)
-	var comp_faces: Dictionary[int, bool] = {}
-	for f in (comp["faces"] as Array[int]):
-		comp_faces[int(f)] = true
-	for f in faces:
-		if not comp_faces.has(int(f)):
-			return [-1, -1]
-	var face := _doc.faces.get_face(seed_id)
-	return [face.layer, seed_id]
-
-
-## Which Add-shape toolbar button matches AddShapeTool's current shape_type -- since all 5 Add
-## buttons share Id.ADD, _current_btn() can't disambiguate via a blind find_key.
-func _add_btn_for_shape() -> int:
-	return _BTN_TO_SHAPE.find_key(_tools.add_tool().shape_type)
 
 
 ## Empty-canvas left-click with NO tool active (EditTool's own empty-click deselect never sees it): clears the selection.
@@ -1314,7 +1091,7 @@ func _on_focus_closed() -> void:
 func _refresh_tool_ui() -> void:
 	_session_log.sync_context()
 	_session_log.queue_trail()  # the trail reads the selection in the new mode's unit
-	var btn := _current_btn()
+	var btn := _router.current_btn()
 	if btn == -1:
 		_toolbar.clear_active()
 	else:
@@ -1345,22 +1122,6 @@ func _refresh_tool_ui() -> void:
 	_outline.sync_mode()  # the Outline page opens and closes with Outline mode
 	_target_ops.queue_replan()  # an open target-op panel reports "Switch to Face or Shape mode" outside its mode
 
-
-## Inverse of `_on_toolbar`'s tables: the toolbar button for the active tool (or the Edit tool's mode). Id.GRADIENT is
-## guarded explicitly: Flat / Gradient / Texture are momentary actions with no pressed state.
-func _current_btn() -> int:
-	var id := _tools.active_id()
-	if id == -1:
-		return -1
-	if id == ToolController.Id.EDIT:
-		var mode_btn: int = _BTN_TO_MODE.find_key(_tools.ui_edit_mode())
-		return mode_btn
-	if id == ToolController.Id.ADD:
-		return _add_btn_for_shape()
-	if id == ToolController.Id.GRADIENT:
-		return -1
-	var tool_btn: int = _BTN_TO_TOOL.find_key(id)
-	return tool_btn
 
 
 # --- Helpers ----------------------------------------------------------------

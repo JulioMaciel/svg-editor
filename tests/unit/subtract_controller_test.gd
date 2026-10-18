@@ -197,7 +197,7 @@ func test_picking_the_cutter_on_the_canvas_sets_it_and_highlights_it() -> void:
 	var layer: int = shell._doc.layers.order()[0]
 	var target := TopologyOps.add_default_shape(shell._doc, Vector2i(0, 0), 2, layer, Color.BLUE)
 	var cutter := TopologyOps.add_default_shape(shell._doc, Vector2i(0, -2), 1, layer, Color.RED)
-	shell._on_toolbar(ToolBar.Btn.FACE)
+	shell._router.on_toolbar(ToolBar.Btn.FACE)
 	shell._selection.select_only(SelectionModel.Kind.FACE, target)
 	shell._subtract.open(false)
 	shell._subtract.panel.cutter_row().pick_button().button_pressed = true
@@ -221,7 +221,7 @@ func test_the_cutter_highlight_covers_the_whole_compound() -> void:
 	var primary := TopologyOps.add_default_shape(shell._doc, Vector2i(-2, 0), 1, layer, Color.RED)
 	var part := TopologyOps.add_default_shape(shell._doc, Vector2i(2, 0), 1, layer, Color.RED)
 	shell._doc.faces.get_face(part).part_of = primary
-	shell._on_toolbar(ToolBar.Btn.FACE)
+	shell._router.on_toolbar(ToolBar.Btn.FACE)
 	shell._selection.select_only(SelectionModel.Kind.FACE, target)
 	shell._subtract.open(false)
 	shell._on_canvas_face_picked(part)
@@ -233,7 +233,7 @@ func test_the_cutter_highlight_covers_the_whole_compound() -> void:
 
 func test_subtract_z_never_arms_a_pick_and_a_mode_switch_clears_the_cutter() -> void:
 	var shell := await _mount_shell()
-	shell._on_toolbar(ToolBar.Btn.FACE)
+	shell._router.on_toolbar(ToolBar.Btn.FACE)
 	_two_subtract_doc(shell)
 	_open_plain_subtract(shell)
 	assert_ne(shell._target_pick.target(), -1)
@@ -261,7 +261,7 @@ func test_closing_subtract_clears_the_cutter_and_its_highlight() -> void:
 ## Esc backs out of an armed pick first, and only the next Esc closes the Subtract panel.
 func test_escape_disarms_a_subtract_pick_before_closing_the_panel() -> void:
 	var shell := await _mount_shell()
-	shell._on_toolbar(ToolBar.Btn.FACE)
+	shell._router.on_toolbar(ToolBar.Btn.FACE)
 	_two_subtract_doc(shell)
 	_open_plain_subtract(shell)
 	shell._subtract.on_pick_toggled(true)
@@ -305,7 +305,7 @@ func test_subtract_guidance_is_dim_and_a_real_refusal_is_red() -> void:
 	var locked := TopologyOps.add_default_shape(shell._doc, Vector2i(0, 0), 2, locked_layer, Color.BLUE)
 	var cutter := TopologyOps.add_default_shape(shell._doc, Vector2i(0, -2), 1, layer, Color.RED)
 	shell._doc.layers.set_locked(locked_layer, true)
-	shell._on_toolbar(ToolBar.Btn.FACE)
+	shell._router.on_toolbar(ToolBar.Btn.FACE)
 	shell._selection.select_only(SelectionModel.Kind.FACE, locked)
 	shell._subtract.open(false)
 	var label: Label = shell._subtract.panel._refusal_label

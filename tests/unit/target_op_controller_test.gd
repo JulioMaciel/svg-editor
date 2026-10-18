@@ -9,7 +9,7 @@ func _hull_pair(shell: Node) -> Array[int]:
 	var layer_id: int = shell._doc.layers.order()[0]
 	var a := TopologyOps.add_default_shape(shell._doc, Vector2i(8, 8), 4, layer_id, Color.RED)
 	var b := TopologyOps.add_default_shape(shell._doc, Vector2i(30, 8), 4, layer_id, Color.BLUE)
-	shell._on_toolbar(ToolBar.Btn.FACE)
+	shell._router.on_toolbar(ToolBar.Btn.FACE)
 	return [a, b]
 
 
@@ -22,11 +22,11 @@ func test_hull_mode_active_in_face_and_shape_mode_but_not_vertex() -> void:
 	var layer_id: int = shell._doc.layers.order()[0]
 	var fid := TopologyOps.add_default_shape(shell._doc, Vector2i(8, 8), 4, layer_id, Color.RED)
 	shell._selection.add(SelectionModel.Kind.FACE, fid)
-	shell._on_toolbar(ToolBar.Btn.VERTEX)
+	shell._router.on_toolbar(ToolBar.Btn.VERTEX)
 	assert_false(shell._op_scope.face_shape_mode())
-	shell._on_toolbar(ToolBar.Btn.FACE)
+	shell._router.on_toolbar(ToolBar.Btn.FACE)
 	assert_true(shell._op_scope.face_shape_mode())
-	shell._on_toolbar(ToolBar.Btn.SHAPE)
+	shell._router.on_toolbar(ToolBar.Btn.SHAPE)
 	assert_true(shell._op_scope.face_shape_mode())
 
 
@@ -36,7 +36,7 @@ func test_hull_button_gate_is_mode_plus_a_selected_shape() -> void:
 	assert_true(shell._toolbar._hull_btn.disabled, "nothing selected")
 	shell._selection.select_only(SelectionModel.Kind.FACE, f[0])
 	assert_false(shell._toolbar._hull_btn.disabled, "the gate is coarse: the panel reports legality")
-	shell._on_toolbar(ToolBar.Btn.VERTEX)
+	shell._router.on_toolbar(ToolBar.Btn.VERTEX)
 	assert_true(shell._toolbar._hull_btn.disabled, "not in Vertex mode")
 
 
@@ -155,7 +155,7 @@ func test_opening_hull_outside_face_or_shape_mode_does_nothing() -> void:
 	var shell := await _mount_shell()
 	var f := _hull_pair(shell)
 	shell._selection.select_only(SelectionModel.Kind.FACE, f[0])
-	shell._on_toolbar(ToolBar.Btn.VERTEX)
+	shell._router.on_toolbar(ToolBar.Btn.VERTEX)
 	_open_hull(shell)
 	assert_false(shell._target_ops.panel.visible)
 	assert_false(shell._history.can_undo())
@@ -222,7 +222,7 @@ func _open_bridge(shell: Node) -> void:
 
 ## Vertex mode with the 4 gap corners of `_bridge_pair` selected.
 func _select_gap_corners(shell: Node, ids: Array[int]) -> void:
-	shell._on_toolbar(ToolBar.Btn.VERTEX)
+	shell._router.on_toolbar(ToolBar.Btn.VERTEX)
 	shell._selection.select_only(SelectionModel.Kind.VERTEX, ids[2])
 	for k: int in [3, 4, 5]:
 		shell._selection.add(SelectionModel.Kind.VERTEX, ids[k])
@@ -231,14 +231,14 @@ func _select_gap_corners(shell: Node, ids: Array[int]) -> void:
 func test_bridge_gate_is_vertex_mode_plus_two_corners_on_each_of_two_shapes() -> void:
 	var shell := await _mount_shell()
 	var ids := _bridge_pair(shell)
-	shell._on_toolbar(ToolBar.Btn.VERTEX)
+	shell._router.on_toolbar(ToolBar.Btn.VERTEX)
 	shell._selection.select_only(SelectionModel.Kind.VERTEX, ids[2])
 	shell._selection.add(SelectionModel.Kind.VERTEX, ids[3])
 	shell._selection.add(SelectionModel.Kind.VERTEX, ids[4])
 	assert_true(shell._toolbar._bridge_btn.disabled, "3 corners")
 	shell._selection.add(SelectionModel.Kind.VERTEX, ids[5])
 	assert_false(shell._toolbar._bridge_btn.disabled)
-	shell._on_toolbar(ToolBar.Btn.FACE)
+	shell._router.on_toolbar(ToolBar.Btn.FACE)
 	assert_true(shell._toolbar._bridge_btn.disabled, "Vertex mode only")
 
 
@@ -296,7 +296,7 @@ func test_bridge_geometry_refusal_shows_before_a_target_is_picked() -> void:
 		TopologyOps.close_face(doc, vs, layer_id, Color.RED)
 		corners.append(vs[1] if x0 == 0.0 else vs[0])
 		corners.append(vs[2] if x0 == 0.0 else vs[3])
-	shell._on_toolbar(ToolBar.Btn.VERTEX)
+	shell._router.on_toolbar(ToolBar.Btn.VERTEX)
 	shell._selection.select_only(SelectionModel.Kind.VERTEX, corners[0])
 	for k: int in [1, 2, 3]:
 		shell._selection.add(SelectionModel.Kind.VERTEX, corners[k])
@@ -342,7 +342,7 @@ func test_opening_bridge_outside_vertex_mode_does_nothing() -> void:
 	var ids := _bridge_pair(shell)
 	for k: int in [2, 3, 4, 5]:
 		shell._selection.add(SelectionModel.Kind.VERTEX, ids[k])
-	shell._on_toolbar(ToolBar.Btn.FACE)
+	shell._router.on_toolbar(ToolBar.Btn.FACE)
 	_open_bridge(shell)
 	assert_false(shell._target_ops.panel.visible)
 	assert_false(shell._history.can_undo())
@@ -396,20 +396,20 @@ func _open_grow(shell: Node) -> void:
 func test_grow_button_gate_is_mode_plus_a_selected_shape() -> void:
 	var shell := await _mount_shell()
 	var f := _grow_trio(shell)
-	shell._on_toolbar(ToolBar.Btn.FACE)
+	shell._router.on_toolbar(ToolBar.Btn.FACE)
 	assert_true(shell._toolbar._grow_btn.disabled, "nothing selected")
 	_select_faces(shell, [f[0], f[2]] as Array[int])
 	assert_false(shell._toolbar._grow_btn.disabled, "the gate is coarse: the panel reports legality")
-	shell._on_toolbar(ToolBar.Btn.SHAPE)
+	shell._router.on_toolbar(ToolBar.Btn.SHAPE)
 	assert_false(shell._toolbar._grow_btn.disabled, "Shape mode too")
-	shell._on_toolbar(ToolBar.Btn.VERTEX)
+	shell._router.on_toolbar(ToolBar.Btn.VERTEX)
 	assert_true(shell._toolbar._grow_btn.disabled, "not in Vertex mode")
 
 
 func test_grow_opens_with_no_target_and_apply_off() -> void:
 	var shell := await _mount_shell()
 	var f := _grow_trio(shell)
-	shell._on_toolbar(ToolBar.Btn.FACE)
+	shell._router.on_toolbar(ToolBar.Btn.FACE)
 	_select_faces(shell, [f[0], f[1]] as Array[int])
 	_open_grow(shell)
 	assert_true(shell._target_ops.panel.visible)
@@ -426,7 +426,7 @@ func test_grow_opens_with_no_target_and_apply_off() -> void:
 func test_grow_target_is_the_pick_not_the_selection_order() -> void:
 	var shell := await _mount_shell()
 	var f := _grow_trio(shell)
-	shell._on_toolbar(ToolBar.Btn.FACE)
+	shell._router.on_toolbar(ToolBar.Btn.FACE)
 	_select_faces(shell, [f[0], f[1]] as Array[int])
 	_open_grow(shell)
 	shell._on_canvas_face_picked(f[1])
@@ -441,7 +441,7 @@ func test_grow_target_is_the_pick_not_the_selection_order() -> void:
 func test_grow_target_need_not_be_selected() -> void:
 	var shell := await _mount_shell()
 	var f := _grow_trio(shell)
-	shell._on_toolbar(ToolBar.Btn.FACE)
+	shell._router.on_toolbar(ToolBar.Btn.FACE)
 	shell._selection.select_only(SelectionModel.Kind.FACE, f[1])
 	_open_grow(shell)
 	shell._on_canvas_face_picked(f[0])
@@ -454,7 +454,7 @@ func test_grow_target_need_not_be_selected() -> void:
 func test_grow_apply_is_one_undo_step_selects_the_keeper_and_closes_the_panel() -> void:
 	var shell := await _mount_shell()
 	var f := _grow_trio(shell)
-	shell._on_toolbar(ToolBar.Btn.FACE)
+	shell._router.on_toolbar(ToolBar.Btn.FACE)
 	_select_faces(shell, [f[0], f[1]] as Array[int])
 	var before: PackedInt32Array = shell._doc.faces.get_face(f[0]).loop.duplicate()
 	_open_grow(shell)
@@ -476,7 +476,7 @@ func test_grow_pick_on_a_part_targets_the_whole_compound() -> void:
 	var shell := await _mount_shell()
 	var f := _grow_trio(shell)
 	shell._doc.faces.get_face(f[1]).part_of = f[0]
-	shell._on_toolbar(ToolBar.Btn.FACE)
+	shell._router.on_toolbar(ToolBar.Btn.FACE)
 	shell._selection.select_only(SelectionModel.Kind.FACE, f[2])
 	_open_grow(shell)
 	shell._on_canvas_face_picked(f[1])
@@ -500,7 +500,7 @@ func test_grow_works_on_twin_shapes() -> void:
 		f.append(TopologyOps.close_face(doc, ids, layer_id, Color.RED))
 	assert_empty(doc.faces.using_vertex(doc.faces.get_face(f[0]).loop[1]).filter(func(x: int) -> bool: return x == f[1]),
 		"no vertex id is shared")
-	shell._on_toolbar(ToolBar.Btn.SHAPE)
+	shell._router.on_toolbar(ToolBar.Btn.SHAPE)
 	_select_faces(shell, [f[0], f[1]] as Array[int])
 	_open_grow(shell)
 	shell._on_canvas_face_picked(f[1])
@@ -517,7 +517,7 @@ func test_grow_works_on_twin_shapes() -> void:
 func test_grow_refusal_shows_in_the_panel_and_apply_pushes_no_step() -> void:
 	var shell := await _mount_shell()
 	var f := _grow_trio(shell)
-	shell._on_toolbar(ToolBar.Btn.FACE)
+	shell._router.on_toolbar(ToolBar.Btn.FACE)
 	_select_faces(shell, [f[0], f[2]] as Array[int])
 	_open_grow(shell)
 	shell._on_canvas_face_picked(f[0])
@@ -533,7 +533,7 @@ func test_grow_refusal_shows_in_the_panel_and_apply_pushes_no_step() -> void:
 func test_grow_delete_checkbox_and_right_click_stay_in_sync_and_persist() -> void:
 	var shell := await _mount_shell()
 	var f := _grow_trio(shell)
-	shell._on_toolbar(ToolBar.Btn.FACE)
+	shell._router.on_toolbar(ToolBar.Btn.FACE)
 	_select_faces(shell, [f[0], f[1]] as Array[int])
 	_open_grow(shell)
 	var box: CheckBox = shell._target_ops.panel.option_check()
@@ -551,7 +551,7 @@ func test_grow_delete_checkbox_and_right_click_stay_in_sync_and_persist() -> voi
 func test_grow_delete_mode_deletes_the_others() -> void:
 	var shell := await _mount_shell()
 	var f := _grow_trio(shell)
-	shell._on_toolbar(ToolBar.Btn.FACE)
+	shell._router.on_toolbar(ToolBar.Btn.FACE)
 	_select_faces(shell, [f[0], f[1]] as Array[int])
 	_open_grow(shell)
 	shell._target_ops.panel.option_check().button_pressed = true
@@ -577,7 +577,7 @@ func test_the_right_click_mode_can_be_armed_with_the_panel_closed() -> void:
 func test_opening_grow_outside_face_or_shape_mode_does_nothing() -> void:
 	var shell := await _mount_shell()
 	var f := _grow_trio(shell)
-	shell._on_toolbar(ToolBar.Btn.VERTEX)
+	shell._router.on_toolbar(ToolBar.Btn.VERTEX)
 	_select_faces(shell, [f[0], f[1]] as Array[int])
 	_open_grow(shell)
 	assert_false(shell._target_ops.panel.visible)
@@ -588,7 +588,7 @@ func test_opening_grow_outside_face_or_shape_mode_does_nothing() -> void:
 func test_the_grow_shortcut_toggles_the_panel_under_the_buttons_gate() -> void:
 	var shell := await _mount_shell()
 	var f := _grow_trio(shell)
-	shell._on_toolbar(ToolBar.Btn.FACE)
+	shell._router.on_toolbar(ToolBar.Btn.FACE)
 	shell._target_ops.on_shortcut(TargetOps.Op.GROW)
 	assert_false(shell._target_ops.panel.visible, "nothing selected: the gate holds")
 	_select_faces(shell, [f[0], f[1]] as Array[int])
@@ -605,7 +605,7 @@ func test_the_grow_shortcut_toggles_the_panel_under_the_buttons_gate() -> void:
 func test_picking_on_the_canvas_sets_the_target_and_disarms() -> void:
 	var shell := await _mount_shell()
 	var f := _grow_trio(shell)
-	shell._on_toolbar(ToolBar.Btn.FACE)
+	shell._router.on_toolbar(ToolBar.Btn.FACE)
 	_select_faces(shell, [f[1], f[2]] as Array[int])
 	_open_grow(shell)
 	shell._target_ops.panel.target_row().pick_button().button_pressed = true
@@ -626,7 +626,7 @@ func test_picking_on_the_canvas_sets_the_target_and_disarms() -> void:
 func test_a_missed_click_while_armed_keeps_the_selection_and_stays_armed() -> void:
 	var shell := await _mount_shell()
 	var f := _grow_trio(shell)
-	shell._on_toolbar(ToolBar.Btn.FACE)
+	shell._router.on_toolbar(ToolBar.Btn.FACE)
 	_select_faces(shell, [f[0], f[1]] as Array[int])
 	_open_grow(shell)
 	var v: int = shell._history.version()
@@ -644,7 +644,7 @@ func test_a_missed_click_while_armed_keeps_the_selection_and_stays_armed() -> vo
 func test_escape_disarms_the_pick_first_then_closes_the_panel() -> void:
 	var shell := await _mount_shell()
 	var f := _grow_trio(shell)
-	shell._on_toolbar(ToolBar.Btn.FACE)
+	shell._router.on_toolbar(ToolBar.Btn.FACE)
 	_select_faces(shell, [f[0], f[1]] as Array[int])
 	_open_grow(shell)
 	shell._target_pick.set_picking(true)
@@ -661,7 +661,7 @@ func test_escape_disarms_the_pick_first_then_closes_the_panel() -> void:
 func test_a_right_click_while_armed_cancels_the_pick_only() -> void:
 	var shell := await _mount_shell()
 	var f := _grow_trio(shell)
-	shell._on_toolbar(ToolBar.Btn.FACE)
+	shell._router.on_toolbar(ToolBar.Btn.FACE)
 	_select_faces(shell, [f[0], f[1]] as Array[int])
 	_open_grow(shell)
 	shell._target_pick.set_picking(true)
@@ -675,11 +675,11 @@ func test_a_right_click_while_armed_cancels_the_pick_only() -> void:
 func test_a_mode_change_disarms_the_pick_and_the_panel_asks_for_face_or_shape_mode() -> void:
 	var shell := await _mount_shell()
 	var f := _grow_trio(shell)
-	shell._on_toolbar(ToolBar.Btn.FACE)
+	shell._router.on_toolbar(ToolBar.Btn.FACE)
 	_select_faces(shell, [f[0], f[1]] as Array[int])
 	_open_grow(shell)
 	shell._target_pick.set_picking(true)
-	shell._on_toolbar(ToolBar.Btn.VERTEX)
+	shell._router.on_toolbar(ToolBar.Btn.VERTEX)
 	assert_false(shell._target_pick.is_picking())
 	assert_true(shell._target_ops.panel.visible)
 	await _await_frames(2)  # the re-plan is deferred
@@ -690,7 +690,7 @@ func test_a_mode_change_disarms_the_pick_and_the_panel_asks_for_face_or_shape_mo
 func test_the_target_is_dropped_when_its_shape_is_deleted() -> void:
 	var shell := await _mount_shell()
 	var f := _grow_trio(shell)
-	shell._on_toolbar(ToolBar.Btn.FACE)
+	shell._router.on_toolbar(ToolBar.Btn.FACE)
 	_select_faces(shell, [f[0], f[1]] as Array[int])
 	_open_grow(shell)
 	shell._on_canvas_face_picked(f[1])
@@ -706,7 +706,7 @@ func test_the_target_is_dropped_when_its_shape_is_deleted() -> void:
 func test_the_grow_panel_is_mutually_exclusive_with_the_other_top_left_overlays() -> void:
 	var shell := await _mount_shell()
 	var f := _grow_trio(shell)
-	shell._on_toolbar(ToolBar.Btn.FACE)
+	shell._router.on_toolbar(ToolBar.Btn.FACE)
 	_select_faces(shell, [f[0], f[1]] as Array[int])
 	_open_grow(shell)
 	_open_plain_subtract(shell)
@@ -723,7 +723,7 @@ func test_the_grow_panel_is_mutually_exclusive_with_the_other_top_left_overlays(
 func test_grow_logs_open_target_and_apply() -> void:
 	var shell := await _mount_shell()
 	var f := _grow_trio(shell)
-	shell._on_toolbar(ToolBar.Btn.FACE)
+	shell._router.on_toolbar(ToolBar.Btn.FACE)
 	_select_faces(shell, [f[0], f[1]] as Array[int])
 	LogCapture.start(true)
 	_open_grow(shell)

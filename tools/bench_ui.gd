@@ -102,7 +102,7 @@ func _bench_asset(key: String) -> void:
 	_row("pan step", pan, base)
 
 	# Shape mode, Shift+click one more shape per rep (EditTool's own press path, minus the pick).
-	_shell._on_toolbar(ToolBar.Btn.SHAPE)
+	_shell._router.on_toolbar(ToolBar.Btn.SHAPE)
 	_shell._selection.clear()
 	await _frames(3)
 	var seeds := _shape_seeds(doc)
@@ -123,14 +123,14 @@ func _bench_asset(key: String) -> void:
 
 	# Vertex mode: every vertex handle is overlay, so hover and zoom repaint all of them.
 	_shell._selection.clear()
-	_shell._on_toolbar(ToolBar.Btn.VERTEX)
+	_shell._router.on_toolbar(ToolBar.Btn.VERTEX)
 	canvas.set_pref_vertices(true)
 	await _frames(3)
 	var vhover := await _time(func(i: int) -> void: canvas.highlights.set_hover(SelectionModel.Kind.FACE, seeds[i % seeds.size()]))
 	_row("vertex mode hover", vhover, base)
 	var vzoom := await _time(func(i: int) -> void: canvas.zoom_at(center, 1.1 if i % 2 == 0 else 1.0 / 1.1))
 	_row("vertex mode zoom notch", vzoom, base)
-	_shell._on_toolbar(ToolBar.Btn.SHAPE)
+	_shell._router.on_toolbar(ToolBar.Btn.SHAPE)
 
 	# Layers panel Ctrl+click, one more shape row per rep.
 	_shell._selection.clear()

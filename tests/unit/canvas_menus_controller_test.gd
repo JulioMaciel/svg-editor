@@ -118,7 +118,7 @@ func test_arrange_menu_pick_requests_the_matching_shortcut_action() -> void:
 func test_secondary_press_in_face_mode_builds_the_arrange_menu_ending_in_the_submenu() -> void:
 	var shell := await _mount_shell()
 	_shape_in(shell)
-	shell._on_toolbar(ToolBar.Btn.FACE)
+	shell._router.on_toolbar(ToolBar.Btn.FACE)
 	shell._canvas.set_cursor_for_test(shell._canvas.view_cell_to_screen(Vector2i(4, 4)))
 	shell._canvas_menus.on_secondary(Vector2i(4, 4))
 	var menu: PopupMenu = shell._canvas_menus._arrange_menu
@@ -130,7 +130,7 @@ func test_secondary_press_in_face_mode_builds_the_arrange_menu_ending_in_the_sub
 func test_secondary_press_on_empty_canvas_builds_no_menu() -> void:
 	var shell := await _mount_shell()
 	_shape_in(shell)
-	shell._on_toolbar(ToolBar.Btn.FACE)
+	shell._router.on_toolbar(ToolBar.Btn.FACE)
 	shell._canvas.set_cursor_for_test(shell._canvas.view_cell_to_screen(Vector2i(60, 60)))
 	shell._canvas_menus.on_secondary(Vector2i(60, 60))
 	assert_eq(shell._canvas_menus._arrange_menu.item_count, 0)

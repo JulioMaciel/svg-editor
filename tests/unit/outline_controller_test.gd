@@ -826,14 +826,14 @@ func test_the_mode_button_enters_outline_mode_and_opens_the_page_in_the_dock() -
 	var shell: EditorShell = s["shell"]
 	assert_false(shell._outline.shape_face.panel.visible)
 	assert_false(shell._context_dock.visible)
-	shell._on_toolbar(ToolBar.Btn.OUTLINE)
+	shell._router.on_toolbar(ToolBar.Btn.OUTLINE)
 	assert_true(shell._outline.in_mode())
 	assert_eq(shell._tools.ui_edit_mode(), EditTool.Mode.OUTLINE)
 	assert_eq(shell._tools.edit_mode(), EditTool.Mode.SHAPE, "it picks whole shapes until the switch says layers")
 	assert_true(shell._outline.shape_face.panel.visible)
 	assert_true(shell._context_dock.page_open())
 	assert_true(shell._mode_bar.button_for(ToolBar.Btn.OUTLINE).button_pressed)
-	shell._on_toolbar(ToolBar.Btn.OUTLINE)  # a second press turns editing off, like every mode button
+	shell._router.on_toolbar(ToolBar.Btn.OUTLINE)  # a second press turns editing off, like every mode button
 	assert_false(shell._outline.in_mode())
 	assert_false(shell._outline.shape_face.panel.visible)
 	assert_false(shell._context_dock.visible)
@@ -854,14 +854,14 @@ func test_another_edit_mode_closes_the_page() -> void:
 	var shell := await _mount_shell()
 	_enter_outline(shell)
 	assert_true(shell._outline.shape_face.panel.visible)
-	shell._on_toolbar(ToolBar.Btn.FACE)
+	shell._router.on_toolbar(ToolBar.Btn.FACE)
 	assert_false(shell._outline.in_mode())
 	assert_false(shell._outline.shape_face.panel.visible)
 	assert_false(shell._outline.layer_face.panel.visible)
 	_enter_outline(shell)
 	_flip_outline(shell, OutlineScopeSwitch.Scope.LAYER)
 	assert_true(shell._outline.layer_face.panel.visible)
-	shell._on_toolbar(ToolBar.Btn.VERTEX)
+	shell._router.on_toolbar(ToolBar.Btn.VERTEX)
 	assert_false(shell._outline.layer_face.panel.visible)
 	assert_false(shell._outline.layer_face.session.is_open())
 	assert_false(shell._canvas.ghosts.is_armed())
@@ -1413,7 +1413,7 @@ func test_outline_mode_never_moves_geometry_nor_offers_the_arrange_menu() -> voi
 	assert_eq(shell._doc.vertices.get_pos(v), before)
 	shell._canvas_menus.on_secondary(Vector2i(4, 4))
 	assert_false(shell._canvas_menus._arrange_menu.visible)
-	shell._on_toolbar(ToolBar.Btn.SHAPE)  # the same selection moves in Shape mode
+	shell._router.on_toolbar(ToolBar.Btn.SHAPE)  # the same selection moves in Shape mode
 	shell._commands.nudge(Vector2i(1, 0))
 	assert_ne(shell._doc.vertices.get_pos(v), before)
 

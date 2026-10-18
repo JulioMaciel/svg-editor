@@ -178,7 +178,7 @@ func test_curve_clipboard_button_state_follows_selection_and_buffer() -> void:
 func test_match_button_enables_in_curve_mode_for_a_coincident_curve() -> void:
 	var shell := await _mount_shell()
 	var ids := _seed_coincident_curves(shell)
-	shell._on_toolbar(ToolBar.Btn.CURVE)
+	shell._router.on_toolbar(ToolBar.Btn.CURVE)
 	shell._selection.select_only(SelectionModel.Kind.EDGE, ids["target"])
 	assert_true(shell._curve._curve_kind_panel.visible)
 	assert_eq(shell._curve._curve_match_count(), 2)

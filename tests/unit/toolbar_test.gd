@@ -7,7 +7,7 @@ extends "res://tests/framework/node_test_case.gd"
 ## don't get a grid slot -- they live in ShapePickerPopup, opened by right-clicking Add Square only
 ## (see test_add_square_right_click_emits_add_shape_menu_requested below). The Reference tool has no
 ## toolbar button of its own anymore (2026-08-07) -- its activation button moved to ReferencePanel,
-## see reference_panel_test.gd; Btn.REFERENCE stays a real id (editor_shell/_BTN_TO_TOOL, keyboard
+## see reference_panel_test.gd; Btn.REFERENCE stays a real id (ShellToolRouter.BTN_TO_TOOL, keyboard
 ## shortcut) with no grid slot here, same as ADD_DIAMOND/ADD_HEXAGON/ADD_OCTAGON below. Paint/
 ## Gradient/Pattern moved out too (2026-08-10, painting-tools reorg) -- their buttons now live in
 ## PaintPanel, see paint_panel_test.gd; Btn.PAINT/GRADIENT/PATTERN stay real ids the same way.

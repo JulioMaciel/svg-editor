@@ -178,7 +178,7 @@ static func copy_layer(doc: AssetDocument, layer_id: int) -> Dictionary:
 ## Mints a brand-new copy of `blob` into `dest_doc` on `target_layer`, offset from the blob's
 ## original positions by `offset` (default PASTE_OFFSET — pass Vector2i.ZERO for layer paste, see
 ## paste_layer). Returns {"vertices":Array[int],"edges":Array[int],"faces":Array[int]} — same shape
-## ScaleOps.commit_duplicate_scaled returns (see editor_shell._on_dup_scale_duplicated).
+## ScaleOps.commit_duplicate_scaled returns (see ShellToolRouter.on_dup_scale_duplicated).
 static func paste_selection(dest_doc: AssetDocument, blob: Dictionary, target_layer: int,
 		offset: Vector2i = PASTE_OFFSET) -> Dictionary:
 	var vmap: Dictionary[int, int] = {}

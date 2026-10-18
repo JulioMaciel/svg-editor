@@ -426,7 +426,7 @@ because `_tools.cancel_active()` cannot see an armed Subtract preview: Subtract 
 Cancel closes the panel and disarms; it pushes nothing, since nothing was ever mutated.
 
 **No new `ShortcutActions` id, no new `ToolBar.Btn` value.** The dispatch-coverage test only
-requires every `ShortcutActions.order()` id to have a `_build_dispatch` entry; adding one for an op
+requires every `ShortcutActions.order()` id to have a `ShellDispatch.build` entry; adding one for an op
 driven by a selection, a slider and an Apply button would be five-plus touch points for no real gain
 — `TOOL_DUP_SCALE`/`VIEW_GRADIENT_ANGLE_SNAP` already ship deliberately unbound for the milder
 version of this reason. The toolbar button is built outside `_add()` (so it never joins the

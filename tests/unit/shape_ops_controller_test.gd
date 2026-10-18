@@ -10,7 +10,7 @@ func test_flip_and_mirror_are_enabled_in_layer_mode() -> void:
 	var layer_id: int = shell._doc.layers.order()[0]
 	var fid := TopologyOps.add_default_shape(shell._doc, Vector2i(8, 8), 4, layer_id, Color.RED)
 	shell._selection.add(SelectionModel.Kind.FACE, fid)
-	shell._on_toolbar(ToolBar.Btn.LAYER)
+	shell._router.on_toolbar(ToolBar.Btn.LAYER)
 	assert_true(shell._op_scope.face_shape_layer_mode())
 	assert_true(shell._op_scope.face_shape_layer_mode())
 
@@ -32,7 +32,7 @@ func _lopsided_hexagon(doc: AssetDocument) -> int:
 func test_mirror_hover_previews_and_leaving_clears() -> void:
 	var shell := await _mount_shell()
 	var fid := _lopsided_hexagon(shell._doc)
-	shell._on_toolbar(ToolBar.Btn.SHAPE)
+	shell._router.on_toolbar(ToolBar.Btn.SHAPE)
 	shell._selection.add(SelectionModel.Kind.FACE, fid)
 	var before := JSON.stringify(shell._doc.snapshot())
 	shell._shape_ops.on_mirror_hovered(TransformOps.MirrorShapeDir.LEFT_TO_RIGHT)
@@ -51,7 +51,7 @@ func test_mirror_hover_previews_and_leaving_clears() -> void:
 func test_mirror_commit_is_one_undo_step() -> void:
 	var shell := await _mount_shell()
 	var fid := _lopsided_hexagon(shell._doc)
-	shell._on_toolbar(ToolBar.Btn.SHAPE)
+	shell._router.on_toolbar(ToolBar.Btn.SHAPE)
 	shell._selection.add(SelectionModel.Kind.FACE, fid)
 	var v0 := shell._history.version()
 	shell._shape_ops.mirror(TransformOps.MirrorShapeDir.LEFT_TO_RIGHT)
@@ -74,7 +74,7 @@ func test_mirror_refusal_pushes_no_undo_step() -> void:
 	var layer: int = shell._doc.layers.order()[0]
 	var fid := _lopsided_hexagon(shell._doc)
 	shell._doc.layers.set_locked(layer, true)
-	shell._on_toolbar(ToolBar.Btn.SHAPE)
+	shell._router.on_toolbar(ToolBar.Btn.SHAPE)
 	shell._selection.add(SelectionModel.Kind.FACE, fid)
 	var v0 := shell._history.version()
 	shell._shape_ops.mirror(TransformOps.MirrorShapeDir.LEFT_TO_RIGHT)
@@ -91,7 +91,7 @@ func test_flip_in_layer_mode_flips_every_shape_on_the_layer() -> void:
 		shell._selection.add(SelectionModel.Kind.FACE, int(f))
 	for e in comp["edges"]:
 		shell._selection.add(SelectionModel.Kind.EDGE, int(e))
-	shell._on_toolbar(ToolBar.Btn.LAYER)
+	shell._router.on_toolbar(ToolBar.Btn.LAYER)
 	shell._shape_ops.flip(TransformOps.FlipDir.HORIZONTAL)
 	# Both shapes reflect about the LAYER's combined bbox (x 4..28, axis2 = 32), so they swap sides.
 	assert_eq(_face_bbox_x(shell._doc, a), Vector2(20, 28))
@@ -115,9 +115,9 @@ func test_split_mode_active_only_in_vertex_mode() -> void:
 	var layer_id: int = shell._doc.layers.order()[0]
 	var fid := TopologyOps.add_default_shape(shell._doc, Vector2i(8, 8), 4, layer_id, Color.RED)
 	shell._selection.add(SelectionModel.Kind.FACE, fid)
-	shell._on_toolbar(ToolBar.Btn.FACE)
+	shell._router.on_toolbar(ToolBar.Btn.FACE)
 	assert_false(shell._op_scope.vertex_mode())
-	shell._on_toolbar(ToolBar.Btn.VERTEX)
+	shell._router.on_toolbar(ToolBar.Btn.VERTEX)
 	assert_true(shell._op_scope.vertex_mode())
 
 
@@ -126,7 +126,7 @@ func test_split_enabled_for_two_non_adjacent_vertices_but_not_an_adjacent_pair()
 	var layer_id: int = shell._doc.layers.order()[0]
 	var fid := TopologyOps.add_default_shape(shell._doc, Vector2i(8, 8), 4, layer_id, Color.RED)
 	var loop := shell._doc.faces.get_face(fid).loop
-	shell._on_toolbar(ToolBar.Btn.VERTEX)
+	shell._router.on_toolbar(ToolBar.Btn.VERTEX)
 	shell._selection.select_only(SelectionModel.Kind.VERTEX, int(loop[0]))
 	shell._selection.add(SelectionModel.Kind.VERTEX, int(loop[2]))
 	assert_eq(shell._shape_ops.split_target(), fid)
@@ -140,7 +140,7 @@ func test_on_split_requested_cuts_the_shape_and_undo_restores_it() -> void:
 	var layer_id: int = shell._doc.layers.order()[0]
 	var fid := TopologyOps.add_default_shape(shell._doc, Vector2i(8, 8), 4, layer_id, Color.RED)
 	var loop := shell._doc.faces.get_face(fid).loop
-	shell._on_toolbar(ToolBar.Btn.VERTEX)
+	shell._router.on_toolbar(ToolBar.Btn.VERTEX)
 	shell._selection.select_only(SelectionModel.Kind.VERTEX, int(loop[0]))
 	shell._selection.add(SelectionModel.Kind.VERTEX, int(loop[2]))
 	var faces_before := shell._doc.faces.size()
@@ -160,7 +160,7 @@ func test_on_split_requested_selects_both_resulting_shapes() -> void:
 	var layer_id: int = shell._doc.layers.order()[0]
 	var fid := TopologyOps.add_default_shape(shell._doc, Vector2i(8, 8), 4, layer_id, Color.RED)
 	var loop := shell._doc.faces.get_face(fid).loop
-	shell._on_toolbar(ToolBar.Btn.VERTEX)
+	shell._router.on_toolbar(ToolBar.Btn.VERTEX)
 	shell._selection.select_only(SelectionModel.Kind.VERTEX, int(loop[0]))
 	shell._selection.add(SelectionModel.Kind.VERTEX, int(loop[2]))
 	shell._shape_ops.split()
@@ -177,7 +177,7 @@ func test_on_split_requested_does_nothing_outside_vertex_mode() -> void:
 	var loop := shell._doc.faces.get_face(fid).loop
 	shell._selection.add(SelectionModel.Kind.VERTEX, int(loop[0]))
 	shell._selection.add(SelectionModel.Kind.VERTEX, int(loop[2]))
-	shell._on_toolbar(ToolBar.Btn.FACE)
+	shell._router.on_toolbar(ToolBar.Btn.FACE)
 	var faces_before := shell._doc.faces.size()
 	shell._shape_ops.split()
 	assert_eq(shell._doc.faces.size(), faces_before)
@@ -192,7 +192,7 @@ func test_select_by_color_adds_matching_shapes_without_an_undo_step() -> void:
 	var red_a := TopologyOps.add_default_shape(shell._doc, Vector2i(8, 8), 4, layer_id, Color.RED)
 	var blue := TopologyOps.add_default_shape(shell._doc, Vector2i(20, 8), 4, layer_id, Color.BLUE)
 	var red_b := TopologyOps.add_default_shape(shell._doc, Vector2i(32, 8), 4, layer_id, Color.RED)
-	shell._on_toolbar(ToolBar.Btn.SHAPE)
+	shell._router.on_toolbar(ToolBar.Btn.SHAPE)
 	shell._selection.select_only(SelectionModel.Kind.FACE, red_a)
 	assert_false(shell._toolbar._select_by_color_btn.disabled)
 	shell._shape_ops.select_by_color()
@@ -209,7 +209,7 @@ func test_select_by_color_is_gated_off_for_gradient_vertex_mode_and_empty_select
 	var layer_id: int = shell._doc.layers.order()[0]
 	var fid := TopologyOps.add_default_shape(shell._doc, Vector2i(8, 8), 4, layer_id, Color.RED)
 	var twin := TopologyOps.add_default_shape(shell._doc, Vector2i(20, 8), 4, layer_id, Color.RED)
-	shell._on_toolbar(ToolBar.Btn.SHAPE)
+	shell._router.on_toolbar(ToolBar.Btn.SHAPE)
 	shell._selection.clear()
 	shell._shape_ops.refresh_enabled()
 	assert_true(shell._toolbar._select_by_color_btn.disabled)
@@ -219,7 +219,7 @@ func test_select_by_color_is_gated_off_for_gradient_vertex_mode_and_empty_select
 	shell._shape_ops.refresh_enabled()
 	assert_true(shell._toolbar._select_by_color_btn.disabled)
 	shell._doc.faces.get_face(fid).gradient = null
-	shell._on_toolbar(ToolBar.Btn.VERTEX)
+	shell._router.on_toolbar(ToolBar.Btn.VERTEX)
 	shell._shape_ops.refresh_enabled()
 	assert_true(shell._toolbar._select_by_color_btn.disabled)
 	shell._shape_ops.select_by_color()

@@ -33,7 +33,7 @@ func build_draw_view() -> HBoxContainer:
 	attach_context_pages()
 
 	_shell._paint.attach_ui(_shell._ctx, _shell._canvas, _shell._tex_ws)
-	_shell._paint.toolbar_requested.connect(_shell._on_toolbar)
+	_shell._paint.toolbar_requested.connect(_shell._router.on_toolbar)
 	view.add_child(_shell._paint.panel)
 
 	build_layers_column(view)
@@ -154,7 +154,7 @@ func build_textures_column(view: HBoxContainer) -> void:
 	_shell._textures.embedded = true
 	textures_vb.add_child(DockSection.new("Textures", _shell._textures, true, true, "textures_column"))
 	_shell._ref.attach_ui(_shell._ctx)
-	_shell._ref.toolbar_requested.connect(_shell._on_toolbar)
+	_shell._ref.toolbar_requested.connect(_shell._router.on_toolbar)
 	textures_vb.add_child(DockSection.new("Reference image", _shell._ref.panel, false))
 
 

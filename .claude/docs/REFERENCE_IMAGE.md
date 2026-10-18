@@ -85,7 +85,7 @@ func sync_toggles() -> void:
     panel.set_crop_active(ref_tool.is_cropping())
 ```
 Both `ReferencePanel.set_move_active`/`set_crop_active` 
-recompute from ground truth every time, so callers can freely mix `_on_toolbar` (which fires this
+recompute from ground truth every time, so callers can freely mix `ShellToolRouter.on_toolbar` (which fires this
 indirectly via `_refresh_tool_ui`/`ToolController.changed`) with an explicit follow-up call, in any
 order, and always land correct. Called from `_refresh_tool_ui()` (covers any tool switch), the
 `GESTURE_CONFIRM` dispatch entry, `_on_escape()`'s cancel branch, and the tail of both

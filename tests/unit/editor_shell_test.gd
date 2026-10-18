@@ -14,7 +14,7 @@ func test_toolbar_switch_to_vertex_mode_scopes_focus_to_selected_shape() -> void
 	var layer_id: int = shell._doc.layers.order()[0]
 	var fid := TopologyOps.add_default_shape(shell._doc, Vector2i(4, 4), 2, layer_id, Color.RED)
 	shell._selection.add(SelectionModel.Kind.FACE, fid)
-	shell._on_toolbar(ToolBar.Btn.VERTEX)
+	shell._router.on_toolbar(ToolBar.Btn.VERTEX)
 	assert_eq(shell._tools.edit_mode(), EditTool.Mode.VERTEX)
 	assert_true(shell._layers.sel.shape_keys.has("%d:%d" % [layer_id, fid]))
 	var loop := shell._doc.faces.get_face(fid).loop
@@ -29,11 +29,11 @@ func test_toolbar_switch_from_shape_to_vertex_mode_selects_no_vertex() -> void:
 	var shell := await _mount_shell()
 	var layer_id: int = shell._doc.layers.order()[0]
 	var fid := TopologyOps.add_default_shape(shell._doc, Vector2i(4, 4), 2, layer_id, Color.RED)
-	shell._on_toolbar(ToolBar.Btn.SHAPE)
+	shell._router.on_toolbar(ToolBar.Btn.SHAPE)
 	var comp := TopologyQueries.shape_component(shell._doc, fid)
 	shell._selection.select_sets(PackedInt32Array(comp["vertices"]), PackedInt32Array(comp["edges"]),
 		PackedInt32Array(comp["faces"]), PackedInt32Array())
-	shell._on_toolbar(ToolBar.Btn.VERTEX)
+	shell._router.on_toolbar(ToolBar.Btn.VERTEX)
 	assert_eq(shell._tools.edit_mode(), EditTool.Mode.VERTEX)
 	assert_empty(shell._selection.of_kind(SelectionModel.Kind.VERTEX))
 	assert_true(shell._selection.has(SelectionModel.Kind.FACE, fid))  # the Paint panel still targets it
@@ -44,7 +44,7 @@ func test_toolbar_switch_from_shape_to_vertex_mode_selects_no_vertex() -> void:
 func test_new_shape_lands_in_vertex_mode_with_no_vertex_selected() -> void:
 	var shell := await _mount_shell()
 	var layer_id: int = shell._doc.layers.order()[0]
-	shell._on_toolbar(ToolBar.Btn.ADD_SQUARE)
+	shell._router.on_toolbar(ToolBar.Btn.ADD_SQUARE)
 	shell._tools.add_tool().on_pressed(Vector2i(8, 8), false)
 	var fid: int = shell._doc.faces.ids()[0]
 	assert_eq(shell._tools.edit_mode(), EditTool.Mode.VERTEX)
@@ -57,7 +57,7 @@ func test_new_shape_lands_in_vertex_mode_with_no_vertex_selected() -> void:
 ## scope onto -- falls back to the old plain clear rather than guessing.
 func test_toolbar_switch_to_vertex_mode_clears_selection_with_nothing_to_scope() -> void:
 	var shell := await _mount_shell()
-	shell._on_toolbar(ToolBar.Btn.VERTEX)
+	shell._router.on_toolbar(ToolBar.Btn.VERTEX)
 	assert_true(shell._selection.is_empty())
 	assert_eq(shell._tools.edit_mode(), EditTool.Mode.VERTEX)
 
@@ -67,7 +67,7 @@ func test_toolbar_switch_to_shape_mode_keeps_selection() -> void:
 	var layer_id: int = shell._doc.layers.order()[0]
 	var fid := TopologyOps.add_default_shape(shell._doc, Vector2i(4, 4), 2, layer_id, Color.RED)
 	shell._selection.add(SelectionModel.Kind.FACE, fid)
-	shell._on_toolbar(ToolBar.Btn.SHAPE)
+	shell._router.on_toolbar(ToolBar.Btn.SHAPE)
 	assert_true(shell._selection.has(SelectionModel.Kind.FACE, fid))
 	assert_eq(shell._tools.edit_mode(), EditTool.Mode.SHAPE)
 
@@ -237,11 +237,11 @@ func test_toolbar_switch_to_vertex_mode_focuses_the_clicked_shape_of_a_linked_cl
 	var shell := await _mount_shell()
 	var layer_id: int = shell._doc.layers.order()[0]
 	var pair := _corner_pair(shell._doc, layer_id)
-	shell._on_toolbar(ToolBar.Btn.SHAPE)
+	shell._router.on_toolbar(ToolBar.Btn.SHAPE)
 	var comp := TopologyQueries.connected_component(shell._doc, SelectionModel.Kind.FACE, pair[1])
 	shell._selection.select_sets(PackedInt32Array(comp["vertices"]), PackedInt32Array(comp["edges"]),
 		PackedInt32Array(comp["faces"]), PackedInt32Array(), pair[1])
-	shell._on_toolbar(ToolBar.Btn.VERTEX)
+	shell._router.on_toolbar(ToolBar.Btn.VERTEX)
 	assert_true(shell._layers.sel.shape_keys.has("%d:%d" % [layer_id, pair[1]]), "the clicked shape's row")
 	for v in shell._doc.faces.get_face(pair[1]).loop:
 		assert_true(shell._canvas.scope.is_in_edit_scope(SelectionModel.Kind.VERTEX, int(v)))
@@ -284,7 +284,7 @@ func test_layer_row_click_in_vertex_mode_scopes_focus_and_selects_its_vertices()
 func test_added_shape_is_selected_and_focused() -> void:
 	var shell := await _mount_shell()
 	var layer_id: int = shell._doc.layers.order()[0]
-	shell._on_toolbar(ToolBar.Btn.ADD_SQUARE)
+	shell._router.on_toolbar(ToolBar.Btn.ADD_SQUARE)
 	shell._tools.add_tool().on_pressed(Vector2i(8, 8), false)
 	await _await_frames(2)  # LayersPanel._deferred_refresh / LayersService.refresh_deferred
 	var fid: int = shell._doc.faces.ids()[0]
@@ -299,7 +299,7 @@ func test_added_shape_is_selected_and_focused() -> void:
 ## extended, so edit focus follows the shape the user just made rather than accumulating.
 func test_added_shape_replaces_previous_selection() -> void:
 	var shell := await _mount_shell()
-	shell._on_toolbar(ToolBar.Btn.ADD_SQUARE)
+	shell._router.on_toolbar(ToolBar.Btn.ADD_SQUARE)
 	shell._tools.add_tool().on_pressed(Vector2i(8, 8), false)
 	shell._tools.add_tool().on_pressed(Vector2i(40, 40), false)
 	await _await_frames(2)
@@ -407,7 +407,7 @@ func test_middle_click_hides_a_line() -> void:
 func test_middle_click_on_an_edge_in_curve_mode_still_cycles_the_curve_kind() -> void:
 	var shell := await _mount_shell()
 	var fid := _shape_in(shell)
-	shell._on_toolbar(ToolBar.Btn.CURVE)
+	shell._router.on_toolbar(ToolBar.Btn.CURVE)
 	_middle_click(shell, Vector2i(4, 2))  # the shape's top edge
 	assert_false(shell._doc.faces.get_face(fid).hidden)
 	var curved := 0
@@ -824,7 +824,7 @@ func test_paste_as_grid_never_grafts_into_an_open_svg_document() -> void:
 
 func test_paste_as_grid_is_bound_to_its_shortcut() -> void:
 	var shell := await _mount_shell()
-	assert_true(shell._build_dispatch().has(ShortcutActions.SVG_PASTE_AS_GRID))
+	assert_true(shell._dispatcher.build().has(ShortcutActions.SVG_PASTE_AS_GRID))
 
 
 # --- Trace Image (RASTER_TRACE.md): a pasted raster lands as the same source + grid pair -------------------------
@@ -970,25 +970,25 @@ func test_adopting_a_clean_asset_reports_nothing_stray() -> void:
 func test_the_red_marks_show_only_in_vertex_and_edge_mode() -> void:
 	var shell := await _mount_shell()
 	shell._adopt_document(_orphan_doc(), "orphan_asset")
-	shell._on_toolbar(ToolBar.Btn.VERTEX)
+	shell._router.on_toolbar(ToolBar.Btn.VERTEX)
 	assert_true(shell._canvas.orphans_highlighted())
-	shell._on_toolbar(ToolBar.Btn.EDGE)
+	shell._router.on_toolbar(ToolBar.Btn.EDGE)
 	assert_true(shell._canvas.orphans_highlighted())
-	shell._on_toolbar(ToolBar.Btn.FACE)
+	shell._router.on_toolbar(ToolBar.Btn.FACE)
 	assert_false(shell._canvas.orphans_highlighted())
-	shell._on_toolbar(ToolBar.Btn.SHAPE)
+	shell._router.on_toolbar(ToolBar.Btn.SHAPE)
 	assert_false(shell._canvas.orphans_highlighted())
 
 
 func test_the_edge_wireframe_shows_only_in_edge_and_curve_mode() -> void:
 	var shell := await _mount_shell()
 	shell._canvas.set_pref_edges(true)
-	shell._on_toolbar(ToolBar.Btn.EDGE)
+	shell._router.on_toolbar(ToolBar.Btn.EDGE)
 	assert_true(shell._canvas.edge_wire_visible())
-	shell._on_toolbar(ToolBar.Btn.CURVE)
+	shell._router.on_toolbar(ToolBar.Btn.CURVE)
 	assert_true(shell._canvas.edge_wire_visible())
 	for btn: int in [ToolBar.Btn.VERTEX, ToolBar.Btn.FACE, ToolBar.Btn.SHAPE]:
-		shell._on_toolbar(btn)
+		shell._router.on_toolbar(btn)
 		assert_false(shell._canvas.edge_wire_visible())
 
 
@@ -1092,14 +1092,14 @@ func test_make_shape_logs_its_result_and_inputs_at_verbose() -> void:
 
 func test_dup_scale_with_nothing_selected_logs_its_refusal() -> void:
 	var s: Dictionary = await _toolbar_shell(false)
-	(s["shell"] as EditorShell)._on_toolbar(ToolBar.Btn.DUP_SCALE)
+	(s["shell"] as EditorShell)._router.on_toolbar(ToolBar.Btn.DUP_SCALE)
 	assert_eq(LogCapture.lines("[dup-scale]"), PackedStringArray(["[dup-scale] refused: nothing selected"]))
 
 
 func test_paint_flat_logs_its_colour_and_face_count() -> void:
 	var s: Dictionary = await _toolbar_shell(true)
 	var shell: EditorShell = s["shell"]
-	shell._on_toolbar(ToolBar.Btn.PAINT)
+	shell._router.on_toolbar(ToolBar.Btn.PAINT)
 	assert_eq(LogCapture.lines("[paint]"), PackedStringArray(["[paint] flat=#%s faces=1" % shell._ctx.color.to_html(true)]))
 
 
@@ -1191,12 +1191,12 @@ func test_only_one_op_page_is_open_in_the_dock_at_a_time() -> void:
 
 func test_a_tool_mode_shows_its_options_strip_and_the_dock() -> void:
 	var shell := await _mount_shell()
-	shell._on_toolbar(ToolBar.Btn.CURVE)
+	shell._router.on_toolbar(ToolBar.Btn.CURVE)
 	assert_true(shell._curve._curve_kind_panel.visible)
 	assert_true(shell._context_dock.visible)
 	assert_true(shell._context_dock.strips_open())
 	assert_false(shell._context_dock.page_open())
-	shell._on_toolbar(ToolBar.Btn.FACE)  # a mode with no options leaves the dock empty again
+	shell._router.on_toolbar(ToolBar.Btn.FACE)  # a mode with no options leaves the dock empty again
 	assert_false(shell._curve._curve_kind_panel.visible)
 	assert_false(shell._context_dock.visible)
 
@@ -1206,7 +1206,7 @@ func test_an_op_page_and_an_options_strip_are_open_together() -> void:
 	var shell := await _mount_shell()
 	_simplify_doc(shell)
 	shell._simplify.open()
-	shell._on_toolbar(ToolBar.Btn.CURVE)
+	shell._router.on_toolbar(ToolBar.Btn.CURVE)
 	await _await_frames(3)
 	var dock: ContextDock = shell._context_dock
 	assert_true(dock.page_open())
@@ -1221,11 +1221,11 @@ func test_an_op_page_and_an_options_strip_are_open_together() -> void:
 func test_the_angle_pickers_show_only_the_rows_that_mean_something() -> void:
 	var shell := await _mount_shell()
 	var chain: ChainSelectAnglePanel = shell._curve._chain_angle_panel
-	shell._on_toolbar(ToolBar.Btn.EDGE)
+	shell._router.on_toolbar(ToolBar.Btn.EDGE)
 	assert_true(chain.visible)
 	assert_true(chain.toggle_button().get_parent().visible)
 	assert_false(chain.handle_snap_toggle_button().get_parent().visible)
-	shell._on_toolbar(ToolBar.Btn.CURVE)
+	shell._router.on_toolbar(ToolBar.Btn.CURVE)
 	assert_true(chain.toggle_button().get_parent().visible)
 	assert_true(chain.handle_snap_toggle_button().get_parent().visible)
 	shell._tools.set_active(ToolController.Id.GRADIENT)
@@ -1233,7 +1233,7 @@ func test_the_angle_pickers_show_only_the_rows_that_mean_something() -> void:
 	assert_true(chain.visible)
 	assert_false(chain.toggle_button().get_parent().visible)  # no double-click chain-select under Gradient
 	assert_true(chain.handle_snap_toggle_button().get_parent().visible)
-	shell._on_toolbar(ToolBar.Btn.FACE)
+	shell._router.on_toolbar(ToolBar.Btn.FACE)
 	assert_false(chain.visible)
 
 

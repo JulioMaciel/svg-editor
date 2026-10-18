@@ -6,7 +6,7 @@ extends Node
 ## document / selection through `ToolContext`; the shell's hubs call `on_selection_changed`, `resync_flat_recolor`,
 ## `on_model_changed` and `cancel_live` in their usual order.
 
-signal toolbar_requested(btn: int)  ## a Paint-panel action button or the Paint key -> the shell's `_on_toolbar`
+signal toolbar_requested(btn: int)  ## a Paint-panel action button or the Paint key -> the shell's `ShellToolRouter.on_toolbar`
 
 const DOUBLE_PRESS_MS := 350  # window for a quick double-tap (GG) to register
 

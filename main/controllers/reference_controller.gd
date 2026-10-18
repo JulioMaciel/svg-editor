@@ -5,7 +5,7 @@ extends Node
 ## drag collapses to one on release. Reads the document through `ToolContext`.
 
 signal dirtied
-signal toolbar_requested(btn: int)  ## the panel's Move / Crop toggles and its activate request -> the shell's `_on_toolbar`
+signal toolbar_requested(btn: int)  ## the panel's Move / Crop toggles and its activate request -> the shell's `ShellToolRouter.on_toolbar`
 
 const DEFAULT_FIT_CELLS := 32  # fit size for a pasted image on a freeform doc (no content bbox to center against)
 const SCALE_STEP := 1.1  # per-click grow/shrink factor for the scale buttons

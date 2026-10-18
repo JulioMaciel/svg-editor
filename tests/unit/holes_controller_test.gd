@@ -10,7 +10,7 @@ func _nested(shell: EditorShell) -> Dictionary:
 	var layer: int = shell._doc.layers.order()[0]
 	var big := HolesFixture.square(shell._doc, layer, Vector2i(0, 0), 12, Color.RED)
 	var small := HolesFixture.square(shell._doc, layer, Vector2i(4, 4), 4, Color.BLUE)
-	shell._on_toolbar(ToolBar.Btn.SHAPE)
+	shell._router.on_toolbar(ToolBar.Btn.SHAPE)
 	shell._selection.select_only(SelectionModel.Kind.FACE, small)
 	await _await_frames(2)
 	return {"big": big, "small": small}
@@ -38,7 +38,7 @@ func test_a_refused_make_hole_pushes_no_undo_step_and_reaches_the_status_line() 
 	var shell := await _mount_shell()
 	var layer: int = shell._doc.layers.order()[0]
 	var lone := HolesFixture.square(shell._doc, layer, Vector2i(0, 0), 4, Color.RED)
-	shell._on_toolbar(ToolBar.Btn.SHAPE)
+	shell._router.on_toolbar(ToolBar.Btn.SHAPE)
 	shell._selection.select_only(SelectionModel.Kind.FACE, lone)
 	var v0 := shell._history.version()
 	var before := JSON.stringify(shell._doc.snapshot())
@@ -53,7 +53,7 @@ func test_release_hole_turns_every_hole_into_a_shape_in_one_undo_step() -> void:
 	var shell := await _mount_shell()
 	var layer: int = shell._doc.layers.order()[0]
 	var d := HolesFixture.donut(shell._doc, layer, Vector2i(0, 0), 12, 4, Color.RED)
-	shell._on_toolbar(ToolBar.Btn.SHAPE)
+	shell._router.on_toolbar(ToolBar.Btn.SHAPE)
 	shell._selection.select_only(SelectionModel.Kind.FACE, d["face"])
 	var v0 := shell._history.version()
 	shell._holes.release_holes()
@@ -69,7 +69,7 @@ func test_release_from_a_vertex_on_the_hole_ring() -> void:
 	var shell := await _mount_shell()
 	var layer: int = shell._doc.layers.order()[0]
 	var d := HolesFixture.donut(shell._doc, layer, Vector2i(0, 0), 12, 4, Color.RED)
-	shell._on_toolbar(ToolBar.Btn.VERTEX)
+	shell._router.on_toolbar(ToolBar.Btn.VERTEX)
 	shell._selection.select_only(SelectionModel.Kind.VERTEX, (d["hole"] as PackedInt32Array)[0])
 	shell._holes.refresh_enabled()
 	assert_false(shell._toolbar._release_hole_btn.disabled)
@@ -97,7 +97,7 @@ func test_the_buttons_follow_the_selection() -> void:
 func test_the_layers_panel_menu_acts_on_its_rows_in_any_edit_mode() -> void:
 	var shell := await _mount_shell()
 	var f := await _nested(shell)
-	shell._on_toolbar(ToolBar.Btn.VERTEX)  # no FACE selection: the row seed is what counts
+	shell._router.on_toolbar(ToolBar.Btn.VERTEX)  # no FACE selection: the row seed is what counts
 	shell._holes.make_hole_for([f["small"]] as Array[int])
 	assert_eq(shell._doc.faces.get_face(f["big"]).holes.size(), 1)
 	shell._holes.release_holes_for([f["big"]] as Array[int])

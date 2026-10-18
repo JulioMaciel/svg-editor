@@ -10,7 +10,7 @@ extends PanelContainer
 ## Joins the shared exclusive-tool ButtonGroup handed to _init (ToolBar.button_group(), the same
 ## resource PaintPanel already joins), so the whole app still has exactly one active tool with no
 ## cross-panel bookkeeping. Emits action_selected(btn) with a ToolBar.Btn value, wired to the shell's
-## _on_toolbar. Built in _init() rather than _ready() for the same off-tree-timing reason as
+## ShellToolRouter.on_toolbar. Built in _init() rather than _ready() for the same off-tree-timing reason as
 ## the other panels built in _init() (e.g. ViewOptionsPanel).
 
 signal action_selected(btn: int)

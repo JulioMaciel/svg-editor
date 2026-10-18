@@ -9,7 +9,7 @@ func test_log_to_clipboard_flushes_and_reports_the_live_selection() -> void:
 	var shell := await _mount_shell()
 	var layer_id: int = shell._doc.layers.order()[0]
 	var fid := TopologyOps.add_default_shape(shell._doc, Vector2i(4, 4), 2, layer_id, Color.RED)
-	shell._on_toolbar(ToolBar.Btn.FACE)
+	shell._router.on_toolbar(ToolBar.Btn.FACE)
 	shell._selection.select_only(SelectionModel.Kind.FACE, fid)
 	shell._doc_saver.mark_dirty()
 	shell._session_log.on_log_to_clipboard()
@@ -28,7 +28,7 @@ func _logging_shell(verbose: bool) -> Dictionary:
 	shell._session_log.on_verbose_log_toggled(verbose)
 	var layer_id: int = shell._doc.layers.order()[0]
 	var fid := TopologyOps.add_default_shape(shell._doc, Vector2i(4, 4), 2, layer_id, Color.RED)
-	shell._on_toolbar(ToolBar.Btn.FACE)
+	shell._router.on_toolbar(ToolBar.Btn.FACE)
 	shell._selection.select_only(SelectionModel.Kind.FACE, fid)
 	await _await_frames(3)  # the deferred [sel] trail, plus the Layers panel's deferred refresh + scroll frame
 	return {"shell": shell, "fid": fid}

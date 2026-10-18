@@ -109,7 +109,7 @@ func _simplify_doc(shell: EditorShell, n: int = 48) -> Dictionary:
 ## Enters Outline mode the way a click on the Mode bar's button does (a no-op when already in it).
 func _enter_outline(shell: EditorShell) -> void:
 	if not shell._outline.in_mode():
-		shell._on_toolbar(ToolBar.Btn.OUTLINE)
+		shell._router.on_toolbar(ToolBar.Btn.OUTLINE)
 
 
 
@@ -145,7 +145,7 @@ func _toolbar_shell(face_mode: bool, verbose: bool = false) -> Dictionary:
 	var layer_id: int = shell._doc.layers.order()[0]
 	var fid := TopologyOps.add_default_shape(shell._doc, Vector2i(4, 4), 2, layer_id, Color.RED)
 	if face_mode:
-		shell._on_toolbar(ToolBar.Btn.FACE)
+		shell._router.on_toolbar(ToolBar.Btn.FACE)
 		shell._selection.select_only(SelectionModel.Kind.FACE, fid)
 	await _await_frames(3)  # the deferred Layers-panel refresh + its scroll frame settle before capture
 	LogCapture.start(verbose)

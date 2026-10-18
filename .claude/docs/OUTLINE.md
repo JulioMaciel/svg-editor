@@ -124,7 +124,7 @@ fixed height (`TALL_BODY_H`), so flipping scope never resizes the canvas. **The 
 (`ToolController.set_outline_layers` → `EditTool.outline_layers`; `EditTool.unit()`): Shape picks whole shapes like Shape mode,
 Layer whole layers like Layer mode. `ToolController.edit_mode()` therefore answers the UNIT (SHAPE / LAYER) so every selection
 rule in the shell (`PanelSelection.resolve`, `SelectionReport`, the Layers rows, the toolbar gates) just works; the Mode bar and
-`_on_toolbar`'s re-click-to-toggle read `ui_edit_mode()` (OUTLINE).
+`ShellToolRouter.on_toolbar`'s re-click-to-toggle read `ui_edit_mode()` (OUTLINE).
 
 - **Shape face** (`ShapeOutlinePanel`, `ShapeOutlineFace.panel`) — the live outline of the selected shapes: width (px), align, join, cap
   (Lines), colour in the Controls zone; the readout names what the selection is and why **Expand to Shapes** is off when it is;

@@ -78,7 +78,7 @@ func set_shape_type(t: int) -> void:
 
 ## Right-click on the Add Capsule toolbar button toggles the next-placed capsule's orientation --
 ## see ToolBar.add_capsule_vertical_requested. Not persisted/settings-backed (unlike shape_type):
-## always resets to horizontal on deactivate/left-click, see deactivate() and editor_shell._on_toolbar.
+## always resets to horizontal on deactivate/left-click, see deactivate() and ShellToolRouter.on_toolbar.
 func set_capsule_vertical(v: bool) -> void:
 	if capsule_vertical == v:
 		return
