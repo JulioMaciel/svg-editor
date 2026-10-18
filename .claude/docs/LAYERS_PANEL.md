@@ -526,8 +526,8 @@ compound never shows its cut line outlined.
   of the layer and of its sub-layers, in paint order (layers bottom-first,
   Lines above faces), drawn from the cache under one union bbox (`_fill_layer_icon`, `LayerRow
   .icon_parts`), even while collapsed. A unit is looked up ONCE per pass however many pictures show it
-  (`_pass_hits`); a landing redraws its row/tile at once and every composite holding it once per frame
-  (`_icon_layers_of`, `_dirty_icons`).
+  (`_thumb.hits`); a landing redraws its row/tile at once and every composite holding it once per frame
+  (`_thumb.icon_layers_of`, `_thumb.dirty_icons`).
 - **Hover card** (`ui/shape_hover_card.gd`, `ShapeHoverCard`): after a 0.35 s dwell on a tile -- or on
   a list row's / layer row's ICON only, so scanning names never pops cards over the canvas -- a 160 px
   picture with the name, size in cells, layer path and badge notes, top-level and input-transparent,

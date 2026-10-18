@@ -340,25 +340,10 @@ var _view_bar := LayersViewBar.new()
 ## Whether the shapes on screen were built as grid tiles -- what `_on_view_changed` compares against to
 ## tell a mode switch (rebuild) from a size/columns change (reflow the live TileFlows only).
 var _built_grid := false
-## Grid view's per-shape art, rebuilt only when a shape's own geometry or paint changed.
-var _thumbs := ShapeThumbnail.Cache.new()
-## Builds missing / stale art a few ms per frame, on-screen items first (see ThumbnailScheduler) --
-## a refresh never builds a thumbnail itself.
-var _thumb_scheduler := ThumbnailScheduler.new()
-## One refresh pass's memo for the thumbnail cache (each layer's paint order, see
-## ShapeThumbnail.paint_order) -- read once per layer per pass however many compounds it holds.
-var _refresh_thumb_memo: Dictionary = {}
+## The pictures (LayersThumbs): cache, scheduler, pass lookups, layer composites.
+var _thumb: LayersThumbs
 ## Set only while `_refresh_local` runs -- tells the thumbnail cache the document cannot have changed.
 var _local_refresh := false
-## One pass's cache lookups, "S:<seed>" / "L:<line>" -> `Cache.lookup` result: a unit is shown by its
-## row or tile AND by its layer's composite icon, and must be looked up (fingerprinted) once.
-var _pass_hits: Dictionary[String, Dictionary] = {}
-## Each layer's composite-icon units in paint order ("S:<seed>" / "L:<line>"), and the reverse map a
-## landing thumbnail uses to find the icons it belongs to. Rebuilt every pass.
-var _icon_keys: Dictionary[int, Array] = {}
-var _icon_layers_of: Dictionary[String, Array] = {}
-## Layers whose composite icon must be redrawn once the landing thumbnails of this frame are in.
-var _dirty_icons: Dictionary[int, bool] = {}
 ## The hover card: shown after a dwell on a tile or a row's icon.
 var _hover_card: LayersHoverCard
 
@@ -369,14 +354,15 @@ func _init() -> void:
 	nav = LayersKeyNav.new(self)
 	_box = LayersBoxSelect.new(self)
 	_vis = LayersVisibility.new(self)
+	_thumb = LayersThumbs.new(self)
 	add_child(_view_bar)
 	_view_bar.changed.connect(_on_view_changed)
 	_view_bar.filter_changed.connect(_on_filter_changed)
 	_view_bar.expand_all_requested.connect(_on_expand_all)
-	add_child(_thumb_scheduler)
-	_thumb_scheduler.setup(_thumbs, func() -> Rect2:
+	add_child(_thumb.scheduler)
+	_thumb.scheduler.setup(_thumb.cache, func() -> Rect2:
 		return _scroll.get_global_rect() if _scroll != null and _scroll.is_inside_tree() else Rect2())
-	_thumb_scheduler.built.connect(_on_thumb_built)
+	_thumb.scheduler.built.connect(_thumb.on_built)
 	add_child(_box.overlay)
 
 
@@ -427,8 +413,8 @@ func set_asset_key(key: String) -> void:
 	_selected_layer_ids = (state.get("selected_layer_ids", {}) as Dictionary).duplicate()
 	_range_anchor = {}
 	_auto_expanded_layers.clear()
-	_thumbs.clear()  # another asset's shapes -- its ids mean nothing here
-	_thumb_scheduler.cancel_all()
+	_thumb.cache.clear()  # another asset's shapes -- its ids mean nothing here
+	_thumb.scheduler.cancel_all()
 	_canvas_hover = {"kind": "", "id": -1}
 	_drop_all_rows()  # ...and nor do its rows: no hover, flash or rename carries over to a new asset
 	_emit_panel_selection()
@@ -615,14 +601,14 @@ func refresh(doc: AssetDocument, active_id: int, selected_faces: Array[int] = []
 	_highlight = ShapeHighlight.new(doc, sel_faces, sel_edges, sel_verts, sel_lines)
 	_refresh_shapes_memo.clear()  # a pass reads the document as it is NOW -- see _refresh_layer_shapes
 	_refresh_parts = {}
-	_refresh_thumb_memo = {}
+	_thumb.memo = {}
 	_built_grid = _view_bar.is_grid()
-	_thumbs.begin_pass(not _local_refresh)
+	_thumb.cache.begin_pass(not _local_refresh)
 	_pass_nodes = {}
 	_pass_list = []
-	_pass_hits = {}
-	_icon_keys = {}
-	_icon_layers_of = {}
+	_thumb.hits = {}
+	_thumb.icon_keys = {}
+	_thumb.icon_layers_of = {}
 	_filt.shown = 0
 	_filt.memo = {}
 	var order := doc.layers.order()
@@ -638,9 +624,9 @@ func refresh(doc: AssetDocument, active_id: int, selected_faces: Array[int] = []
 	_commit_pass()
 	_refresh_shapes_memo.clear()
 	_refresh_parts = {}
-	_refresh_thumb_memo = {}
-	_pass_hits = {}
-	_thumbs.prune(doc)
+	_thumb.memo = {}
+	_thumb.hits = {}
+	_thumb.cache.prune(doc)
 	_scroll_to_selected_row()
 
 
@@ -869,7 +855,7 @@ func _add_layer_row(layer_id: int, l: LayerData, show_all: bool = false) -> void
 	var row := _make_row(layer_id, l, _selected_layer_ids.has(layer_id), not shapes.is_empty() or not sub_layers.is_empty() or not lines.is_empty(), expanded)
 	row.set_indent(indent)
 	row.set_band(_layer_band(layer_id))
-	_fill_layer_icon(row, layer_id)
+	_thumb.fill_layer_icon(row, layer_id)
 	_pass_list.append(row)
 	if not expanded:
 		return
@@ -970,7 +956,7 @@ func _line_entries(layer_id: int) -> Array[Dictionary]:
 
 ## Grid view: the layer's shape entries as tiles in one TileFlow (a shape's Outline is part of its
 ## tile's picture, never a tile of its own), then its Lines as tiles -- the list's own order. Each
-## tile's art comes from `_thumbs`; a missing or stale one is queued on `_thumb_scheduler` and drawn as
+## tile's art comes from `_thumb.cache`; a missing or stale one is queued on `_thumb.scheduler` and drawn as
 ## it was (or a placeholder) until it lands.
 func _add_tiles(layer_id: int, entries: Array[Dictionary], line_entries: Array[Dictionary], indent: float) -> void:
 	if entries.is_empty() and line_entries.is_empty():
@@ -990,106 +976,12 @@ func _add_tiles(layer_id: int, entries: Array[Dictionary], line_entries: Array[D
 
 
 # --- Thumbnails: tiles, row icons, layer composites ---------------------------------------------
-## This pass's cache lookup of shape unit `seed_id` -- once per pass however many pictures show it; a
-## missing or stale unit is queued on the scheduler (re-queued with `item`, when given, so an on-screen
-## row or tile builds first).
-func _shape_hit(seed_id: int, members: Array[int], item: Control) -> Dictionary:
-	var key := "S:%d" % seed_id
-	var hit: Dictionary = _pass_hits.get(key, {})
-	if hit.is_empty():
-		hit = _thumbs.lookup(_doc, seed_id, members, _refresh_thumb_memo)
-		_pass_hits[key] = hit
-	if not bool(hit["fresh"]) and (item != null or not _thumb_scheduler.is_queued("shape", seed_id)):
-		_thumb_scheduler.request_shape(_doc, seed_id, members, item)
-	return hit
 
 
-## `_shape_hit`'s Line twin.
-func _line_hit(line_id: int, item: Control) -> Dictionary:
-	var key := "L:%d" % line_id
-	var hit: Dictionary = _pass_hits.get(key, {})
-	if hit.is_empty():
-		hit = _thumbs.lookup_line(_doc, line_id)
-		_pass_hits[key] = hit
-	if not bool(hit["fresh"]) and (item != null or not _thumb_scheduler.is_queued("line", line_id)):
-		_thumb_scheduler.request_line(_doc, line_id, item)
-	return hit
 
 
-static func _members_of(entry: Dictionary) -> Array[int]:
-	var members: Array[int] = []
-	for m: int in (entry["member_ids"] as Array):
-		members.append(m)
-	return members
 
 
-## Layer `layer_id`'s composite icon: every unit of the layer and of its sub-layers, in paint order
-## (layers bottom-first, a unit's Outline already behind its own shape, a layer's Lines above its faces),
-## drawn from the cache as the pictures land. Records which units the icon holds, so a landing redraws it.
-func _fill_layer_icon(row: LayerRow, layer_id: int) -> void:
-	var keys: Array[String] = []
-	var family: Dictionary[int, bool] = {layer_id: true}
-	for sub_id in _doc.layers.children_of(layer_id):
-		family[sub_id] = true
-	for lid in _doc.layers.order():  # bottom-first: paint order
-		if not family.has(lid):
-			continue
-		for shape in _refresh_layer_shapes(lid):
-			var seed_id: int = shape["seed_id"]
-			_shape_hit(seed_id, _members_of(shape), null)
-			keys.append("S:%d" % seed_id)
-		for line_id in _doc.lines.ids_in_layer(lid):
-			_line_hit(line_id, null)
-			keys.append("L:%d" % line_id)
-	_icon_keys[layer_id] = keys
-	for key in keys:
-		if not _icon_layers_of.has(key):
-			_icon_layers_of[key] = []
-		(_icon_layers_of[key] as Array).append(layer_id)
-	_set_layer_icon(row, keys)
-
-
-## Draws layer `row`'s composite from whatever the cache holds for `keys` now.
-func _set_layer_icon(row: LayerRow, keys: Array) -> void:
-	var parts: Array[Dictionary] = []
-	var pending := false
-	for key: String in keys:
-		var id := int(key.substr(2))
-		var thumb: Dictionary = _thumbs.cached(id) if key.begins_with("S:") else _thumbs.cached_line(id)
-		if not thumb.is_empty():
-			parts.append(thumb)
-		if _thumb_scheduler.is_queued("shape" if key.begins_with("S:") else "line", id):
-			pending = true
-	row.set_icon(parts, pending)
-
-
-## A thumbnail landed (ThumbnailScheduler): every live picture of that unit takes it -- its row or
-## tile (and that tile's grid, when the relative scale may have moved), and, once per frame, every
-## layer composite that holds it.
-func _on_thumb_built(kind: String, id: int, thumb: Dictionary) -> void:
-	for child in _items():
-		var look: TileLook = null
-		if kind == "shape" and child is ShapeItem and (child as ShapeItem).seed_id == id:
-			(child as ShapeItem).set_thumb(thumb)
-			look = (child as ShapeItem).look
-		elif kind == "line" and child is LineItem and (child as LineItem).line_id == id:
-			(child as LineItem).set_thumb(thumb)
-			look = (child as LineItem).look
-		if look != null and child.get_parent() is TileFlow:
-			_apply_extent(child.get_parent() as TileFlow)
-	var key := ("S:%d" if kind == "shape" else "L:%d") % id
-	for layer_id: int in _icon_layers_of.get(key, []):
-		_dirty_icons[layer_id] = true
-	if not _dirty_icons.is_empty():
-		_update_dirty_icons.call_deferred()
-
-
-func _update_dirty_icons() -> void:
-	for layer_id: int in _dirty_icons:
-		var row := _layer_row_for(layer_id)
-		if row != null:
-			_set_layer_icon(row, _icon_keys.get(layer_id, []))
-	_dirty_icons.clear()
 
 
 ## Relative-scale mode (LayersViewBar): every tile of `flow` spans the largest side of any unit in it,
@@ -1357,21 +1249,21 @@ func _make_shape_row(layer_id: int, item: Dictionary, is_last: bool = true) -> L
 	row.set_indent(item["indent"])
 	row.set_band(_layer_band(layer_id))
 	row.set_is_last(is_last)
-	_apply_thumb(row, row.look, _shape_hit(row.seed_id, _members_of(item), row))
+	_apply_thumb(row, row.look, _thumb.shape_hit(row.seed_id, _thumb.members_of(item), row))
 	return row
 
 
 func _make_shape_tile(layer_id: int, item: Dictionary) -> ShapeTile:
 	var tile := _take("T:%d" % int(item["seed_id"]), func() -> Control: return _wire_shape_item(ShapeTile.new())) as ShapeTile
 	_make_shape_item(tile, layer_id, item)
-	_apply_thumb(tile, tile.look, _shape_hit(tile.seed_id, _members_of(item), tile))
+	_apply_thumb(tile, tile.look, _thumb.shape_hit(tile.seed_id, _thumb.members_of(item), tile))
 	return tile
 
 
 func _make_line_tile(layer_id: int, line_id: int, fallback_name: String) -> LineTile:
 	var tile := _take("M:%d" % line_id, func() -> Control: return _wire_line_item(LineTile.new())) as LineTile
 	_make_line_item(tile, layer_id, line_id, fallback_name)
-	_apply_thumb(tile, tile.look, _line_hit(line_id, tile))
+	_apply_thumb(tile, tile.look, _thumb.line_hit(line_id, tile))
 	return tile
 
 
@@ -1480,7 +1372,7 @@ func _make_line_row(layer_id: int, line_id: int, indent: float, fallback_name: S
 	_make_line_item(row, layer_id, line_id, fallback_name)
 	row.set_indent(indent)
 	row.set_band(_layer_band(layer_id))
-	_apply_thumb(row, row.look, _line_hit(line_id, row))
+	_apply_thumb(row, row.look, _thumb.line_hit(line_id, row))
 	return row
 
 

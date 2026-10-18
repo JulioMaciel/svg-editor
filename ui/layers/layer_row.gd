@@ -130,7 +130,7 @@ func _name_x() -> float:
 
 
 ## The layer's composite icon: every unit and Line of the layer (and its sub-layers) in paint order,
-## each `{"art", "bbox", "lum", "area"}` from the thumbnail cache -- see LayersPanel._fill_layer_icon.
+## each `{"art", "bbox", "lum", "area"}` from the thumbnail cache -- see LayersPanel._thumb.fill_layer_icon.
 ## `pending` = some of its units are still building.
 var _icon_parts: Array[Dictionary] = []
 var _icon_pending := false

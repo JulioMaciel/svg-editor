@@ -3603,7 +3603,7 @@ func _expand_first_layer(panel: LayersPanel) -> void:
 	row.size = Vector2(200.0, LayerRow.ROW_H)
 	row._gui_input(_click(Vector2(LayerRow.CHEVRON_X, 13.0)))
 	await _await_frames(1)
-	panel._thumb_scheduler.flush()  # thumbnails build progressively -- land them all for the asserts
+	panel._thumb.scheduler.flush()  # thumbnails build progressively -- land them all for the asserts
 
 
 func _shape_rows(panel: LayersPanel) -> Array[LayerShapeRow]:
@@ -3792,7 +3792,7 @@ func test_grid_view_shows_lines_as_tiles() -> void:
 	panel._view_bar.set_mode(LayersViewBar.Mode.GRID)
 	var s := _one_line_expanded(panel)
 	await _await_frames(1)
-	panel._thumb_scheduler.flush()
+	panel._thumb.scheduler.flush()
 	var tile: LineTile = null
 	for child in panel._items():
 		assert_false(child is LayerLineRow)
@@ -3947,16 +3947,16 @@ func test_thumbnails_are_rebuilt_only_for_a_changed_shape() -> void:
 	var s := _grid_three_shapes(panel)
 	await _expand_first_layer(panel)
 	var doc: AssetDocument = s["doc"]
-	var built := panel._thumbs.builds
+	var built := panel._thumb.cache.builds
 	assert_eq(built, 3)
 	panel.refresh(doc, s["id"])
-	assert_eq(panel._thumbs.builds, built)
+	assert_eq(panel._thumb.cache.builds, built)
 	doc.faces.set_fill(s["b"], Color.WHITE)
 	panel.refresh(doc, s["id"])
-	assert_eq(panel._thumbs.builds, built)  # queued, not built during the refresh
+	assert_eq(panel._thumb.cache.builds, built)  # queued, not built during the refresh
 	assert_true(_tile_for(panel, s["b"]).look.pending)
-	panel._thumb_scheduler.flush()
-	assert_eq(panel._thumbs.builds, built + 1)
+	panel._thumb.scheduler.flush()
+	assert_eq(panel._thumb.cache.builds, built + 1)
 	assert_false(_tile_for(panel, s["b"]).look.pending)
 
 
@@ -3968,13 +3968,13 @@ func test_a_refresh_queues_thumbnails_instead_of_building_them() -> void:
 	var s := _grid_three_shapes(panel)
 	panel._expanded[s["id"]] = true
 	panel.refresh(s["doc"], s["id"])
-	assert_eq(panel._thumbs.builds, 0)
-	assert_eq(panel._thumb_scheduler.pending(), 3)
+	assert_eq(panel._thumb.cache.builds, 0)
+	assert_eq(panel._thumb.scheduler.pending(), 3)
 	for t in _tiles(panel):
 		assert_false(t.has_art())
 		assert_true(t.look.pending)
 	await _await_frames(3)
-	assert_eq(panel._thumb_scheduler.pending(), 0)
+	assert_eq(panel._thumb.scheduler.pending(), 0)
 	for t in _tiles(panel):
 		assert_true(t.has_art())
 
@@ -4002,12 +4002,12 @@ func test_a_tile_click_rebuild_skips_the_thumbnail_fingerprints() -> void:
 	_mount(panel)
 	var s := _grid_three_shapes(panel)
 	await _expand_first_layer(panel)
-	var fingerprints := panel._thumbs.fingerprints
+	var fingerprints := panel._thumb.cache.fingerprints
 	_press_tile(_tile_for(panel, s["a"]), _click(Vector2(20.0, 40.0)))
 	await _await_frames(1)
-	assert_eq(panel._thumbs.fingerprints, fingerprints)
+	assert_eq(panel._thumb.cache.fingerprints, fingerprints)
 	panel.refresh(s["doc"], s["id"])
-	assert_eq(panel._thumbs.fingerprints, fingerprints + 3)
+	assert_eq(panel._thumb.cache.fingerprints, fingerprints + 3)
 
 
 func test_adopting_another_asset_forgets_the_thumbnails() -> void:
@@ -4015,9 +4015,9 @@ func test_adopting_another_asset_forgets_the_thumbnails() -> void:
 	_mount(panel)
 	_grid_three_shapes(panel)
 	await _expand_first_layer(panel)
-	assert_gt(panel._thumbs.size(), 0)
+	assert_gt(panel._thumb.cache.size(), 0)
 	panel.set_asset_key("another")
-	assert_eq(panel._thumbs.size(), 0)
+	assert_eq(panel._thumb.cache.size(), 0)
 
 
 ## The view bar is parented at construction, so a panel freed without ever entering the tree takes
@@ -4136,7 +4136,7 @@ func test_list_rows_show_an_icon_left_of_the_name() -> void:
 	_mount(panel)
 	_two_shapes_expanded(panel)
 	await _await_frames(1)
-	panel._thumb_scheduler.flush()
+	panel._thumb.scheduler.flush()
 	var rows := _shape_rows(panel)
 	assert_eq(rows.size(), 2)
 	for r in rows:
@@ -4156,7 +4156,7 @@ func test_a_layer_icon_composites_its_units_and_sub_layers() -> void:
 	var sub := doc.layers.add_sub_layer(id, "Group")
 	TopologyOps.add_default_shape(doc, Vector2i(20, 0), 2, sub, Color.BLUE)
 	panel.refresh(doc, id)  # collapsed
-	panel._thumb_scheduler.flush()
+	panel._thumb.scheduler.flush()
 	await _await_frames(1)  # composites redraw once per frame of landings
 	var row := _layer_row_for(panel, id)
 	assert_eq(row.icon_parts().size(), 3)
@@ -4177,7 +4177,7 @@ func test_the_hover_card_shows_for_a_tile_and_a_row_icon_only() -> void:
 	assert_false(panel._hover_card.card.is_showing())
 	panel._view_bar.set_mode(LayersViewBar.Mode.LIST)
 	await _await_frames(1)
-	panel._thumb_scheduler.flush()
+	panel._thumb.scheduler.flush()
 	var row := _shape_rows(panel)[0]
 	row.size = Vector2(240, LayerShapeRow.ROW_H)
 	assert_false(panel._hover_card.try_show(row, Vector2(row._name_x() + 10.0, 13.0)))

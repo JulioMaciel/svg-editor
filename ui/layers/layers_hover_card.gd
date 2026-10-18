@@ -112,7 +112,7 @@ func content(item: Control) -> Dictionary:
 			return {}
 		var shapes := 0
 		var lines_n := 0
-		for key: String in _panel._icon_keys.get(row.layer_id, []):
+		for key: String in _panel._thumb.icon_keys.get(row.layer_id, []):
 			if key.begins_with("S:"):
 				shapes += 1
 			else:
