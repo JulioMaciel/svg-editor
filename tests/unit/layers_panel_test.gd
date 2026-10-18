@@ -4170,20 +4170,20 @@ func test_the_hover_card_shows_for_a_tile_and_a_row_icon_only() -> void:
 	await _expand_first_layer(panel)
 	var tile := _tile_for(panel, s["a"])
 	tile.size = Vector2(64, 64)
-	assert_true(panel._card_try_show(tile, Vector2(30, 30)))
-	assert_true(panel._card.is_showing())
-	assert_eq(panel._card.title(), tile._name)
-	panel._card_hide()
-	assert_false(panel._card.is_showing())
+	assert_true(panel._hover_card.try_show(tile, Vector2(30, 30)))
+	assert_true(panel._hover_card.card.is_showing())
+	assert_eq(panel._hover_card.card.title(), tile._name)
+	panel._hover_card.hide()
+	assert_false(panel._hover_card.card.is_showing())
 	panel._view_bar.set_mode(LayersViewBar.Mode.LIST)
 	await _await_frames(1)
 	panel._thumb_scheduler.flush()
 	var row := _shape_rows(panel)[0]
 	row.size = Vector2(240, LayerShapeRow.ROW_H)
-	assert_false(panel._card_try_show(row, Vector2(row._name_x() + 10.0, 13.0)))
-	assert_false(panel._card.is_showing())
-	assert_true(panel._card_try_show(row, row.icon_rect().get_center()))
-	assert_true(panel._card.is_showing())
+	assert_false(panel._hover_card.try_show(row, Vector2(row._name_x() + 10.0, 13.0)))
+	assert_false(panel._hover_card.card.is_showing())
+	assert_true(panel._hover_card.try_show(row, row.icon_rect().get_center()))
+	assert_true(panel._hover_card.card.is_showing())
 
 
 ## A press on the item hides the card (and cancels a dwell).
@@ -4194,9 +4194,9 @@ func test_a_press_hides_the_hover_card() -> void:
 	await _expand_first_layer(panel)
 	var tile := _tile_for(panel, s["a"])
 	tile.size = Vector2(64, 64)
-	panel._card_try_show(tile, Vector2(30, 30))
+	panel._hover_card.try_show(tile, Vector2(30, 30))
 	_press_tile(tile, _click(Vector2(30, 30)))
-	assert_false(panel._card.is_showing())
+	assert_false(panel._hover_card.card.is_showing())
 
 
 # --- Interaction: filter, expand all, Ctrl+wheel, arrows, box select -------------------------------

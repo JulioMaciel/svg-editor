@@ -359,15 +359,12 @@ var _icon_keys: Dictionary[int, Array] = {}
 var _icon_layers_of: Dictionary[String, Array] = {}
 ## Layers whose composite icon must be redrawn once the landing thumbnails of this frame are in.
 var _dirty_icons: Dictionary[int, bool] = {}
-## The hover card (ShapeHoverCard): shown after CARD_DWELL_SEC on a tile or a row's icon.
-var _card := ShapeHoverCard.new()
-var _card_timer := Timer.new()
-var _card_item: WeakRef  # the item the dwell is running for
-const CARD_DWELL_SEC := 0.35
-const CARD_POLL_SEC := 0.15  # a list row: re-check while hovered until the mouse is on its icon
+## The hover card: shown after a dwell on a tile or a row's icon.
+var _hover_card: LayersHoverCard
 
 
 func _init() -> void:
+	_hover_card = LayersHoverCard.new(self)
 	add_child(_view_bar)
 	_view_bar.changed.connect(_on_view_changed)
 	_view_bar.filter_changed.connect(_on_filter_changed)
@@ -376,11 +373,7 @@ func _init() -> void:
 	_thumb_scheduler.setup(_thumbs, func() -> Rect2:
 		return _scroll.get_global_rect() if _scroll != null and _scroll.is_inside_tree() else Rect2())
 	_thumb_scheduler.built.connect(_on_thumb_built)
-	add_child(_card)
 	add_child(_box_overlay)
-	_card_timer.one_shot = true
-	_card_timer.timeout.connect(_on_card_timer)
-	add_child(_card_timer)
 
 
 func _notification(what: int) -> void:
@@ -394,7 +387,7 @@ func _ready() -> void:
 	_scroll = ScrollContainer.new()
 	_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-	_scroll.get_v_scroll_bar().value_changed.connect(func(_v: float) -> void: _card_hide())
+	_scroll.get_v_scroll_bar().value_changed.connect(func(_v: float) -> void: _hover_card.hide())
 	_scroll.gui_input.connect(_on_scroll_input)  # Ctrl+wheel tile size, box select (see _on_scroll_input)
 	add_child(_scroll)
 	_list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -595,7 +588,7 @@ func clear_preview_alpha() -> void:
 
 func refresh(doc: AssetDocument, active_id: int, selected_faces: Array[int] = [], selected_edges: Array[int] = [], selected_vertices: Array[int] = [], selected_lines: Array[int] = []) -> void:
 	_refresh_gen += 1
-	_card_hide()
+	_hover_card.hide()
 	_doc = doc
 	_active_id = active_id
 	_last_sel_faces = selected_faces
@@ -1208,7 +1201,7 @@ var _box_overlay := LayersBoxOverlay.new()
 
 
 func _box_begin(global_pos: Vector2, additive: bool) -> void:
-	_card_hide()
+	_hover_card.hide()
 	_box_press = true
 	_box_active = false
 	_box_additive = additive
@@ -1432,119 +1425,15 @@ func _line_item_for(line_id: int) -> LineItem:
 
 
 # --- Hover card (ShapeHoverCard) ----------------------------------------------------------------
-## An item was entered: (re)starts the dwell for it, hiding any card shown for another one.
-func _card_arm(item: Control) -> void:
-	_card.hide_card()
-	_card_item = weakref(item)
-	if _card_timer.is_inside_tree():
-		_card_timer.start(CARD_DWELL_SEC)
 
 
-## An item was left: the card (or the dwell) for it goes.
-func _card_disarm(item: Control) -> void:
-	var cur := _card_current()
-	if cur == null or cur == item:
-		_card_hide()
 
 
-## Hides the card and cancels any dwell -- a press, a drag, a scroll, a refresh.
-func _card_hide() -> void:
-	if _card_timer.is_inside_tree():
-		_card_timer.stop()
-	_card.hide_card()
-	_card_item = null
 
 
-func _card_current() -> Control:
-	return _card_item.get_ref() as Control if _card_item != null else null
 
 
-## The dwell ran out: shows the card if the mouse is still on the item -- on a list row, on its icon
-## (re-checked while it stays hovered: scanning names must not pop cards over the canvas).
-func _on_card_timer() -> void:
-	var item := _card_current()
-	if item == null or not item.is_inside_tree() or not (item as PanelRow)._hovered:
-		_card_hide()
-		return
-	if not _card_try_show(item, item.get_local_mouse_position()):
-		_card_timer.start(CARD_POLL_SEC)
 
-
-## Shows `item`'s card if `local_mouse` is on its hot spot (`_card_hot_rect`); false when it is not
-## (the caller keeps polling). An item with no picture yet shows nothing, but counts as handled.
-func _card_try_show(item: Control, local_mouse: Vector2) -> bool:
-	var hot := _card_hot_rect(item)
-	if not hot.has_point(local_mouse):
-		return false
-	var content := _card_content(item)
-	if content.is_empty():
-		return true
-	_card.show_card(Rect2(item.get_global_rect().position + hot.position, hot.size), get_global_rect().position.x,
-		content["parts"], content["title"], content["lines"])
-	return true
-
-
-## Where on `item` the card answers: a row's icon, a whole tile.
-func _card_hot_rect(item: Control) -> Rect2:
-	if item is LayerShapeRow:
-		return (item as LayerShapeRow).icon_rect()
-	if item is LayerLineRow:
-		return (item as LayerLineRow).icon_rect()
-	if item is LayerRow:
-		return (item as LayerRow).icon_rect()
-	return Rect2(Vector2.ZERO, item.size)
-
-
-## `{"parts", "title", "lines"}` for `item`'s card, `{}` when it has no picture yet.
-func _card_content(item: Control) -> Dictionary:
-	if item is ShapeItem:
-		var si := item as ShapeItem
-		if not si.look.has_art():
-			return {}
-		var lines := PackedStringArray([si.look.size_text(), _layer_path(si.layer_id)])
-		var badges := si._badge_tooltip()
-		if not badges.is_empty():
-			lines.append(badges)
-		var parts: Array[Dictionary] = [_look_part(si.look)]
-		return {"parts": parts, "title": si._name, "lines": lines}
-	if item is LineItem:
-		var li := item as LineItem
-		if not li.look.has_art():
-			return {}
-		var parts: Array[Dictionary] = [_look_part(li.look)]
-		return {"parts": parts, "title": li._name, "lines": PackedStringArray(["Line  ·  " + li.look.size_text(), _layer_path(li.layer_id)])}
-	if item is LayerRow:
-		var row := item as LayerRow
-		var parts := row.icon_parts()
-		var box := ThumbnailPainter.union_bbox(parts)
-		if not box.has_area():
-			return {}
-		var shapes := 0
-		var lines_n := 0
-		for key: String in _icon_keys.get(row.layer_id, []):
-			if key.begins_with("S:"):
-				shapes += 1
-			else:
-				lines_n += 1
-		var count := "%d shape%s" % [shapes, "" if shapes == 1 else "s"]
-		if lines_n > 0:
-			count += ", %d line%s" % [lines_n, "" if lines_n == 1 else "s"]
-		return {"parts": parts, "title": _layer_path(row.layer_id),
-			"lines": PackedStringArray([count, "%s×%s cells" % [TileLook._cells(box.size.x), TileLook._cells(box.size.y)]])}
-	return {}
-
-
-static func _look_part(look: TileLook) -> Dictionary:
-	return {"art": look.art, "bbox": look.bbox, "lum": look.lum, "area": 1.0}
-
-
-## "Layer" or "Parent / Sub-layer" -- where a unit lives.
-func _layer_path(layer_id: int) -> String:
-	var l: LayerData = _doc.layers.get_layer(layer_id) if _doc != null else null
-	if l == null:
-		return ""
-	var parent: LayerData = _doc.layers.get_layer(l.parent_id) if l.parent_id != -1 else null
-	return l.name if parent == null else "%s / %s" % [parent.name, l.name]
 
 
 # --- Row reuse (reconcile) ----------------------------------------------------------------------
@@ -1659,7 +1548,7 @@ func _make_row(layer_id: int, l: LayerData, is_active: bool, has_shapes: bool, e
 func _new_layer_row() -> Control:
 	var row := LayerRow.new()
 	row.selected.connect(func() -> void:
-		_card_hide()
+		_hover_card.hide()
 		_on_layer_row_selected(row.layer_id))
 	row.multi_toggle_requested.connect(func() -> void: _on_layer_row_multi_toggle(row.layer_id))
 	row.range_select_requested.connect(func() -> void: _range_select({"kind": "layer", "layer_id": row.layer_id}))
@@ -1675,10 +1564,10 @@ func _new_layer_row() -> Control:
 	row.chevron_toggled.connect(func() -> void: _toggle_expanded(row.layer_id))
 	row.hover_entered.connect(func() -> void:
 		layer_hover_requested.emit(row.layer_id)
-		_card_arm(row))
+		_hover_card.arm(row))
 	row.hover_exited.connect(func() -> void:
 		shape_hover_cleared.emit()
-		_card_disarm(row))
+		_hover_card.disarm(row))
 	return row
 
 
@@ -1767,19 +1656,19 @@ func _make_shape_item(row: ShapeItem, layer_id: int, item: Dictionary) -> void:
 ## `layer_id`/`seed_id` when it fires (see `_nodes`). Returns `row`.
 func _wire_shape_item(row: ShapeItem) -> ShapeItem:
 	row.pressed.connect(func() -> void:
-		_card_hide()
+		_hover_card.hide()
 		_on_shape_row_selected(row.layer_id, row.seed_id))
 	row.drag_started.connect(func() -> void:
-		_card_hide()
+		_hover_card.hide()
 		_shape_drag_began = true)
 	row.range_select_requested.connect(func() -> void: _range_select({"kind": "shape", "layer_id": row.layer_id, "seed_id": row.seed_id}))
 	row.alt_select_requested.connect(func() -> void: _on_shape_alt_select(row.layer_id, row.seed_id))
 	row.hover_entered.connect(func() -> void:
 		shape_hover_requested.emit(row.seed_id)
-		_card_arm(row))
+		_hover_card.arm(row))
 	row.hover_exited.connect(func() -> void:
 		shape_hover_cleared.emit()
-		_card_disarm(row))
+		_hover_card.disarm(row))
 	row.toggled_visible.connect(func(on: bool) -> void: _on_shape_eye_toggled(row.layer_id, row.seed_id, on))
 	row.solo_requested.connect(func() -> void: _on_leaf_eye_solo("shape", row.layer_id, row.seed_id))
 	row.rename_committed.connect(func(t: String) -> void: shape_rename_requested.emit(row.seed_id, t))
@@ -1933,10 +1822,10 @@ func _make_line_item(row: LineItem, layer_id: int, line_id: int, fallback_name: 
 ## Routes a new Line row's or tile's gestures, once -- the Line twin of `_wire_shape_item`.
 func _wire_line_item(row: LineItem) -> LineItem:
 	row.pressed.connect(func() -> void:
-		_card_hide()
+		_hover_card.hide()
 		_on_line_row_selected(row.layer_id, row.line_id))
-	row.hover_entered.connect(func() -> void: _card_arm(row))
-	row.hover_exited.connect(func() -> void: _card_disarm(row))
+	row.hover_entered.connect(func() -> void: _hover_card.arm(row))
+	row.hover_exited.connect(func() -> void: _hover_card.disarm(row))
 	row.toggled_visible.connect(func(on: bool) -> void: _on_line_eye_toggled(row.layer_id, row.line_id, on))
 	row.solo_requested.connect(func() -> void: _on_leaf_eye_solo("line", row.layer_id, row.line_id))
 	row.rename_committed.connect(func(t: String) -> void: line_rename_requested.emit(row.line_id, t))
