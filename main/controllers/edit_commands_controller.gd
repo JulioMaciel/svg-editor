@@ -140,6 +140,32 @@ func nudge(dir: Vector2i) -> void:
 	_ctx.end_change()
 
 
+## Ctrl+A: selects everything the current Edit mode picks (its unit -- vertices, edges, shapes, layers), through the same
+## `EditMarquee` a box-select uses, so visibility, lock and edit-scope rules hold. Replaces the selection.
+func select_all() -> void:
+	var doc := _ctx.doc
+	if doc == null or doc.is_svg() or tools.active_id() != ToolController.Id.EDIT:
+		status_refusal.emit("Select all: pick an Edit mode on a grid asset first")
+		return
+	_ctx.selection.clear()
+	EditMarquee.apply(_ctx, tools.edit_mode(), Vector2(-1.0e6, -1.0e6), Vector2(1.0e6, 1.0e6))
+	DebugLog.line("[select-all] unit=%d n=%d" % [tools.edit_mode(), _ctx.selection.count()])
+
+
+## Bounding box (grid cells) of every vertex the selection touches; a zero Rect2 when nothing is selected.
+func selection_bounds() -> Rect2:
+	var vset := _selected_vertex_set()
+	if vset.is_empty():
+		return Rect2()
+	var rect := Rect2()
+	var first := true
+	for vid in vset:
+		var p := _ctx.doc.vertices.get_pos(int(vid))
+		rect = Rect2(p, Vector2.ZERO) if first else rect.expand(p)
+		first = false
+	return rect
+
+
 func copy_selection() -> void:
 	if _ctx.selection.is_empty():
 		status_refusal.emit("Copy: nothing selected")

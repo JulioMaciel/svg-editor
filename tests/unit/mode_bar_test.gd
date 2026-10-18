@@ -67,12 +67,16 @@ func test_joins_the_toolbars_exclusive_group() -> void:
 func test_mode_buttons_advertise_number_shortcuts() -> void:
 	var mb := ModeBar.new()
 	_mount(mb)
-	# The vertex/edge/face modes bind to 1/2/3 — the tooltip surfaces them.
-	assert_eq(mb.button_for(ToolBar.Btn.VERTEX).tooltip_text, "Vertex " + RichTooltip.key("(1)"))
-	assert_eq(mb.button_for(ToolBar.Btn.EDGE).tooltip_text, "Edge " + RichTooltip.key("(2)"))
-	assert_eq(mb.button_for(ToolBar.Btn.FACE).tooltip_text, "Face " + RichTooltip.key("(3)"))
-	var curve_tip := "Curve %s\nCycle kind: %s" % [RichTooltip.key("(5)"), RichTooltip.key("Shift+0")]
-	assert_eq(mb.button_for(ToolBar.Btn.CURVE).tooltip_text, curve_tip)
+	# The tooltip's shortcut line follows the live binding (ToolButton.set_keys), not a typed-in key.
+	mb.refresh_keycaps(ShortcutMap.new())
+	assert_contains(mb.button_for(ToolBar.Btn.VERTEX).tooltip_text, "Shortcut: 1")
+	assert_contains(mb.button_for(ToolBar.Btn.EDGE).tooltip_text, "Shortcut: 2")
+	assert_contains(mb.button_for(ToolBar.Btn.FACE).tooltip_text, "Shortcut: 3")
+	assert_contains(mb.button_for(ToolBar.Btn.CURVE).tooltip_text, "Cycle kind: " + RichTooltip.key("Shift+0"))
+	var rebound := ShortcutMap.new()
+	rebound.rebind(ShortcutActions.MODE_VERTEX, PackedInt32Array([KEY_Q | KEY_MASK_CTRL]))
+	mb.refresh_keycaps(rebound)
+	assert_contains(mb.button_for(ToolBar.Btn.VERTEX).tooltip_text, "Ctrl+Q")
 
 
 func test_refresh_keycaps_covers_every_mode_button() -> void:

@@ -97,6 +97,15 @@ A page opening or closing changes `_canvas_host`'s height, and so does the Mode 
 - Carried over from the filters: chips live in a fixed-column GridContainer (never an HFlowContainer); a rebuild
   must `remove_child` BEFORE `queue_free`.
 
+## Keyboard contract for pages (2026-10-18)
+
+- **Enter** on the canvas presses the open page's primary button when it is shown and enabled (`ContextDock.apply_open_page`,
+  from `GESTURE_CONFIRM`; KP Enter too); with no page open or Apply disabled it falls through to the tool gesture.
+- **Esc** closes every page: Subtract / Simplify / Fit / target-op cancel, then the Layer Outline draft revert, and the Grid
+  Filter / SVG Filter / SVG Colors pages close (before Esc would clear the selection they made).
+- A page's Apply that takes seconds runs through `ShellBusy.run` (status "X: working...", busy cursor, one frame, then the
+  op; headless runs at once). A new slow op wraps its `apply` the same way.
+
 ## Not built (candidates)
 
 A vertical resize grip on the dock's top edge (`DockResizeHandle` would take an axis and a

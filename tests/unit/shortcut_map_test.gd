@@ -163,3 +163,17 @@ func test_outline_mode_key_survives_a_rebind_round_trip() -> void:
 	sm2.load()
 	assert_eq(sm2.resolve(KEY_L | KEY_MASK_ALT), ShortcutActions.MODE_OUTLINE)
 	assert_eq(sm2.resolve(KEY_0), &"")
+
+
+func test_standard_editor_keys_are_bound_by_default() -> void:
+	var sm := ShortcutMap.new()
+	assert_eq(sm.resolve(KEY_A | KEY_MASK_CTRL), ShortcutActions.SEL_ALL)
+	assert_eq(sm.resolve(KEY_F), ShortcutActions.VIEW_FRAME_SELECTION)
+	assert_eq(sm.resolve(KEY_0 | KEY_MASK_CTRL), ShortcutActions.VIEW_FIT)
+	assert_eq(sm.resolve(KEY_EQUAL | KEY_MASK_CTRL), ShortcutActions.VIEW_ZOOM_IN)
+	assert_eq(sm.resolve(KEY_MINUS | KEY_MASK_CTRL), ShortcutActions.VIEW_ZOOM_OUT)
+	assert_eq(sm.resolve(KEY_4 | KEY_MASK_ALT), ShortcutActions.VIEW_SHOW_GRID)
+	assert_eq(sm.resolve(KEY_6 | KEY_MASK_ALT), ShortcutActions.VIEW_SHOW_SEAMS)
+	assert_eq(sm.resolve(KEY_LEFT), ShortcutActions.NUDGE_LEFT)
+	assert_eq(sm.resolve(KEY_DOWN | KEY_MASK_SHIFT), ShortcutActions.NUDGE_DOWN)
+	assert_eq(sm.resolve(KEY_KP_ENTER), ShortcutActions.GESTURE_CONFIRM)

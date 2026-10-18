@@ -119,6 +119,10 @@ func _arm_ghost() -> void:
 ## selection, edit focus and Layers-panel highlights pointing at vertices / faces the fit removed:
 ## `apply_ui` -- the undo path's own filter -- drops them BEFORE end_change().
 func apply() -> void:
+	await ShellBusy.run(self, "Fit Canvas: working...", status_message, _apply_now)
+
+
+func _apply_now() -> void:
 	if _ctx.doc == null or _ctx.doc.is_svg():
 		return
 	var p := FitCanvas.plan(_ctx.doc, panel.target_cells(), panel.strength(), panel.whole_cells())

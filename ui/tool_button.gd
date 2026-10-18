@@ -10,13 +10,18 @@ enum Glyph { ADD, VERTEX, EDGE, FACE, SHAPE, CURVE, LAYER, PAINT, GRADIENT, PATT
 const BTN_SIZE := Vector2(96, 52)
 
 var _view: _Glyph
+var _base_tip: String = ""  ## the tooltip without its shortcut line (`set_keys` appends that)
+var _key_names: PackedStringArray = PackedStringArray()
+var _blocked_reason: String = ""
 
 
 func setup(glyph: int, label: String, keys: PackedStringArray, tip: String) -> void:
 	toggle_mode = true
 	focus_mode = Control.FOCUS_NONE
 	custom_minimum_size = BTN_SIZE
-	tooltip_text = tip
+	_base_tip = tip
+	_key_names = keys
+	_recompose_tip()
 	add_theme_stylebox_override(&"pressed", ThemeProvider.make_tool_active_style())
 	add_theme_stylebox_override(&"hover_pressed", ThemeProvider.make_tool_active_style())
 
@@ -39,9 +44,33 @@ func _make_custom_tooltip(for_text: String) -> Object:
 
 ## Replace the shortcut keycap labels (after a rebind) and repaint.
 func set_keys(keys: PackedStringArray) -> void:
+	_key_names = keys
+	_recompose_tip()
 	if _view != null:
 		_view.keys = keys
 		_view.queue_redraw()
+
+
+## Replaces the tooltip body (a button whose tip depends on state); the shortcut line follows the live binding.
+func set_tip(tip: String) -> void:
+	_base_tip = tip
+	_recompose_tip()
+
+
+## Why the button is greyed out RIGHT NOW (the gate's own refusal text), shown under the tooltip; "" = no reason shown.
+func set_blocked(reason: String) -> void:
+	_blocked_reason = reason
+	_recompose_tip()
+
+
+func _recompose_tip() -> void:
+	tooltip_text = _base_tip
+	if _base_tip.is_empty():
+		return
+	if not _key_names.is_empty():
+		tooltip_text += "\n" + RichTooltip.key("Shortcut: " + " / ".join(_key_names))
+	if not _blocked_reason.is_empty():
+		tooltip_text += "\n" + RichTooltip.req("Unavailable now: " + _blocked_reason)
 
 
 ## Swaps the drawn glyph for a ShapeTypes polygon (e.g. the Add button morphing to the shape that's

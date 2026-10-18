@@ -275,6 +275,10 @@ func on_pick_changed() -> void:
 ## debounce); the precondition check runs BEFORE begin_change(), which snapshots unconditionally, so a
 ## no-op Apply leaves no dead undo step.
 func apply() -> void:
+	await ShellBusy.run(self, "Subtract: working...", status_message, _apply_now)
+
+
+func _apply_now() -> void:
 	if _ctx.doc == null or _ctx.doc.is_svg():
 		return
 	var z := z_mode

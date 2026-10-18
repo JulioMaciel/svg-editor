@@ -54,7 +54,8 @@ func refresh_enabled() -> void:
 	var gated := _scope.face_shape_layer_mode() and not _ctx.selection.is_empty()
 	_toolbar.set_mirror_shape_enabled(gated)
 	_toolbar.set_flip_shape_enabled(gated)
-	_toolbar.set_select_by_color_enabled(_scope.face_shape_mode() and select_by_color_refusal().is_empty())
+	var color_why := "Switch to Face or Shape mode" if not _scope.face_shape_mode() else select_by_color_refusal()
+	_toolbar.set_select_by_color_enabled(color_why.is_empty(), color_why)
 	_toolbar.set_make_shape_enabled(_ctx.selection.of_kind(SelectionModel.Kind.VERTEX).size() >= 3)
 	_toolbar.set_split_enabled(_scope.vertex_mode() and split_target() != -1)
 

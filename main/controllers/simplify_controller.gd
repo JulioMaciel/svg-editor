@@ -170,6 +170,10 @@ func scope() -> Array[int]:
 ## BEFORE begin_change() so a no-op Apply leaves no dead undo step, and closes the panel before mutating
 ## because end_change() fires _after_model_change synchronously (Subtract's discipline verbatim).
 func apply() -> void:
+	await ShellBusy.run(self, "Simplify: working...", status_message, _apply_now)
+
+
+func _apply_now() -> void:
 	if _ctx.doc == null or _ctx.doc.is_svg():
 		return
 	var picked := scope()

@@ -432,3 +432,48 @@ func test_restoring_an_svg_asset_onto_a_taken_key_keeps_the_hidden_suffix_last()
 	assert_true(shell._store.has("vector_restored_svg"))
 	assert_eq(shell._store.name_of("vector_restored_svg"), "vector_restored")
 
+
+
+## --- A -> B -> A within a session (AssetSessions) ---------------------------------------------------
+
+func _store_blank_grid(shell: Node, key: String) -> void:
+	var doc := AssetDocument.new()
+	doc.name = key
+	shell._store.serialize(key, doc)
+
+
+func test_switching_away_and_back_keeps_undo_selection_and_camera() -> void:
+	var shell := await _mount_shell()
+	var a: String = shell._current_key
+	var fid := TopologyOps.add_default_shape(shell._doc, Vector2i(8, 8), 2, shell._doc.layers.order()[0], Color.RED)
+	shell._ctx.begin_change("Test edit")
+	shell._doc.faces.get_face(fid).fill = Color.BLUE
+	shell._ctx.end_change()
+	shell._selection.select_only(SelectionModel.Kind.FACE, fid)
+	shell._canvas.set_view_center(Vector2(12, 9), 3.0)
+	shell._save()
+	_store_blank_grid(shell, "other")
+	shell._do_open("other")
+	assert_false(shell._history.can_undo(), "the other asset starts with a clean history")
+	shell._do_open(a)
+	assert_true(shell._history.can_undo(), "A's undo survived the round trip")
+	assert_eq(shell._history.undo_label(), "Test edit")
+	assert_eq(shell._selection.of_kind(SelectionModel.Kind.FACE), [fid])
+	assert_eq(shell._canvas.view_center_cell(), Vector2(12, 9))
+	assert_lt(absf(shell._canvas.get_zoom() - 3.0), 0.001)
+
+
+func test_an_asset_changed_behind_the_editors_back_loses_its_remembered_session() -> void:
+	var shell := await _mount_shell()
+	var a: String = shell._current_key
+	shell._ctx.begin_change("Test edit")
+	shell._ctx.end_change()
+	shell._save()
+	_store_blank_grid(shell, "other")
+	shell._do_open("other")
+	var rewritten := AssetDocument.new()
+	rewritten.name = a
+	TopologyOps.add_default_shape(rewritten, Vector2i(8, 8), 2, rewritten.layers.order()[0], Color.RED)
+	shell._store.serialize(a, rewritten)
+	shell._do_open(a)
+	assert_false(shell._history.can_undo(), "stale history would undo into the wrong art")

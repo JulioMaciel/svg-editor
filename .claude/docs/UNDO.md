@@ -146,6 +146,15 @@ and render category; reference-image opacity; and the mass texture unlink behind
 
 ---
 
+## Per-asset history within a session (2026-10-18)
+
+`_adopt_document` no longer wipes the history: the outgoing asset's `History`, selection, Edit mode and camera are
+stashed in `AssetSessions` (`_stash_session`, last 5 assets) and handed back when it is reopened (`_restore_session`, after
+`_refresh_for_document` framed the default view), so A -> B -> A keeps A's undo. Only while the asset still has the content
+it left with (`AssetStore.content_hash`): a rename, Replace, bin restore or a re-conversion drops the stale state instead of
+undoing into other art. A new `History.new()` is made for the incoming asset (never `clear()` -- the stashed one is the
+outgoing asset's). Nothing is persisted.
+
 ## `_undo` / `_redo` invariants
 
 1. **Cancel live sessions before capturing `current`.** `_cancel_live_sessions()` runs first.

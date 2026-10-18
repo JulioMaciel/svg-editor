@@ -225,6 +225,10 @@ func refresh_preview() -> void:
 ## no dead undo step; the panel stays open). The panel closes and the pick disarms BEFORE the mutation:
 ## end_change() fires _after_model_change synchronously. One undo step; selects the result.
 func apply() -> void:
+	await ShellBusy.run(self, "Working...", status_message, _apply_now)
+
+
+func _apply_now() -> void:
 	if _ctx.doc == null or _ctx.doc.is_svg() or active_op == -1:
 		return
 	var op := active_op

@@ -27,6 +27,17 @@ const _TOOLTIP := {
 	Option.DECIMAL_GRID: "Show 0.1-cell decimal sub-grid while editing",
 }
 
+## Option -> the rebindable action that toggles it (tooltips name the live key).
+const _ACTION := {
+	Option.GRID: ShortcutActions.VIEW_SHOW_GRID,
+	Option.EDGES: ShortcutActions.VIEW_SHOW_EDGES,
+	Option.SEAMS: ShortcutActions.VIEW_SHOW_SEAMS,
+	Option.VERTICES: ShortcutActions.VIEW_SHOW_VERTICES,
+	Option.CURVE_HANDLES: ShortcutActions.VIEW_SHOW_CURVE_HANDLES,
+	Option.TILE_GRID: ShortcutActions.VIEW_SHOW_TILE_GRID,
+	Option.DECIMAL_GRID: ShortcutActions.VIEW_SHOW_DECIMAL_GRID,
+}
+
 var _buttons: Dictionary = {}  # Option -> Button
 
 
@@ -65,6 +76,14 @@ func _set_pressed_silent(opt: int, on: bool) -> void:
 ## Test seam: the toggle Button for a given Option, so tests can drive/inspect it directly.
 func button_for(opt: int) -> Button:
 	return _buttons[opt]
+
+
+## After a rebind (and at boot): each tooltip names the key currently bound to its toggle.
+func refresh_keys(shortcuts: ShortcutMap) -> void:
+	for opt: int in _buttons:
+		var keys := shortcuts.display_strings(_ACTION[opt])
+		var b: Button = _buttons[opt]
+		b.tooltip_text = _TOOLTIP[opt] if keys.is_empty() else "%s  [%s]" % [_TOOLTIP[opt], " / ".join(keys)]
 
 
 func _make_button(opt: int) -> Button:

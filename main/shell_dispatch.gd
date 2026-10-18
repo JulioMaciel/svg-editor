@@ -81,8 +81,18 @@ func build() -> Dictionary[StringName, Callable]:
 	d[ShortcutActions.VIEW_GRADIENT_ANGLE_SNAP] = _shell._curve.toggle_gradient_angle_snap
 	d[ShortcutActions.VIEW_SHOW_DECIMAL_GRID] = func() -> void: _shell._view_prefs.toggle_option(ViewOptionsPanel.Option.DECIMAL_GRID)
 	d[ShortcutActions.VIEW_CENTER] = _shell._view_prefs.center_view
+	d[ShortcutActions.VIEW_FIT] = _shell._view_prefs.fit_view
+	d[ShortcutActions.VIEW_FRAME_SELECTION] = _shell._view_prefs.frame_selection
+	d[ShortcutActions.VIEW_ZOOM_IN] = func() -> void: _shell._view_prefs.zoom_step(1)
+	d[ShortcutActions.VIEW_ZOOM_OUT] = func() -> void: _shell._view_prefs.zoom_step(-1)
+	d[ShortcutActions.VIEW_SHOW_GRID] = func() -> void: _shell._view_prefs.toggle_option(ViewOptionsPanel.Option.GRID)
+	d[ShortcutActions.VIEW_SHOW_SEAMS] = func() -> void: _shell._view_prefs.toggle_option(ViewOptionsPanel.Option.SEAMS)
+	d[ShortcutActions.SEL_ALL] = _shell._commands.select_all
 	d[ShortcutActions.GESTURE_CANCEL] = _shell._on_escape
 	d[ShortcutActions.GESTURE_CONFIRM] = func() -> void:
+		if _shell._context_dock.apply_open_page():  # an open dock page's Apply wins over a tool gesture
+			DebugLog.line("[confirm] applied the open page")
+			return
 		_shell._tools.confirm_active()
 		_shell._ref.sync_toggles()
 	d[ShortcutActions.NUDGE_LEFT] = func() -> void: _shell._commands.nudge(Vector2i(-1, 0))

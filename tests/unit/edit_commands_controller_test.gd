@@ -260,3 +260,44 @@ func test_undo_with_nothing_to_undo_says_so() -> void:
 		shell._undo()
 	shell._undo()
 	assert_eq(shell._status._action_result.text, "Nothing to undo")
+
+
+func test_select_all_selects_the_current_modes_unit() -> void:
+	var shell := await _mount_shell()
+	var layer_id: int = shell._doc.layers.order()[0]
+	TopologyOps.add_default_shape(shell._doc, Vector2i(8, 8), 2, layer_id, Color.RED)
+	TopologyOps.add_default_shape(shell._doc, Vector2i(20, 20), 2, layer_id, Color.BLUE)
+	shell._tools.set_edit_mode(EditTool.Mode.SHAPE)
+	shell._selection.clear()
+	shell._commands.select_all()
+	assert_eq(shell._selection.of_kind(SelectionModel.Kind.FACE).size(), 2)
+
+
+func test_select_all_without_an_edit_mode_refuses() -> void:
+	var shell := await _mount_shell()
+	shell._tools.deactivate_all()
+	var refused: Array[String] = []
+	shell._commands.status_refusal.connect(func(text: String) -> void: refused.append(text))
+	shell._commands.select_all()
+	assert_eq(refused.size(), 1)
+
+
+func test_selection_bounds_covers_every_touched_vertex() -> void:
+	var shell := await _mount_shell()
+	var layer_id: int = shell._doc.layers.order()[0]
+	var fid := TopologyOps.add_default_shape(shell._doc, Vector2i(8, 8), 2, layer_id, Color.RED)  # corners (6,6)-(10,10)
+	shell._selection.select_only(SelectionModel.Kind.FACE, fid)
+	assert_eq(shell._commands.selection_bounds(), Rect2(6, 6, 4, 4))
+	shell._selection.clear()
+	assert_eq(shell._commands.selection_bounds(), Rect2())
+
+
+func test_enter_presses_the_open_pages_apply_and_esc_closes_filter_pages() -> void:
+	var shell := await _mount_shell()
+	var layer_id: int = shell._doc.layers.order()[0]
+	TopologyOps.add_default_shape(shell._doc, Vector2i(8, 8), 2, layer_id, Color.RED)
+	assert_false(shell._context_dock.apply_open_page(), "no page open: Enter falls through to the tool gesture")
+	shell._grid_filter.open()
+	assert_true(shell._grid_filter.panel.visible)
+	shell._on_escape()
+	assert_false(shell._grid_filter.panel.visible, "Esc closes the Grid Filter page")

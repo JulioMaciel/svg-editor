@@ -476,9 +476,11 @@ func set_release_hole_enabled(enabled: bool) -> void:
 
 
 ## Enables the Focus Bench button: the open document is a grid asset with at least one shape (`FocusBenchController.refusal`).
-func set_focus_bench_enabled(enabled: bool) -> void:
+## `why` (the gate's refusal text) is shown in the tooltip while the button is greyed out.
+func set_focus_bench_enabled(enabled: bool, why: String = "") -> void:
 	if _focus_bench_btn != null:
 		_focus_bench_btn.disabled = not enabled
+		_focus_bench_btn.set_blocked("" if enabled else why)
 
 
 func focus_bench_button() -> ToolButton:
@@ -487,9 +489,10 @@ func focus_bench_button() -> ToolButton:
 
 ## Greys out the Select by Color button -- shell calls this on every selection change, enabled only in Face or
 ## Shape mode with a solid-painted shape selected (SelectByColor.refusal).
-func set_select_by_color_enabled(enabled: bool) -> void:
+func set_select_by_color_enabled(enabled: bool, why: String = "") -> void:
 	if _select_by_color_btn != null:
 		_select_by_color_btn.disabled = not enabled
+		_select_by_color_btn.set_blocked("" if enabled else why)
 
 
 ## Greys out the Hull button -- shell calls this on every selection change, enabled only in Face or
@@ -505,7 +508,7 @@ func set_hull_enabled(enabled: bool) -> void:
 func set_hull_delete(on: bool) -> void:
 	if _hull_btn != null:
 		_hull_btn.set_variant(on)
-		_hull_btn.tooltip_text = _hull_tip(on)
+		_hull_btn.set_tip(_hull_tip(on))
 
 
 func _hull_tip(delete_originals: bool) -> String:
@@ -548,7 +551,7 @@ func set_target_op_pressed(op: int) -> void:
 func set_grow_delete(on: bool) -> void:
 	if _grow_btn != null:
 		_grow_btn.set_variant(on)
-		_grow_btn.tooltip_text = _grow_tip(on)
+		_grow_btn.set_tip(_grow_tip(on))
 
 
 func _grow_tip(delete_others: bool) -> String:

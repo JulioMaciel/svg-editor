@@ -3,6 +3,9 @@ extends RefCounted
 ## The persisted View settings: seeding the canvas and the View Options panel at boot, the panel's toggles and the keyboard
 ## counterparts (Alt+1/2/3/5), the tile-grid scale picker, Center View and the tiling preview. A friend of EditorShell.
 
+## Wheel notches one Ctrl+= / Ctrl+- press zooms: a key press is a bigger step than a single wheel click.
+const KEY_ZOOM_NOTCHES := 3
+
 var _shell: EditorShell
 
 
@@ -59,6 +62,27 @@ func on_tile_grid_scale_chosen(cells: int) -> void:
 func center_view() -> void:
 	_shell._canvas.center_on_content(_shell._canvas_host.size)
 	DebugLog.line("[view] center zoom=%s" % DebugLog.num(_shell._canvas.get_zoom()))
+
+
+## Ctrl+0: the initial framing again (a bounded asset fits its extent, a freeform one its content), zoom included.
+func fit_view() -> void:
+	_shell._canvas.frame_default_view(_shell._canvas_host.size)
+	DebugLog.line("[view] fit zoom=%s" % DebugLog.num(_shell._canvas.get_zoom()))
+
+
+## F: frames the selection (its vertices' bounding box) with a 1-cell margin, the tighter axis wins.
+func frame_selection() -> void:
+	if _shell._selection.is_empty():
+		_shell._status.set_action_error("Frame selection: nothing selected")
+		return
+	var rect: Rect2 = _shell._commands.selection_bounds()
+	_shell._canvas.frame_rect(_shell._canvas_host.size, rect)
+	DebugLog.line("[view] frame selection zoom=%s" % DebugLog.num(_shell._canvas.get_zoom()))
+
+
+## Ctrl+= / Ctrl+-: one wheel notch per call toward the canvas centre (`CanvasInput.WHEEL_ZOOM_STEP`, the wheel's own step).
+func zoom_step(notches: int) -> void:
+	_shell._canvas.zoom_at(_shell._canvas.size * 0.5, pow(CanvasInput.WHEEL_ZOOM_STEP, notches * KEY_ZOOM_NOTCHES))
 
 
 ## View Options panel toggle — persists the pref and applies it to the canvas immediately.

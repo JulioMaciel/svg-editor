@@ -518,14 +518,14 @@ func test_arrows_over_the_layers_panel_navigate_instead_of_nudging() -> void:
 	var fid := _shape_in(shell)
 	var vid := int(shell._doc.faces.get_face(fid).loop[0])
 	shell._selection.add(SelectionModel.Kind.VERTEX, vid)
-	shell._layers._mouse_over = false
-	shell._unhandled_key_input(_arrow(KEY_RIGHT))
-	assert_true(shell._layers.nav.cursor.is_empty())  # the panel stayed out of it
-	var before := shell._doc.vertices.get_pos(vid)
+	var start := shell._doc.vertices.get_pos(vid)
 	shell._layers._mouse_over = true
 	shell._unhandled_key_input(_arrow(KEY_RIGHT))
 	assert_false(shell._layers.nav.cursor.is_empty())
-	assert_eq(shell._doc.vertices.get_pos(vid), before)  # ...and nothing was nudged
+	assert_eq(shell._doc.vertices.get_pos(vid), start)  # navigated, nothing was nudged
+	shell._layers._mouse_over = false
+	shell._unhandled_key_input(_arrow(KEY_RIGHT))
+	assert_ne(shell._doc.vertices.get_pos(vid), start)  # the mouse elsewhere: the arrow is the canvas nudge (bound by default)
 
 
 ## --- SVG asset kind ------------------------------------------------------------------------------

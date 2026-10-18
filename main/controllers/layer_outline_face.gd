@@ -69,6 +69,10 @@ func on_layers_paste_requested(ids: Array[int]) -> void:
 ## ONE undo step and selects every new outline shape. A refused layer is skipped and named in the status line,
 ## flashed and logged.
 func apply_layers(ids: Array[int], recipe: OutlineRecipe, what: String) -> void:
+	await ShellBusy.run(_page, "Layer Outline: working...", _page.status_message, _apply_layers_now.bind(ids, recipe, what))
+
+
+func _apply_layers_now(ids: Array[int], recipe: OutlineRecipe, what: String) -> void:
 	var doc := _ctx.doc
 	if session.is_open() and ids.has(session.layer_id):
 		close()  # its draft is about to be replaced under it
@@ -512,6 +516,10 @@ func _report(p: Dictionary, mode: int) -> String:
 ## plan the preview already made -- Add, Update (the draft is the layer's recipe: regenerate from the art) and Apply
 ## alike, one undo step each.
 func on_apply() -> void:
+	await ShellBusy.run(_page, "Layer Outline: working...", _page.status_message, _on_apply_now)
+
+
+func _on_apply_now() -> void:
 	var doc := _ctx.doc
 	if not session.is_open() or doc == null:
 		return

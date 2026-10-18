@@ -14,6 +14,7 @@ var _doc: AssetDocument
 var _store: AssetStore  # every asset, resident in memory — see AssetStore/AssetStoreIO
 var _selection := SelectionModel.new()
 var _history := History.new()
+var _sessions := AssetSessions.new()  # per-asset undo / selection / camera for A -> B -> A within this session
 var _ctx := ToolContext.new()
 var _tools: ToolController
 var _active_layer: int = 0
@@ -326,6 +327,7 @@ func _wire_panels() -> void:
 	_mode_bar.action_selected.connect(_router.on_toolbar)
 
 	_mode_bar.refresh_keycaps(_shortcuts)
+	_view_options.refresh_keys(_shortcuts)
 	_paint.refresh_keycaps(_shortcuts)
 	_tex_ws.attach_ui(_textures, _textures_dock, _texture_graph)
 	_paint.connect_textures(_textures)
@@ -509,16 +511,49 @@ func _adopt_new_asset(doc: AssetDocument, key: String) -> void:
 ## outgoing autosave, rebinds ctx / canvas, re-syncs history, selection and every panel.
 func _adopt_document(doc: AssetDocument, key: String) -> void:
 	_save()  # flush any pending autosave for the outgoing doc before it's replaced
+	_stash_session(key)
 	_doc = doc
 	_ctx.doc = doc
-	_history.clear()
+	_history = History.new()
+	_ctx.history = _history
 	_selection.clear()
 	_current_key = key
 	_doc_saver.dirty = false
 	_layers.set_asset_key(key)
 	_refresh_for_document()
+	_restore_session(key)
 	_assets.refresh_filesystem()
 
+
+## The outgoing asset's undo history, selection, Edit mode and camera go to `_sessions` (called while `_doc` is still the
+## outgoing one, after its save): reopening it within this session puts them back (`_restore_session`).
+func _stash_session(incoming_key: String) -> void:
+	if _doc == null or _current_key.is_empty() or _current_key == incoming_key or not _store.has(_current_key):
+		return
+	_sessions.stash(_current_key, _store.content_hash(_current_key), {
+		"history": _history,
+		"ui": _capture_ui_state(),
+		"mode": _tools.ui_edit_mode() if _tools.active_id() == ToolController.Id.EDIT else -1,
+		"center": _canvas.view_center_cell(),
+		"zoom": _canvas.get_zoom(),
+	})
+
+
+## The other half, run after `_refresh_for_document` has framed the document by default. Only while the asset still has the
+## content it left with (`AssetSessions`).
+func _restore_session(key: String) -> void:
+	var s := _sessions.take(key, _store.content_hash(key))
+	if s.is_empty():
+		return
+	_history = s["history"]
+	_ctx.history = _history
+	if not _doc.is_svg():
+		var mode: int = s["mode"]
+		if mode != -1:
+			_tools.set_edit_mode(mode)
+		_apply_ui_state(s["ui"])
+	_canvas.set_view_center(s["center"], s["zoom"])
+	DebugLog.line("[session] restored %s (undo=%s)" % [key, _history.can_undo()])
 
 ## Re-scans the open document for stray geometry (OrphanScan) and pushes it to the canvas's red marks. Cheap and linear,
 ## so it runs after EVERY model change, undo / redo included.
@@ -807,6 +842,16 @@ func _on_escape() -> void:
 	if _target_ops.panel != null and _target_ops.panel.visible:
 		_target_ops.cancel()  # and the target-op panel (Grow, ...)
 		return
+	# The filter / colour pages own no live preview: Esc just closes them (before it would clear the selection they made).
+	if _grid_filter.panel != null and _grid_filter.panel.visible:
+		_grid_filter.close()
+		return
+	if _svg_filter.panel != null and _svg_filter.panel.visible:
+		_svg_filter.close()
+		return
+	if _svg_colors.panel != null and _svg_colors.panel.visible:
+		_svg_colors.close()
+		return
 	if _outline.handle_escape():
 		return  # the Layer Outline draft reverted (the mode stays; a second Esc falls through)
 	if _tools.cancel_active():
@@ -841,6 +886,7 @@ func _on_canvas_cell_px_changed(px: int) -> void:
 func _refresh_keycaps() -> void:
 	_toolbar.refresh_keycaps(_shortcuts)
 	_mode_bar.refresh_keycaps(_shortcuts)
+	_view_options.refresh_keys(_shortcuts)
 	_paint.refresh_keycaps(_shortcuts)
 
 
@@ -868,7 +914,8 @@ func _refresh_op_gates() -> void:
 	_target_ops.refresh_enabled()
 	_subtract.refresh_enabled()
 	_simplify.refresh_enabled()
-	_toolbar.set_focus_bench_enabled(FocusBenchController.refusal(_doc).is_empty())
+	var bench_why := FocusBenchController.refusal(_doc)
+	_toolbar.set_focus_bench_enabled(bench_why.is_empty(), bench_why)
 
 
 ## TargetPick changed (a target set, the pick armed or ended): mirror it to the canvas and the panel.

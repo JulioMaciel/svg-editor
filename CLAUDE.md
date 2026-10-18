@@ -174,6 +174,9 @@ build_exe.ps1                     # release -> build\svg-editor.exe (PCK embedde
   that fails says so there and retries on its own (`Autosaver.retry_failed`).
 - **Dock fields give the keyboard back** (2026-10-18): `FocusHandback` (Enter / Esc / slider release; a canvas press
   too) so mode digits, WASD and Del work right after editing a field. New fields are covered automatically.
+- **Per-asset session memory + busy feedback** (2026-10-18): switching assets keeps the outgoing one's undo / selection / mode / camera for the
+  session (`AssetSessions`, content-checked; `UNDO.md`). A synchronous op that can freeze the UI wraps its `apply` in `ShellBusy.run`.
+  New destructive/slow ops pass a label to `begin_change(label)`. `CONTEXT_DOCK.md`
 - **Every toolbar action logs** (user rule, 2026-09-27): one compact `[tag]` line per action at baseline, id
   lists via `verbose_line`, `DebugLog` notation, agent-facing, no prose. A new toolbar feature adds its lines
   and its row in `SESSION_LOG.md` "Toolbar coverage".

@@ -63,6 +63,21 @@ func page_open() -> bool:
 	return _any_visible(_pages)
 
 
+## Enter on the canvas: presses the open page's primary button (Apply) when it is shown and enabled. False when no page
+## is open or Apply is still disabled (a refusal is explained on the page itself, so Enter then does nothing).
+func apply_open_page() -> bool:
+	for page in _pages:
+		var ctx_page := page as ContextPage
+		if ctx_page == null or not ctx_page.visible:
+			continue
+		var apply := ctx_page.apply_button()
+		if apply == null or not apply.is_visible_in_tree() or apply.disabled:
+			continue
+		apply.pressed.emit()
+		return true
+	return false
+
+
 func strips_open() -> bool:
 	return _any_visible(_strips)
 
