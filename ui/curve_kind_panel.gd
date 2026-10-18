@@ -39,7 +39,7 @@ extends ContextStrip
 ##   4-direction mirror popup was a different (and much narrower) idea of copying a curve; those 4
 ##   directions survive only as the rebindable MIRROR_CURVE_* shortcut actions.
 ##
-## - Then the two checkboxes, both about how a bend-handle drag rounds (EditTool._drag_handle):
+## - Then the two checkboxes, both about how a bend-handle drag rounds (CurveHandleGesture.drag):
 ##   - "Snap Handle Angle" (ctx.curve_angle_snap, opt-in) rounds the handle's angle around its own
 ##     anchor to a fixed increment -- same idea GradientSnapPanel's identically-named checkbox applies
 ##     to the gradient direction handle, sharing the same adjustable increment (see the angle pickers

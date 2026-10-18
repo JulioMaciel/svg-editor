@@ -158,7 +158,7 @@ func _on_curve_kind_picked(kind: int) -> void:
 
 
 func _on_curve_mirror_ends_requested() -> void:
-	tools.edit_tool().mirror_curve_to_other_end()
+	tools.edit_tool().curve.mirror_to_other_end()
 
 
 ## The busiest selected edge's coincident-curve candidate count (0 greys Match out); also keeps the rotation honest --

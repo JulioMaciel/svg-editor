@@ -45,7 +45,7 @@ func reset(defer: bool) -> void:
 ## one's, just one axis, or neither -- and each axis's match is independently flagged "outside" when
 ## its candidate isn't part of own_shape (the dragged shape's own other vertices), so the
 ## canvas can render the vertical/horizontal guide in different colors. "Best" = smallest on-screen
-## offset, within _tool.ctx.canvas.world_align_tol(). Feeds the matched line(s) + every in-scope candidate
+## offset, within ctx.canvas.world_align_tol(). Feeds the matched line(s) + every in-scope candidate
 ## lying on them (not just the nearest, split same-shape/outside) to the canvas guide overlay on
 ## every call, clearing it when nothing qualifies.
 func apply(delta: Vector2) -> Vector2:
@@ -169,7 +169,7 @@ func apply_layer(delta: Vector2) -> Vector2:
 
 
 ## Layer mode's dragged side (see apply_layer): the bounding box of everything this drag
-## moves, plus which layers own it -- both snapshotted once at gesture start, mirroring _tool._orig_pos's
+## moves, plus which layers own it -- both snapshotted once at gesture start, mirroring _orig_pos's
 ## own convention. Cheap enough to always compute; only Layer mode reads it back.
 func snapshot_box() -> void:
 	layers.clear()
@@ -196,13 +196,13 @@ func snapshot_box() -> void:
 
 
 ## Candidate vertices this MOVE gesture's alignment snapping can match against: every vertex NOT in
-## this drag's own _tool._move_vertices, scoped like _box_vertices (CanvasView.is_in_edit_scope) --
+## this drag's own _move_vertices, scoped like EditMarquee._box_vertices (CanvasView.is_in_edit_scope) --
 ## EXCEPT when the Layers panel has no selection (has_edit_focus() is
 ## false): is_in_edit_scope's normal "empty focus = everywhere in scope" would make alignment snap
 ## against the WHOLE document, which this feature deliberately narrows to just the active layer
 ## instead (layer_vertex_ids) -- a one-off deviation from every other is_in_edit_scope caller's
 ## semantics, scoped only to this feature. Snapshotted once at MOVE-gesture start, mirroring
-## _tool._move_vertices/_tool._orig_pos's own snapshot convention. Also snapshots own_shape -- every
+## _move_vertices/_orig_pos's own snapshot convention. Also snapshots own_shape -- every
 ## vertex TopologyQueries.connected_component floods to from a dragged vertex (shared edges/faces, same
 ## "shape" flood Shape mode itself selects with) -- so a match can be told apart as "the dragged
 ## shape's own other geometry" vs. "a different shape entirely" for the guide-color split.

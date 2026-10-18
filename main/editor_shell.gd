@@ -1162,7 +1162,7 @@ func _build_dispatch() -> Dictionary[StringName, Callable]:
 	d[ShortcutActions.MODE_SHAPE] = func() -> void: _on_toolbar(ToolBar.Btn.SHAPE)
 	d[ShortcutActions.MODE_CURVE] = func() -> void: _on_toolbar(ToolBar.Btn.CURVE)
 	d[ShortcutActions.MODE_LAYER] = func() -> void: _on_toolbar(ToolBar.Btn.LAYER)
-	d[ShortcutActions.CURVE_CYCLE_KIND] = func() -> void: _tools.edit_tool().cycle_curve_kind()
+	d[ShortcutActions.CURVE_CYCLE_KIND] = func() -> void: _tools.edit_tool().curve.cycle_kind()
 	d[ShortcutActions.MODE_OUTLINE] = func() -> void:
 		if _doc != null and not _doc.is_svg():  # the SVG kind has no Edit modes
 			_on_toolbar(ToolBar.Btn.OUTLINE)
@@ -1430,10 +1430,10 @@ func _on_selection_changed() -> void:
 	_curve.sync_kind_panel()
 	_outline.on_selection_changed()
 	_paint.resync_flat_recolor()
-	# A selected edge keeps its bend handles pinned (`EditTool._curve_handle_pins`); only on_hover pushes them, so a selection
+	# A selected edge keeps its bend handles pinned (`CurveHandleGesture.handle_pins`); only on_hover pushes them, so a selection
 	# made without moving the mouse needs this refresh.
 	if _tools != null and _tools.active_id() == ToolController.Id.EDIT:
-		_tools.edit_tool().refresh_curve_handles()
+		_tools.edit_tool().curve.refresh_handles()
 	_queue_layers_refresh()
 	_session_log.queue_trail()
 
@@ -1661,7 +1661,7 @@ func _on_canvas_middle_clicked(at: Vector2, alt: bool) -> void:
 		_outline.climb(at, _canvas_menus.hide_pick)
 		return
 	if _tools.active_id() == ToolController.Id.EDIT and _tools.edit_mode() == EditTool.Mode.CURVE \
-			and _tools.edit_tool().cycle_curve_kind_at_cursor():
+			and _tools.edit_tool().curve.cycle_kind_at_cursor():
 		return
 	_canvas_menus.hide_at_cursor()
 
@@ -1846,7 +1846,7 @@ func _refresh_tool_ui() -> void:
 	var show_vertices := _tools.active_id() == ToolController.Id.EDIT and _tools.edit_mode() == EditTool.Mode.VERTEX
 	_canvas.set_show_vertices(show_vertices)
 	# The decimal sub-grid is capable in every Edit mode except Curve (its bend handles snap to 0.1 or an angle
-	# increment themselves; `EditTool._drag_handle`).
+	# increment themselves; `CurveHandleGesture.drag`).
 	var edit_mode := _tools.edit_mode() if _tools.active_id() == ToolController.Id.EDIT else -1
 	_canvas.set_decimal_grid_capable(edit_mode != -1 and edit_mode != EditTool.Mode.CURVE)
 	# Stray geometry is marked red only where the user can act on a stray point or edge.

@@ -114,13 +114,13 @@ selected. Re-synced on selection change, model change, and mode switch.
 
 ### Mirror Ends
 
-`EditTool.mirror_curve_to_other_end()` makes each selected CUBIC edge symmetric about its own
+`CurveHandleGesture.mirror_to_other_end()` makes each selected CUBIC edge symmetric about its own
 middle, by copying the **last-dragged** handle's bow onto the opposite endpoint reflected
 (`EdgeData.mirror_slot` → `CurveEdgeOps.mirror_edge_curve_slots`). Only the component *along* the
 chord is negated; the perpendicular one is copied as-is, so the result is a symmetric arc rather
 than the S-curve that reflecting both would give.
 
-The source slot comes from `EditTool.last_bend_slot_for(sel)`: the slot whose handle was grabbed
+The source slot comes from `CurveHandleGesture.last_bend_slot_for(sel)`: the slot whose handle was grabbed
 most recently when that edge is still in the selection, else slot 0 (the `a` side). So "shape one
 end, click Mirror" always reads as "copy what I just did across", and a selection the user hasn't
 bent yet gets the predictable a → b direction.
@@ -201,7 +201,7 @@ edges). `ToolBar` no longer has `mirror_curve_menu_requested` / `set_mirror_curv
 
 A STRAIGHT edge exposes exactly one handle, so a drag can only ever produce QUAD — CUBIC has no
 slot-1 handle to grab until it already *is* cubic. Honouring a CUBIC default at grab time would
-mean changing what the user is dragging mid-gesture. Instead `EditTool._try_grab_handle` records
+mean changing what the user is dragging mid-gesture. Instead `CurveHandleGesture.try_grab` records
 the intent and `on_released` (and Esc's `cancel()`, which commits in place) applies it by degree-
 elevating the QUAD the drag produced. The elevation is exact, so the released curve is pixel-
 identical to what was on screen mid-drag — it just gains the two endpoint handles. It rides inside
@@ -227,7 +227,7 @@ Edit tool is in Curve mode — the two contexts a Snap Handle Angle checkbox exi
 of the panel's own long-standing top row (the chain-select corner-turn threshold), which keeps its
 own separate visibility rule (Edge or Curve mode) and expand/collapse state.
 
-Both `EditTool._drag_handle` (curve bend handles) and `GradientHandleTool._drag_handle` (the
+Both `CurveHandleGesture.drag` (curve bend handles) and `GradientHandleTool._drag_handle` (the
 gradient's p1 handle) round through the same `HandleAlign.snap_angle(origin, world, step_deg)`
 helper — a dragged point's angle around `origin` rounds to the nearest multiple of `step_deg`,
 preserving its distance from `origin`. When the snap fires, it replaces the decimal-grid rounding
@@ -253,7 +253,7 @@ either way (it snaps onto real handles, not a grid), and Snap Handle Angle above
 entirely while it's on, which makes this checkbox moot in that state.
 
 The gradient tool's own handle keeps rounding to 0.1 unconditionally — this checkbox is
-curve-handle-only (`EditTool._drag_handle`), and `GradientHandleTool` has no counterpart.
+curve-handle-only (`CurveHandleGesture.drag`), and `GradientHandleTool` has no counterpart.
 
 ---
 
@@ -262,11 +262,11 @@ curve-handle-only (`EditTool._drag_handle`), and `GradientHandleTool` has no cou
 Curve editing is a sub-mode of `EditTool` (`Mode.CURVE`), not a separate tool. Toolbar button or
 key `5`. Handles are shown for the hovered edge, else the lone selected one
 (`_curve_handle_target`), so they don't vanish while the cursor travels off the chord —
-**plus, always, every selected edge** (`EditTool._curve_handle_pins` →
+**plus, always, every selected edge** (`CurveHandleGesture.handle_pins` →
 `CanvasView.set_curve_handle_pins`, a second id list drawn on top of the hover-driven one). The
 pins are what keep a selected edge's handles on screen when the cursor wanders over some *other*
 curve, which used to replace the single overlay edge and blank them mid-edit; they also refresh on
-selection changes that no hover follows (`EditTool.refresh_curve_handles`, called from
+selection changes that no hover follows (`CurveHandleGesture.refresh_handles`, called from
 `editor_shell._on_selection_changed` — Layers-panel select, Select All, Esc). The union is
 `CanvasView.curve_handle_scope_ids()` (hovered first, deduped), which doubles as the press
 hit-test scope for `_try_grab_handle`/`_try_remove_extra_handle`: any handle the user can see is
@@ -307,7 +307,7 @@ Other gestures:
   goes. A mixed selection restarts at STRAIGHT, the one kind that means the same thing for every
   edge in it.
 - **Middle-click** on an edge cycles that same STRAIGHT → QUAD → CUBIC sequence on **just the edge
-  under the cursor** (`EditTool.cycle_curve_kind_at_cursor`, one undo step) — the pointer twin of
+  under the cursor** (`CurveHandleGesture.cycle_kind_at_cursor`, one undo step) — the pointer twin of
   key `0`. It deliberately ignores the selection and leaves it untouched, so retyping a neighbour
   mid-edit can't collapse a multi-edge selection; picking goes through the normal `_pick()`, so an
   instance's cloned geometry is out of reach here exactly as it is for hover/grab. Scoped to Curve

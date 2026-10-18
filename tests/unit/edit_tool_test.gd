@@ -1116,11 +1116,11 @@ func test_cycle_curve_kind_cycles_lone_selected_edge() -> void:
 	edit.on_hover(mid)
 	var eid := canvas.curve_handle_edge_id()
 	sel.select_only(SelectionModel.Kind.EDGE, eid)
-	edit.cycle_curve_kind()
+	edit.curve.cycle_kind()
 	assert_eq(doc.edges.get_edge(eid).curve, EdgeData.CurveKind.QUAD)
-	edit.cycle_curve_kind()
+	edit.curve.cycle_kind()
 	assert_eq(doc.edges.get_edge(eid).curve, EdgeData.CurveKind.CUBIC)
-	edit.cycle_curve_kind()
+	edit.curve.cycle_kind()
 	assert_eq(doc.edges.get_edge(eid).curve, EdgeData.CurveKind.STRAIGHT)
 
 
@@ -1137,7 +1137,7 @@ func test_cycle_curve_kind_noop_outside_curve_mode() -> void:
 	var hit := canvas.pick_at_cursor_mode(EditTool.Mode.EDGE)
 	var eid: int = hit["id"]
 	sel.select_only(SelectionModel.Kind.EDGE, eid)
-	edit.cycle_curve_kind()
+	edit.curve.cycle_kind()
 	assert_eq(doc.edges.get_edge(eid).curve, EdgeData.CurveKind.STRAIGHT)
 
 
@@ -1149,7 +1149,7 @@ func test_cycle_curve_kind_noop_when_nothing_selected() -> void:
 	edit.set_mode(EditTool.Mode.CURVE)
 	TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, doc.layers.order()[0], Color.RED)
 	sel.clear()
-	edit.cycle_curve_kind()
+	edit.curve.cycle_kind()
 	for eid in doc.edges.ids():
 		assert_false(doc.edges.get_edge(eid).is_curved())
 
@@ -1328,8 +1328,8 @@ func test_curve_mode_can_drag_cubics_second_handle_independently() -> void:
 	edit.on_hover(mid)
 	assert_eq(canvas.curve_handle_edge_id(), eid)
 	sel.select_only(SelectionModel.Kind.EDGE, eid)
-	edit.cycle_curve_kind()  # STRAIGHT -> QUAD
-	edit.cycle_curve_kind()  # QUAD -> CUBIC
+	edit.curve.cycle_kind()  # STRAIGHT -> QUAD
+	edit.curve.cycle_kind()  # QUAD -> CUBIC
 	var e := doc.edges.get_edge(eid)
 	# A freshly-made CUBIC puts its two handles on the 1/3 and 2/3 chord points, not on the
 	# vertices themselves (EdgeData.set_kind_converted) -- stacked on a vertex they'd be unpickable.
@@ -1347,14 +1347,14 @@ func test_curve_mode_can_drag_cubics_second_handle_independently() -> void:
 	edit.on_dragged(Vector2i(9, 1))
 	edit.on_released(Vector2i(9, 1))
 	# cp2 is an offset from `b`. Every handle drag snaps to the nearest 0.1 cell unconditionally
-	# (EditTool._drag_handle), so x lands on 9.3, not the raw 9.333 the handle started at.
+	# (CurveHandleGesture.drag), so x lands on 9.3, not the raw 9.333 the handle started at.
 	assert_lt(e.cp2.distance_to(Vector2(9.3, 1.0) - pb), 0.0001)
 	assert_lt(e.cp1.distance_to(third), 0.0001)  # the other handle (anchored at `a`) is untouched
 
 
 ## Multi-handle curved edges (see CLAUDE.md "Multi-handle curved edges"): Ctrl+click on an
 ## already-bowed edge's body adds a new extra handle at the click point and immediately makes it
-## draggable, one undo. `EditTool._try_add_extra_handle` takes the Ctrl state as an explicit param
+## draggable, one undo. `CurveHandleGesture.try_add_extra` takes the Ctrl state as an explicit param
 ## (read from the live `Input` singleton only at the real `on_pressed` call site) specifically so
 ## this is deterministically testable without faking global keyboard state.
 func test_try_add_extra_handle_adds_at_click_point_one_undo() -> void:
@@ -1377,7 +1377,7 @@ func test_try_add_extra_handle_adds_at_click_point_one_undo() -> void:
 	edit.on_hover(mid)  # sets the curve-handle overlay's scope edge (lone-selection fallback)
 	var add_pt := Vector2i(6, 3)
 	canvas.set_cursor_for_test(canvas.view_cell_to_screen(add_pt))
-	assert_true(edit._try_add_extra_handle(true))
+	assert_true(edit.curve.try_add_extra(true))
 	assert_size(e.extra_cp1, 1)
 	assert_eq(e.extra_cp1[0], Vector2(add_pt) - Vector2(8, 4))  # offset from the chord midpoint
 	edit.on_released(add_pt)  # closes the one undo step the add opened
@@ -1403,7 +1403,7 @@ func test_try_add_extra_handle_noop_without_ctrl_held() -> void:
 	canvas.set_cursor_for_test(canvas.view_cell_to_screen(Vector2i(8, 4)))
 	edit.on_hover(Vector2i(8, 4))
 	canvas.set_cursor_for_test(canvas.view_cell_to_screen(Vector2i(6, 3)))
-	assert_false(edit._try_add_extra_handle(false))
+	assert_false(edit.curve.try_add_extra(false))
 	assert_empty(e.extra_cp1)
 
 
@@ -1421,7 +1421,7 @@ func test_try_add_extra_handle_noop_on_straight_edge() -> void:
 	var mid := Vector2i(8, 4)
 	canvas.set_cursor_for_test(canvas.view_cell_to_screen(mid))
 	edit.on_hover(mid)
-	assert_false(edit._try_add_extra_handle(true))  # STRAIGHT edge: no curve to add extra force to
+	assert_false(edit.curve.try_add_extra(true))  # STRAIGHT edge: no curve to add extra force to
 	var e := doc.edges.get_edge(eid)
 	assert_empty(e.extra_cp1)
 	assert_eq(e.curve, EdgeData.CurveKind.STRAIGHT)
@@ -1843,7 +1843,7 @@ func test_cycle_curve_kind_on_off_grid_edge() -> void:
 	var b := doc.vertices.add(Vector2i(8, 4))
 	var eid := TopologyOps.connect_vertices(doc, a, b, doc.layers.order()[0])
 	sel.select_only(SelectionModel.Kind.EDGE, eid)
-	edit.cycle_curve_kind()
+	edit.curve.cycle_kind()
 	assert_eq(doc.edges.get_edge(eid).curve, EdgeData.CurveKind.QUAD)
 
 
@@ -2069,7 +2069,7 @@ func test_curve_mode_handle_drag_never_shows_alignment_guide() -> void:
 	canvas.set_cursor_for_test(canvas.view_cell_to_screen(mid))
 	edit.on_hover(mid)
 	sel.select_only(SelectionModel.Kind.EDGE, eid)
-	edit.cycle_curve_kind()  # STRAIGHT -> QUAD
+	edit.curve.cycle_kind()  # STRAIGHT -> QUAD
 	edit.on_hover(mid)
 	edit.on_pressed(mid, false)  # grabs the QUAD handle (HANDLE state, not MOVE)
 	edit.on_dragged(Vector2i(8, 1))
@@ -2567,7 +2567,7 @@ func test_cycle_curve_kind_advances_every_selected_edge() -> void:
 	var e2 := doc.edges.add(v2, v3, layer)
 	sel.select_only(SelectionModel.Kind.EDGE, e1)
 	sel.add(SelectionModel.Kind.EDGE, e2)
-	edit.cycle_curve_kind()
+	edit.curve.cycle_kind()
 	assert_eq(doc.edges.get_edge(e1).curve, EdgeData.CurveKind.QUAD)
 	assert_eq(doc.edges.get_edge(e2).curve, EdgeData.CurveKind.QUAD)
 
@@ -2590,7 +2590,7 @@ func test_cycle_curve_kind_restarts_at_straight_for_a_mixed_selection() -> void:
 	doc.edges.get_edge(e2).cp1 = Vector2(0, 3)
 	sel.select_only(SelectionModel.Kind.EDGE, e1)
 	sel.add(SelectionModel.Kind.EDGE, e2)
-	edit.cycle_curve_kind()
+	edit.curve.cycle_kind()
 	assert_eq(doc.edges.get_edge(e1).curve, EdgeData.CurveKind.STRAIGHT)
 	assert_eq(doc.edges.get_edge(e2).curve, EdgeData.CurveKind.STRAIGHT)
 
@@ -2611,7 +2611,7 @@ func test_cycle_curve_kind_converts_control_points_rather_than_jumping() -> void
 	e.cp1 = Vector2(0, 5)
 	var before := e.sample(Vector2(0, 0), Vector2(10, 0), 16)
 	sel.select_only(SelectionModel.Kind.EDGE, eid)
-	edit.cycle_curve_kind()
+	edit.curve.cycle_kind()
 	assert_eq(e.curve, EdgeData.CurveKind.CUBIC)
 	var after := e.sample(Vector2(0, 0), Vector2(10, 0), 16)
 	for i in before.size():
@@ -2698,8 +2698,8 @@ func test_mirror_curve_to_other_end_copies_the_last_dragged_slot() -> void:
 	edit.on_dragged(Vector2i(10, 1))
 	edit.on_released(Vector2i(10, 1))
 	assert_eq(e.cp2, Vector2(-2, -3))
-	assert_eq(edit.last_bend_slot_for(sel.of_kind(SelectionModel.Kind.EDGE)), 1)
-	edit.mirror_curve_to_other_end()
+	assert_eq(edit.curve.last_bend_slot_for(sel.of_kind(SelectionModel.Kind.EDGE)), 1)
+	edit.curve.mirror_to_other_end()
 	assert_eq(e.cp1, Vector2(2, -3))  # mirrored back onto the `a` side
 
 
@@ -2718,7 +2718,7 @@ func test_mirror_curve_to_other_end_defaults_to_slot_zero() -> void:
 	e.cp1 = Vector2(3, -4)
 	e.cp2 = Vector2(9, 9)
 	sel.select_only(SelectionModel.Kind.EDGE, eid)
-	edit.mirror_curve_to_other_end()
+	edit.curve.mirror_to_other_end()
 	assert_eq(e.cp2, Vector2(-3, -4))
 
 
@@ -2737,7 +2737,7 @@ func test_mirror_curve_to_other_end_noop_on_a_quad_selection() -> void:
 	e.curve = EdgeData.CurveKind.QUAD
 	e.cp1 = Vector2(0, 4)
 	sel.select_only(SelectionModel.Kind.EDGE, eid)
-	edit.mirror_curve_to_other_end()
+	edit.curve.mirror_to_other_end()
 	assert_eq(e.cp2, Vector2.ZERO)
 	assert_false(ctx.history.can_undo())
 
@@ -2755,7 +2755,7 @@ func test_mirror_curve_to_other_end_noop_outside_curve_mode() -> void:
 	e.curve = EdgeData.CurveKind.CUBIC
 	e.cp1 = Vector2(3, -4)
 	sel.select_only(SelectionModel.Kind.EDGE, eid)
-	edit.mirror_curve_to_other_end()
+	edit.curve.mirror_to_other_end()
 	assert_eq(e.cp2, Vector2.ZERO)
 
 
@@ -2898,14 +2898,14 @@ func test_curve_mode_refresh_curve_handles_tracks_selection_without_hover() -> v
 	var v2 := doc.vertices.add(Vector2i(12, 4))
 	var eid := doc.edges.add(v1, v2, layer)
 	sel.select_only(SelectionModel.Kind.EDGE, eid)
-	edit.refresh_curve_handles()
+	edit.curve.refresh_handles()
 	assert_true(canvas.curve_handle_scope_ids().has(eid))
 	sel.clear()
-	edit.refresh_curve_handles()
+	edit.curve.refresh_handles()
 	assert_eq(canvas.curve_handle_scope_ids(), [] as Array[int])
 
 
-## --- middle-click cycles the hovered edge's curve kind (EditTool.cycle_curve_kind_at_cursor) -----
+## --- middle-click cycles the hovered edge's curve kind (CurveHandleGesture.cycle_kind_at_cursor) -----
 
 func test_middle_click_cycles_curve_kind_of_the_edge_under_the_cursor() -> void:
 	var s := _setup()
@@ -2917,11 +2917,11 @@ func test_middle_click_cycles_curve_kind_of_the_edge_under_the_cursor() -> void:
 	var mid := Vector2i(8, 4)
 	canvas.set_cursor_for_test(canvas.view_cell_to_screen(mid))
 	var eid: int = canvas.pick_at_cursor_mode(EditTool.Mode.CURVE)["id"]
-	assert_true(edit.cycle_curve_kind_at_cursor())
+	assert_true(edit.curve.cycle_kind_at_cursor())
 	assert_eq(doc.edges.get_edge(eid).curve, EdgeData.CurveKind.QUAD)
-	assert_true(edit.cycle_curve_kind_at_cursor())
+	assert_true(edit.curve.cycle_kind_at_cursor())
 	assert_eq(doc.edges.get_edge(eid).curve, EdgeData.CurveKind.CUBIC)
-	assert_true(edit.cycle_curve_kind_at_cursor())
+	assert_true(edit.curve.cycle_kind_at_cursor())
 	assert_eq(doc.edges.get_edge(eid).curve, EdgeData.CurveKind.STRAIGHT)
 
 
@@ -2942,7 +2942,7 @@ func test_middle_click_cycle_ignores_and_preserves_the_selection() -> void:
 	var e2 := doc.edges.add(v2, v3, layer)
 	sel.select_only(SelectionModel.Kind.EDGE, e2)
 	canvas.set_cursor_for_test(canvas.view_cell_to_screen(Vector2i(6, 4)))  # on e1, away from e2
-	assert_true(edit.cycle_curve_kind_at_cursor())
+	assert_true(edit.curve.cycle_kind_at_cursor())
 	assert_eq(doc.edges.get_edge(e1).curve, EdgeData.CurveKind.QUAD)
 	assert_eq(doc.edges.get_edge(e2).curve, EdgeData.CurveKind.STRAIGHT)
 	assert_eq(sel.of_kind(SelectionModel.Kind.EDGE), [e2] as Array[int])
@@ -2958,10 +2958,10 @@ func test_middle_click_cycle_noop_off_edge_and_outside_curve_mode() -> void:
 	edit.set_mode(EditTool.Mode.CURVE)
 	TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, doc.layers.order()[0], Color.RED)
 	canvas.set_cursor_for_test(canvas.view_cell_to_screen(Vector2i(40, 40)))  # empty canvas
-	assert_false(edit.cycle_curve_kind_at_cursor())
+	assert_false(edit.curve.cycle_kind_at_cursor())
 	canvas.set_cursor_for_test(canvas.view_cell_to_screen(Vector2i(8, 4)))    # on the top edge...
 	edit.set_mode(EditTool.Mode.EDGE)                                        # ...but not in Curve mode
-	assert_false(edit.cycle_curve_kind_at_cursor())
+	assert_false(edit.curve.cycle_kind_at_cursor())
 	for eid in doc.edges.ids():
 		assert_false(doc.edges.get_edge(eid).is_curved())
 
@@ -2978,7 +2978,7 @@ func test_middle_click_cycle_is_one_undo_step() -> void:
 	var mid := Vector2i(8, 4)
 	canvas.set_cursor_for_test(canvas.view_cell_to_screen(mid))
 	var eid: int = canvas.pick_at_cursor_mode(EditTool.Mode.CURVE)["id"]
-	assert_true(edit.cycle_curve_kind_at_cursor())
+	assert_true(edit.curve.cycle_kind_at_cursor())
 	assert_eq(doc.edges.get_edge(eid).curve, EdgeData.CurveKind.QUAD)
 	doc.restore(ctx.history.undo(ctx.make_entry())["doc"])
 	assert_eq(doc.edges.get_edge(eid).curve, EdgeData.CurveKind.STRAIGHT)
